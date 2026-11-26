@@ -14,11 +14,17 @@ const atHead = (tilt, inner) => `<g transform="translate(0,${body.headY}) rotate
 // The upper body, back to front: hair, raised arms, torso, head. Raised arms sit
 // over the hair but under the face. The waving arm is drawn in every pose that
 // has a free hand, and CSS shows it only while data-wave is set.
-function upper(p, look, arms = waveArm(p)) {
+// frontArms go over the torso but still under the head.
+function upper(p, look, arms = waveArm(p), frontArms = '') {
   const tilt = look.tilt * p.dir;
-  return atHead(tilt, backHair(p.hair, p.long)) + arms + torso(p.shirt)
-    + atHead(tilt, head(eyes[look.eyes], mouths[look.mouth], p.hair, p.long));
+  return atHead(tilt, backHair(p.hair, p.long)) + arms + torso(p.shirt) + frontArms + face(p, look);
 }
+
+const face = (p, look) => atHead(look.tilt * p.dir, head(eyes[look.eyes], mouths[look.mouth], p.hair, p.long));
+const looks = {
+  idle: { tilt: 0, eyes: 'open', mouth: 'smile' },
+  focus: { tilt: 6, eyes: 'down', mouth: 'smile' },
+};
 
 // Both raised hands, stretching and waving, end at the same height.
 const raised = { x: 48, y: body.raisedHandY };
@@ -29,18 +35,20 @@ const phone = dir => `<rect x="${dir * 14 - 7}" y="-14" width="14" height="22" r
 
 // Body poses, drawn behind the table.
 export const poses = {
-  idle: p => upper(p, { tilt: 0, eyes: 'open', mouth: 'smile' }),
-  focus: p => upper(p, { tilt: 6, eyes: 'down', mouth: 'smile' }),
+  idle: p => upper(p, looks.idle),
+  focus: p => upper(p, looks.focus),
   break: p => upper(p, { tilt: -4, eyes: 'happy', mouth: 'yawn' },
     [-1, 1].map(s => raisedArm(s, p.shirt)).join('')),
-  phone: p => upper(p, { tilt: 10, eyes: 'down', mouth: 'smile' })
-    + limb(-p.dir, -p.dir * 4, 12, p.dir * 14, 6, p.shirt) + phone(p.dir) + hand(p.dir * 14, 6),
+  phone: p => upper(p, { tilt: 10, eyes: 'down', mouth: 'smile' }, waveArm(p),
+    limb(-p.dir, -p.dir * 4, 12, p.dir * 14, 6, p.shirt) + phone(p.dir) + hand(p.dir * 14, 6)),
 };
 
 // The arm resting on the table, drawn after the table so it lies on top of it.
+// The head is drawn again over it (it looks the same) so the arm stays under
+// the face; the back hair is not, so the arm stays over the hair.
 export const tableHands = {
-  idle: p => tableArm(p, false),
-  focus: p => tableArm(p, true),
+  idle: p => tableArm(p, false) + face(p, looks.idle),
+  focus: p => tableArm(p, true) + face(p, looks.focus),
 };
 
 function tableArm({ dir, shirt }, writing) {
