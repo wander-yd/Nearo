@@ -195,7 +195,7 @@ async function copyMyLink(say, input) {
   }
 }
 
-const roomPayload = room => ({ code: room.path.slice(3), name: room.name, last: room.last ?? 0, id: roomIdentity(room.path) });
+const roomPayload = room => ({ code: room.path.slice(3), name: room.name, last: room.last ?? 0, id: roomIdentity(room.path), auto: room.auto ?? null });
 
 async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } = {}) {
   const headers = {};
@@ -270,8 +270,9 @@ async function syncAccount() {
     if (local) {
       local.name = remote.name;
       local.last = Math.max(local.last ?? 0, remote.last ?? 0);
+      if (typeof remote.auto === 'boolean') local.auto = remote.auto;
     } else {
-      rooms.push({ path, name: remote.name, last: remote.last ?? 0 });
+      rooms.push({ path, name: remote.name, last: remote.last ?? 0, ...(typeof remote.auto === 'boolean' && { auto: remote.auto }) });
     }
   }
   for (const room of rooms) if (!known.has(room.path)) pushRoom(room);

@@ -136,7 +136,9 @@ function cleanRoom(room) {
   const name = cleanRoomName(room.name);
   if (!name) return null;
   const last = Number.isSafeInteger(room.last) && room.last >= 0 ? room.last : 0;
-  return { code: room.code, name, last, id: room.id };
+  // auto: whether the name was given automatically; null when not known.
+  const auto = typeof room.auto === 'boolean' ? room.auto : null;
+  return { code: room.code, name, last, id: room.id, auto };
 }
 
 // Simple per-IP fixed window limits for the account endpoints.

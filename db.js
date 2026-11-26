@@ -26,6 +26,7 @@ export function setup() {
     );
     ALTER TABLE accounts ADD COLUMN IF NOT EXISTS self_id text;
     ALTER TABLE accounts ADD COLUMN IF NOT EXISTS look jsonb;
+    ALTER TABLE account_rooms ADD COLUMN IF NOT EXISTS auto boolean;
     CREATE TABLE IF NOT EXISTS devices (
       token_hash text PRIMARY KEY,
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -81,10 +82,10 @@ async function mergeRooms(accountId, rooms) {
       codes.add(room.code);
     }
     await query(`
-      INSERT INTO account_rooms (account_id, code, name, last, person_id)
-      VALUES ($1, $2, $3, $4, $5)
+      INSERT INTO account_rooms (account_id, code, name, last, person_id, auto)
+      VALUES ($1, $2, $3, $4, $5, $6)
       ON CONFLICT (account_id, code) DO UPDATE SET last = GREATEST(account_rooms.last, EXCLUDED.last)
-    `, [accountId, room.code, name, room.last, room.id]);
+    `, [accountId, room.code, name, room.last, room.id, room.auto]);
   }
 }
 
@@ -110,13 +111,13 @@ export async function accountFor(token) {
 export async function profile(accountId) {
   const [account, rooms] = await Promise.all([
     query('SELECT name, self_id, look FROM accounts WHERE id = $1', [accountId]),
-    query('SELECT code, name, last, person_id FROM account_rooms WHERE account_id = $1 ORDER BY last DESC', [accountId]),
+    query('SELECT code, name, last, person_id, auto FROM account_rooms WHERE account_id = $1 ORDER BY last DESC', [accountId]),
   ]);
   return {
     name: account.rows[0]?.name ?? '',
     self: account.rows[0]?.self_id ?? null,
     look: account.rows[0]?.look ?? null,
-    rooms: rooms.rows.map(row => ({ code: row.code, name: row.name, last: Number(row.last), id: row.person_id })),
+    rooms: rooms.rows.map(row => ({ code: row.code, name: row.name, last: Number(row.last), id: row.person_id, auto: row.auto })),
   };
 }
 
@@ -136,11 +137,11 @@ export async function setSelfIfMissing(accountId, self) {
 
 export async function saveRoom(accountId, room) {
   await query(`
-    INSERT INTO account_rooms (account_id, code, name, last, person_id)
-    VALUES ($1, $2, $3, $4, $5)
+    INSERT INTO account_rooms (account_id, code, name, last, person_id, auto)
+    VALUES ($1, $2, $3, $4, $5, $6)
     ON CONFLICT (account_id, code) DO UPDATE
-      SET name = EXCLUDED.name, last = GREATEST(account_rooms.last, EXCLUDED.last)
-  `, [accountId, room.code, room.name, room.last, room.id]);
+      SET name = EXCLUDED.name, last = GREATEST(account_rooms.last, EXCLUDED.last), auto = EXCLUDED.auto
+  `, [accountId, room.code, room.name, room.last, room.id, room.auto]);
 }
 
 export async function removeRoom(accountId, code) {
