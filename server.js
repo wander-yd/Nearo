@@ -32,9 +32,12 @@ const files = new Map(Object.entries({
   '/scene/poses.js': ['scene/poses.js', 'text/javascript'],
   '/scene/props.js': ['scene/props.js', 'text/javascript'],
   '/scene/person.js': ['scene/person.js', 'text/javascript'],
-}).map(([path, [file, type]]) => [
-  path, [readFileSync(new URL('./public/' + file, import.meta.url)), type],
-]));
+}).map(([path, [file, type]]) => {
+  const body = readFileSync(new URL('./public/' + file, import.meta.url));
+  // The ETag changes with the content, so a deploy is picked up on the next load.
+  const etag = '"' + createHash('sha256').update(body).digest('base64url').slice(0, 22) + '"';
+  return [path, [body, type, etag]];
+}));
 
 const roomCode = /^[a-f0-9]{24}$/;
 
@@ -286,7 +289,11 @@ const server = createServer((request, response) => {
   }
   const file = files.get(roomPattern.test(path) || linkPattern.test(path) || path === '/pair' ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
-  response.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
+  // no-cache: the browser may keep a copy but must check it with the server each
+  // time, and gets a 304 with no body when nothing changed.
+  const headers = { 'Cache-Control': 'no-cache', ETag: file[2], 'Referrer-Policy': 'no-referrer' };
+  if (request.headers['if-none-match'] === file[2]) return response.writeHead(304, headers).end();
+  response.writeHead(200, { ...headers, 'Content-Type': file[1] + '; charset=utf-8' });
   response.end(file[0]);
 });
 
