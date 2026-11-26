@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>一起专注 · Body Doubling</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>一起专注</h1><button id="invite" class="subtle">复制邀请链接</button></header>
+    <section class="room" aria-label="双人房间">
+      <article class="seat">
+        <div class="scene" id="self-scene" data-state="idle" aria-hidden="true">
+          <div class="halo"></div><div class="avatar"><i class="head"></i><i class="body"></i><i class="arm"></i></div>
+          <div class="desk"><i class="book"></i><i class="cup"></i></div>
+        </div>
+        <div class="caption"><strong>你</strong><span id="self-status">待机</span></div>
+      </article>
+      <article class="seat friend">
+        <div class="scene" id="friend-scene" data-state="idle" aria-hidden="true">
+          <div class="halo"></div><div class="avatar"><i class="head"></i><i class="body"></i><i class="arm"></i></div>
+          <div class="desk"><i class="book"></i><i class="cup"></i></div>
+        </div>
+        <div class="caption"><strong>朋友</strong><span id="friend-status" aria-live="polite">离线</span></div>
+      </article>
+    </section>
+    <section class="controls" aria-label="专注计时器">
+      <div id="timer" role="timer" aria-label="剩余时间">25:00</div>
+      <button id="start">开始专注</button>
+      <p id="notice" role="status"></p>
+      <input id="link" type="url" aria-label="邀请链接" readonly hidden>
+    </section>
+  </main>
+</body>
+</html>

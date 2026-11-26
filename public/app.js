@@ -1,0 +1,99 @@
+const duration = 25 * 60_000;
+const labels = { idle: '待机', focus: '专注中', break: '休息中' };
+const byId = id => document.getElementById(id);
+const timer = byId('timer');
+const start = byId('start');
+const notice = byId('notice');
+const link = byId('link');
+const roomKey = 'body-doubling:' + location.pathname;
+
+let saved;
+try { saved = JSON.parse(sessionStorage.getItem(roomKey)); } catch {}
+const id = saved?.id ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
+  byte.toString(16).padStart(2, '0')).join('');
+let end = saved?.end ?? 0;
+let friend = null;
+let ws;
+let retry = 1000;
+
+function stateFor(deadline, now) {
+  if (!deadline) return 'idle';
+  return deadline > now ? 'focus' : 'break';
+}
+
+function updateSeat(name, state, online = true) {
+  byId(name + '-scene').dataset.state = state;
+  const status = byId(name + '-status');
+  const label = online ? labels[state] : '离线';
+  if (status.textContent !== label) status.textContent = label;
+}
+
+function render() {
+  const now = Date.now();
+  const state = stateFor(end, now);
+  const seconds = state === 'focus' ? Math.ceil((end - now) / 1000) : duration / 1000;
+  const display = [Math.floor(seconds / 60), seconds % 60]
+    .map(part => String(part).padStart(2, '0')).join(':');
+  if (timer.textContent !== display) timer.textContent = display;
+  start.textContent = state === 'focus' ? '结束专注' : '开始专注';
+  updateSeat('self', state);
+  updateSeat('friend', stateFor(friend?.end, now), Boolean(friend));
+}
+
+function publish() {
+  try { sessionStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end }));
+}
+
+function connect() {
+  const url = new URL(location.pathname, location.href);
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.searchParams.set('id', id);
+  ws = new WebSocket(url);
+  ws.addEventListener('open', () => {
+    retry = 1000;
+    publish();
+  });
+  ws.addEventListener('message', event => {
+    const message = JSON.parse(event.data);
+    if (message.type === 'presence') {
+      friend = message.friend;
+      render();
+    }
+  });
+  ws.addEventListener('close', event => {
+    friend = null;
+    render();
+    if (event.code === 4003 || event.code === 4004) {
+      notice.textContent = event.code === 4003 ? '房间已满，你仍可单人专注。' : '房间已在另一个标签页打开。';
+      return;
+    }
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 8000);
+  });
+}
+
+start.addEventListener('click', () => {
+  const now = Date.now();
+  end = end > now ? now : now + duration;
+  publish();
+  render();
+});
+
+byId('invite').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    notice.textContent = '已复制邀请链接';
+    link.hidden = true;
+  } catch {
+    notice.textContent = '复制下方链接发给朋友';
+    link.value = location.href;
+    link.hidden = false;
+    link.select();
+  }
+});
+
+document.addEventListener('visibilitychange', render);
+render();
+setInterval(render, 250);
+connect();
