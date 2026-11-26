@@ -1,6 +1,6 @@
 # Nearo
 
-需要 Node.js 22 或更新版本。在项目根目录运行：
+需要 Node.js 24。在项目根目录运行：
 
 ```sh
 npm ci
