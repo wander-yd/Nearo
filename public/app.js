@@ -328,6 +328,13 @@ function setupLinkDevice() {
   });
 }
 
+// Free hosting sleeps after a while without HTTP requests (open WebSockets may
+// not count), so an open page pings now and then and when it comes back.
+const pingEvery = 10 * 60_000;
+const ping = () => fetch('/api/ping', { cache: 'no-store', signal: AbortSignal.timeout(70_000) }).catch(() => {});
+setInterval(ping, pingEvery);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
+
 if (location.pathname === '/pair') {
   await showPairClaim();
   await new Promise(() => {});

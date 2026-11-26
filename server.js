@@ -142,6 +142,11 @@ async function handleApi(request, response, path) {
     if (data !== undefined) reply(response, 200, roomStatus(data?.rooms));
     return;
   }
+  if (path === '/api/ping') {
+    if (method !== 'GET') return reply(response, 405);
+    response.writeHead(204, { 'Cache-Control': 'no-store' });
+    return response.end();
+  }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
     return reply(response, 200, { accounts: db.enabled });
