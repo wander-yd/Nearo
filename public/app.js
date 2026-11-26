@@ -1,4 +1,4 @@
-import { sceneMarkup, views } from '/scene.js';
+import { sceneMarkup, views, shirts, seatDefaults } from '/scene.js';
 
 const strings = {
   zh: {
@@ -21,6 +21,8 @@ const strings = {
     linking: '正在连接…', accountError: '暂时连不上服务器，请稍后再试。',
     busy: '服务器忙，请稍后再试。', copied: '已复制你的链接',
     copyMyLink: '复制我的链接', ownTitle: '这是你的链接',
+    myLook: '我的形象', lookAria: '选择你的形象', hairShort: '短发', hairLong: '长发',
+    shirt0: '绿色衣服', shirt1: '紫色衣服', shirt2: '蓝色衣服', shirt3: '橘色衣服',
     ownHint: '把这个链接发给朋友。朋友打开后，你们会进入只属于你们俩的房间，以后每次都是同一个。',
     opening: '正在打开房间…',
     copyBelow: '复制下方链接发给朋友', pipFail: '无法打开小窗。',
@@ -46,6 +48,8 @@ const strings = {
     linking: 'Linking…', accountError: 'Can\'t reach the server right now. Please try again later.',
     busy: 'The server is busy. Please try again later.', copied: 'Your link is copied',
     copyMyLink: 'Copy my link', ownTitle: 'This is your link',
+    myLook: 'My look', lookAria: 'Choose your look', hairShort: 'Short hair', hairLong: 'Long hair',
+    shirt0: 'Green shirt', shirt1: 'Purple shirt', shirt2: 'Blue shirt', shirt3: 'Orange shirt',
     ownHint: 'Send this link to a friend. When they open it, you two get a room of your own, and it is the same room every time.',
     opening: 'Opening the room…',
     copyBelow: 'Copy the link below and send it to your friend', pipFail: 'Couldn\'t open the mini window.',
@@ -696,6 +700,8 @@ function render() {
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
   updateSeat(1 - seat, cleanName(friend?.name) || t('friend'), friendState, friendHere, friendLeft);
+  applyLook(seat, myLook);
+  applyLook(1 - seat, cleanLook(friend?.look));
   const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
   join.hidden = !canJoin;
   if (canJoin) setText(byId('join-left'), friendLeft);
@@ -841,8 +847,50 @@ function friendStateAt(now) {
 
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName }));
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook }));
 }
+
+// ---- Looks: hairstyle and shirt colour. Kept in this browser and sent to the friend.
+// Until someone picks one, their seat keeps its default look.
+const lookKey = 'body-doubling:look';
+const cleanLook = look => (look?.hair === 'short' || look?.hair === 'long')
+  && Number.isInteger(look.shirt) && look.shirt >= 0 && look.shirt < shirts.length
+  ? { hair: look.hair, shirt: look.shirt } : null;
+let myLook = null;
+try { myLook = cleanLook(JSON.parse(localStorage.getItem(lookKey))); } catch {}
+
+function applyLook(index, look) {
+  const { hair, shirt } = look ?? seatDefaults[index].look;
+  for (const el of [seats[index].scene, seats[index].hands]) {
+    if (el.dataset.hair !== hair) el.dataset.hair = hair;
+    if (el.style.getPropertyValue('--shirt') !== shirts[shirt]) el.style.setProperty('--shirt', shirts[shirt]);
+  }
+}
+
+const lookPanel = byId('look-panel');
+function showLookChoice() {
+  const current = myLook ?? seatDefaults[seat].look;
+  for (const button of lookPanel.querySelectorAll('[data-hair]')) button.setAttribute('aria-pressed', String(button.dataset.hair === current.hair));
+  for (const button of lookPanel.querySelectorAll('[data-shirt]')) button.setAttribute('aria-pressed', String(Number(button.dataset.shirt) === current.shirt));
+}
+for (const button of lookPanel.querySelectorAll('[data-shirt]')) button.style.background = shirts[Number(button.dataset.shirt)];
+byId('look').addEventListener('click', () => {
+  lookPanel.hidden = !lookPanel.hidden;
+  byId('look').setAttribute('aria-expanded', String(!lookPanel.hidden));
+  showLookChoice();
+});
+lookPanel.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const next = { ...(myLook ?? seatDefaults[seat].look) };
+  if (button.dataset.hair) next.hair = button.dataset.hair;
+  if (button.dataset.shirt) next.shirt = Number(button.dataset.shirt);
+  myLook = cleanLook(next);
+  try { localStorage.setItem(lookKey, JSON.stringify(myLook)); } catch {}
+  publish();
+  render();
+  showLookChoice();
+});
 
 function connect() {
   const url = new URL(location.pathname, location.href);

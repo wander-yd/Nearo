@@ -10,7 +10,7 @@ import { table, seats, views } from './scene/layout.js';
 import { person, personHands } from './scene/person.js';
 import { cup } from './scene/props.js';
 
-export { seatSpots, views } from './scene/layout.js';
+export { seatSpots, views, shirts, seats as seatDefaults } from './scene/layout.js';
 
 export function sceneMarkup() {
   const glow = 'url(#scene-glow)';

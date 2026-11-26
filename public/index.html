@@ -46,7 +46,11 @@
     </form>
   </main>
   <main id="room-view">
-    <header><div class="title"><h1 data-i18n="title" translate="no">Nearo</h1><input id="room-name" aria-label="房间名字" data-i18n-label="roomName" maxlength="30" autocomplete="off"><input id="my-name" translate="no" aria-label="你的名字" data-i18n-label="myName" data-i18n-placeholder="myName" placeholder="你的名字" maxlength="20" autocomplete="off"></div><div class="actions"><button id="my-rooms" class="subtle" data-i18n="myRooms">我的房间</button><button id="pip" class="subtle" data-i18n="pip" hidden>小窗</button><button id="invite" class="subtle" data-i18n="invite">复制我的链接</button><button class="subtle lang-toggle" translate="no">EN</button></div></header>
+    <header><div class="title"><h1 data-i18n="title" translate="no">Nearo</h1><input id="room-name" aria-label="房间名字" data-i18n-label="roomName" maxlength="30" autocomplete="off"><input id="my-name" translate="no" aria-label="你的名字" data-i18n-label="myName" data-i18n-placeholder="myName" placeholder="你的名字" maxlength="20" autocomplete="off"></div><div class="actions"><button id="my-rooms" class="subtle" data-i18n="myRooms">我的房间</button><button id="look" class="subtle" data-i18n="myLook" aria-controls="look-panel" aria-expanded="false">我的形象</button><button id="pip" class="subtle" data-i18n="pip" hidden>小窗</button><button id="invite" class="subtle" data-i18n="invite">复制我的链接</button><button class="subtle lang-toggle" translate="no">EN</button></div></header>
+    <section id="look-panel" class="look-panel" aria-label="选择你的形象" data-i18n-label="lookAria" hidden>
+      <div class="look-row"><button class="subtle" data-hair="short" data-i18n="hairShort">短发</button><button class="subtle" data-hair="long" data-i18n="hairLong">长发</button></div>
+      <div class="look-row"><button class="swatch" data-shirt="0" aria-label="绿色衣服" data-i18n-label="shirt0"></button><button class="swatch" data-shirt="1" aria-label="紫色衣服" data-i18n-label="shirt1"></button><button class="swatch" data-shirt="2" aria-label="蓝色衣服" data-i18n-label="shirt2"></button><button class="swatch" data-shirt="3" aria-label="橘色衣服" data-i18n-label="shirt3"></button></div>
+    </section>
     <div id="stage">
     <section class="room" aria-label="双人房间" data-i18n-label="roomAria">
       <div id="scene" class="scene-wrap" aria-hidden="true"></div>
