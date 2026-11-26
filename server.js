@@ -52,6 +52,7 @@ function join(ws, code, id) {
   if (!rooms.has(code)) rooms.set(code, new Map());
   const room = rooms.get(code);
   if (!room.has(id) && room.size >= 2) {
+    ws.on('error', () => {});
     ws.close(4003, 'Room full');
     return;
   }

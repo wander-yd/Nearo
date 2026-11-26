@@ -8,7 +8,7 @@ const link = byId('link');
 const roomKey = 'body-doubling:' + location.pathname;
 
 let saved;
-try { saved = JSON.parse(sessionStorage.getItem(roomKey)); } catch {}
+try { saved = JSON.parse(localStorage.getItem(roomKey)); } catch {}
 const id = saved?.id ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
   byte.toString(16).padStart(2, '0')).join('');
 let end = saved?.end ?? 0;
@@ -41,7 +41,7 @@ function render() {
 }
 
 function publish() {
-  try { sessionStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
+  try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end }));
 }
 
