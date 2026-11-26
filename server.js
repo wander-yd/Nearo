@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 
 const duration = 25 * 60 * 1000;
+const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
 const rooms = new Map();
 const files = new Map(Object.entries({
@@ -33,6 +34,8 @@ server.on('upgrade', (request, socket, head) => {
   const room = roomPattern.exec(url.pathname)?.[1];
   const id = url.searchParams.get('id');
   if (!room || !/^[a-f0-9]{32}$/.test(id ?? '')) return socket.destroy();
+  const origin = request.headers.origin;
+  if (origin && URL.parse(origin)?.host !== request.headers.host) return socket.destroy();
   sockets.handleUpgrade(request, socket, head, ws => join(ws, room, id));
 });
 
@@ -49,7 +52,14 @@ function broadcast(room) {
 }
 
 function join(ws, code, id) {
-  if (!rooms.has(code)) rooms.set(code, new Map());
+  if (!rooms.has(code)) {
+    if (rooms.size >= maxRooms) {
+      ws.on('error', () => {});
+      ws.close(4005, 'Server busy');
+      return;
+    }
+    rooms.set(code, new Map());
+  }
   const room = rooms.get(code);
   if (!room.has(id) && room.size >= 2) {
     ws.on('error', () => {});

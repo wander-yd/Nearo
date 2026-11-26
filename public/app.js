@@ -64,8 +64,13 @@ function connect() {
   ws.addEventListener('close', event => {
     friend = null;
     render();
-    if (event.code === 4003 || event.code === 4004) {
-      notice.textContent = event.code === 4003 ? '房间已满，你仍可单人专注。' : '房间已在另一个标签页打开。';
+    const messages = {
+      4003: '房间已满，你仍可单人专注。',
+      4004: '房间已在另一个标签页打开。',
+      4005: '服务器忙，请稍后再试。',
+    };
+    if (messages[event.code]) {
+      notice.textContent = messages[event.code];
       return;
     }
     setTimeout(connect, retry);
