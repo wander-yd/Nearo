@@ -21,7 +21,7 @@ if (roomSecret === defaultSecret) {
 const publicCode = self => createHash('sha256').update('nearo-link:' + self).digest('hex').slice(0, 16);
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
-const files = new Map(Object.entries({
+const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
@@ -32,8 +32,14 @@ const files = new Map(Object.entries({
   '/scene/poses.js': ['scene/poses.js', 'text/javascript'],
   '/scene/props.js': ['scene/props.js', 'text/javascript'],
   '/scene/person.js': ['scene/person.js', 'text/javascript'],
-}).map(([path, [file, type]]) => {
-  const body = readFileSync(new URL('./public/' + file, import.meta.url));
+}).map(([path, [file, type]]) => [path, readFileSync(new URL('./public/' + file, import.meta.url)), type]);
+
+// One version for the whole front end. index.html carries it, and open pages
+// compare it with the server's to notice a deploy and reload themselves.
+const hash = sources.reduce((sum, [path, body]) => sum.update(path).update(body), createHash('sha256'));
+const version = hash.digest('base64url').slice(0, 16);
+const files = new Map(sources.map(([path, raw, type]) => {
+  const body = path === '/' ? Buffer.from(raw.toString().replace('__NEARO_VERSION__', version)) : raw;
   // The ETag changes with the content, so a deploy is picked up on the next load.
   const etag = '"' + createHash('sha256').update(body).digest('base64url').slice(0, 22) + '"';
   return [path, [body, type, etag]];
@@ -173,6 +179,10 @@ async function handleApi(request, response, path) {
     const data = await readJson(request, response);
     if (data !== undefined) reply(response, 200, roomStatus(data?.rooms));
     return;
+  }
+  if (path === '/api/version') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, { version });
   }
   if (path === '/api/ping') {
     if (method !== 'GET') return reply(response, 405);
@@ -326,6 +336,7 @@ function broadcast(room) {
     const friend = people.find(other => other !== person && visible(other));
     send(person.ws, {
       type: 'presence',
+      version,
       seat: person.seat,
       friend: friend
         ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null }

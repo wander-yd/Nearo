@@ -21,6 +21,7 @@ const strings = {
     linking: '正在连接…', accountError: '暂时连不上服务器，请稍后再试。',
     busy: '服务器忙，请稍后再试。', copied: '已复制你的链接',
     copyMyLink: '复制我的链接', ownTitle: '这是你的链接',
+    updateLater: '有新版本，专注结束后会自动更新。',
     welcomeTitle: '欢迎来到 Nearo', solo: '先自己专注',
     welcomeHint: '把你的链接发给朋友，朋友打开后你们就会在同一个房间。也可以先自己专注。',
     myLook: '我的形象', lookAria: '选择你的形象', hairShort: '短发', hairLong: '长发',
@@ -50,6 +51,7 @@ const strings = {
     linking: 'Linking…', accountError: 'Can\'t reach the server right now. Please try again later.',
     busy: 'The server is busy. Please try again later.', copied: 'Your link is copied',
     copyMyLink: 'Copy my link', ownTitle: 'This is your link',
+    updateLater: 'A new version is ready. It will load when your focus ends.',
     welcomeTitle: 'Welcome to Nearo', solo: 'Focus on my own first',
     welcomeHint: 'Send your link to a friend. When they open it, you two share a room. You can also start focusing on your own.',
     myLook: 'My look', lookAria: 'Choose your look', hairShort: 'Short hair', hairLong: 'Long hair',
@@ -422,6 +424,37 @@ const ping = () => fetch('/api/ping', { cache: 'no-store', signal: AbortSignal.t
 setInterval(ping, pingEvery);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
 
+// ---- New versions. The page knows its version; the server tells the current
+// one (every minute and on return here, and on the room's socket). When they
+// differ the page reloads, unless that would interrupt something: the room page
+// replaces onNewVersion to wait until focus ends.
+const myVersion = document.querySelector('meta[name=nearo-version]')?.content ?? '';
+const reloadedForKey = 'body-doubling:reloaded-for';
+function isNewVersion(version) {
+  if (typeof version !== 'string' || !version || !/^[\w-]+$/.test(myVersion) || version === myVersion) return false;
+  // Reload once per version: if a reload still brings the old page, stop there.
+  try { if (sessionStorage.getItem(reloadedForKey) === version) return false; } catch {}
+  return true;
+}
+function reloadFor(version) {
+  try { sessionStorage.setItem(reloadedForKey, version); } catch {}
+  location.reload();
+}
+let onNewVersion = version => {
+  const pairInput = document.getElementById('pair-input');
+  if (!document.getElementById('pair-view').hidden && pairInput.value.trim()) return; // typing a pair code
+  reloadFor(version);
+};
+async function checkVersion() {
+  try {
+    const response = await fetch('/api/version', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const { version } = await response.json();
+    if (isNewVersion(version)) onNewVersion(version);
+  } catch {}
+}
+setInterval(checkVersion, 60_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+
 if (location.pathname === '/pair') {
   await showPairClaim();
   await new Promise(() => {});
@@ -748,9 +781,17 @@ function updateSeat(index, name, state, online = true, remaining = '') {
   setText(left, shown);
 }
 
+// In the room a new version waits while you focus or use the mini window.
+let waitingVersion = null;
+onNewVersion = version => { waitingVersion = version; };
+
 function render() {
   const now = Date.now();
   const state = stateFor(end, now);
+  if (waitingVersion) {
+    if (state !== 'focus' && !pipWindow) return reloadFor(waitingVersion);
+    if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
+  }
   const display = clock(state === 'focus' ? end - now : duration);
   setText(timer, display);
   setText(start, state === 'focus' ? t('stop') : t('start'));
@@ -977,6 +1018,7 @@ function connect() {
   ws.addEventListener('message', event => {
     const message = JSON.parse(event.data);
     if (message.type === 'presence') {
+      if (isNewVersion(message.version)) onNewVersion(message.version);
       if (message.seat === 0 || message.seat === 1) seat = message.seat;
       friend = message.friend;
       render();
