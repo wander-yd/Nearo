@@ -12,6 +12,7 @@ const files = new Map(Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
+  '/scene.js': ['scene.js', 'text/javascript'],
 }).map(([path, [file, type]]) => [
   path, [readFileSync(new URL('./public/' + file, import.meta.url)), type],
 ]));

@@ -1,3 +1,5 @@
+import { sceneMarkup, views } from '/scene.js';
+
 const strings = {
   zh: {
     title: 'Nearo', myRooms: '我的房间', newRoom: '新房间', enter: '进入', remove: '移除',
@@ -543,6 +545,10 @@ let ws;
 let retry = 1000;
 
 
+byId('scene').innerHTML = sceneMarkup();
+const roomSvg = byId('scene').querySelector('svg');
+const bubbleFor = { idle: '🙂', focus: '📖', break: '☕', phone: '📱', away: '🚶' };
+
 // Cached up front: these nodes move into the floating window and back.
 const seats = [0, 1].map(index => ({
   seat: document.querySelector('.seat-' + index),
@@ -550,11 +556,32 @@ const seats = [0, 1].map(index => ({
   name: byId('seat' + index + '-name'),
   status: byId('seat' + index + '-status'),
   left: byId('seat' + index + '-left'),
+  bubble: byId('seat' + index + '-scene').querySelector('.bubble-emoji'),
 }));
 
+function timeOfDay(date = new Date()) {
+  const hour = date.getHours();
+  if (hour >= 7 && hour < 17) return 'day';
+  if (hour >= 17 && hour < 19) return 'evening';
+  return 'night';
+}
+
+// Whole room when there is room for it; close on the table in small spaces.
+function updateScene(lampOn) {
+  const time = timeOfDay();
+  if (roomSvg.dataset.time !== time) roomSvg.dataset.time = time;
+  const lamp = lampOn || time !== 'day' ? 'on' : 'off';
+  if (roomSvg.dataset.lamp !== lamp) roomSvg.dataset.lamp = lamp;
+  const width = roomSvg.parentNode.clientWidth;
+  const view = (width && width < 520 ? views.close : views.full).join(' ');
+  if (roomSvg.getAttribute('viewBox') !== view) roomSvg.setAttribute('viewBox', view);
+}
+
 function updateSeat(index, name, state, online = true, remaining = '') {
-  const { scene, name: nameEl, status, left } = seats[index];
-  scene.dataset.state = state;
+  const { scene, name: nameEl, status, left, bubble } = seats[index];
+  const pose = online ? state : 'away';
+  if (scene.dataset.state !== pose) scene.dataset.state = pose;
+  setText(bubble, bubbleFor[pose]);
   setText(nameEl, name);
   setText(status, online ? t(state) : t('offline'));
   const shown = online ? remaining : '';
@@ -581,6 +608,7 @@ function render() {
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
     && friend.end > now && Math.abs(friend.end - end) < 1000);
   updateWavable(friendHere && friend.online);
+  updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
 }
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
@@ -592,7 +620,7 @@ function playReaction(index, kind) {
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
-  void scene.offsetWidth; // restart the animation if it is already playing
+  scene.getBoundingClientRect(); // restart the animation if it is already playing
   scene.dataset[key] = '';
   clearTimeout(reactTimers[key][index]);
   reactTimers[key][index] = setTimeout(() => { delete scene.dataset[key]; }, 2000);
@@ -603,6 +631,7 @@ function updateWavable(canWave) {
     const on = canWave && index === 1 - seat;
     if (el.classList.contains('wavable') === on) return;
     el.classList.toggle('wavable', on);
+    seats[index].scene.classList.toggle('wavable', on);
     if (on) {
       el.tabIndex = 0;
       el.setAttribute('role', 'button');
@@ -622,7 +651,8 @@ function updateWavable(canWave) {
 
 function onOutside(event) {
   // Taps on the seat itself are handled by its click toggle.
-  if (!seats[menuSeat]?.seat.contains(event.target)) closeMenu(false);
+  const spot = seats[menuSeat];
+  if (!spot?.seat.contains(event.target) && !spot?.scene.contains(event.target)) closeMenu(false);
 }
 
 function openMenu(index) {
@@ -672,11 +702,13 @@ menu.addEventListener('keydown', event => {
   }
 });
 
-seats.forEach(({ seat: el }, index) => {
-  el.addEventListener('click', () => {
+seats.forEach(({ seat: el, scene }, index) => {
+  const toggle = () => {
     if (menuSeat === index) closeMenu(false);
     else openMenu(index);
-  });
+  };
+  el.addEventListener('click', toggle);
+  scene.querySelector('.hit').addEventListener('click', toggle);
   el.addEventListener('keydown', event => {
     if (event.target !== el || (event.key !== 'Enter' && event.key !== ' ')) return;
     event.preventDefault();
@@ -802,7 +834,7 @@ function restoreStage() {
 
 async function openPip() {
   if (pipWindow) return;
-  const win = await documentPictureInPicture.requestWindow({ width: 340, height: 210 });
+  const win = await documentPictureInPicture.requestWindow({ width: 340, height: 400 });
   for (const sheet of document.styleSheets) {
     const link = win.document.createElement('link');
     link.rel = 'stylesheet';

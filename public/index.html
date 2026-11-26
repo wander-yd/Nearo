@@ -35,21 +35,16 @@
     <header><div class="title"><h1 data-i18n="title" translate="no">Nearo</h1><input id="room-name" aria-label="房间名字" data-i18n-label="roomName" maxlength="30" autocomplete="off"><input id="my-name" translate="no" aria-label="你的名字" data-i18n-label="myName" data-i18n-placeholder="myName" placeholder="你的名字" maxlength="20" autocomplete="off"></div><div class="actions"><button id="my-rooms" class="subtle" data-i18n="myRooms">我的房间</button><button id="pip" class="subtle" data-i18n="pip" hidden>小窗</button><button id="new-room" class="subtle" data-i18n="newRoom">新房间</button><button id="invite" class="subtle" data-i18n="invite">复制邀请链接</button><button class="subtle lang-toggle" translate="no">EN</button></div></header>
     <div id="stage">
     <section class="room" aria-label="双人房间" data-i18n-label="roomAria">
+      <div id="scene" class="scene-wrap" aria-hidden="true"></div>
+      <div class="captions">
+        <article class="seat seat-0">
+          <div class="caption"><strong id="seat0-name" translate="no"></strong><span class="status"><span id="seat0-status" aria-live="polite"></span><span id="seat0-left" class="left" translate="no" hidden></span></span></div>
+        </article>
+        <article class="seat seat-1">
+          <div class="caption"><strong id="seat1-name" translate="no"></strong><span class="status"><span id="seat1-status" aria-live="polite"></span><span id="seat1-left" class="left" translate="no" hidden></span></span></div>
+        </article>
+      </div>
       <div id="react-menu" role="menu" aria-label="和朋友互动" data-i18n-label="reactMenu" hidden><button role="menuitem" data-kind="wave" aria-label="挥手" data-i18n-label="wave">👋</button><button role="menuitem" data-kind="heart" aria-label="送爱心" data-i18n-label="heart">❤️</button></div>
-      <article class="seat seat-0">
-        <div class="scene" id="seat0-scene" data-state="idle" aria-hidden="true">
-          <div class="halo"></div><div class="avatar"><i class="head"></i><i class="body"></i><i class="arm"></i></div>
-          <div class="desk"><i class="book"></i><i class="cup"></i></div>
-        </div>
-        <div class="caption"><strong id="seat0-name" translate="no"></strong><span class="status"><span id="seat0-status" aria-live="polite"></span><span id="seat0-left" class="left" translate="no" hidden></span></span></div>
-      </article>
-      <article class="seat seat-1">
-        <div class="scene" id="seat1-scene" data-state="idle" aria-hidden="true">
-          <div class="halo"></div><div class="avatar"><i class="head"></i><i class="body"></i><i class="arm"></i></div>
-          <div class="desk"><i class="book"></i><i class="cup"></i></div>
-        </div>
-        <div class="caption"><strong id="seat1-name" translate="no"></strong><span class="status"><span id="seat1-status" aria-live="polite"></span><span id="seat1-left" class="left" translate="no" hidden></span></span></div>
-      </article>
     </section>
     <section class="clock" aria-label="专注计时器" data-i18n-label="timerAria">
       <div id="timer" translate="no" role="timer" aria-label="剩余时间" data-i18n-label="remaining">25:00</div>
