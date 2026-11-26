@@ -42,6 +42,7 @@ function stateFor(deadline, now) {
 
 // Cached up front: these nodes move into the floating window and back.
 const seats = [0, 1].map(index => ({
+  seat: document.querySelector('.seat-' + index),
   scene: byId('seat' + index + '-scene'),
   name: byId('seat' + index + '-name'),
   status: byId('seat' + index + '-status'),
@@ -69,7 +70,53 @@ function render() {
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   updateSeat(1 - seat, '朋友', friendState, friendHere);
+  updateWavable(friendHere && friend.online);
 }
+
+let waveTimers = [0, 0];
+let lastWave = 0;
+
+function playWave(index) {
+  const scene = seats[index].scene;
+  scene.dataset.wave = '';
+  clearTimeout(waveTimers[index]);
+  waveTimers[index] = setTimeout(() => { delete scene.dataset.wave; }, 2000);
+}
+
+function updateWavable(canWave) {
+  seats.forEach(({ seat: el }, index) => {
+    const on = canWave && index === 1 - seat;
+    if (el.classList.contains('wavable') === on) return;
+    el.classList.toggle('wavable', on);
+    if (on) {
+      el.tabIndex = 0;
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-label', '向朋友挥手');
+    } else {
+      el.removeAttribute('tabindex');
+      el.removeAttribute('role');
+      el.removeAttribute('aria-label');
+    }
+  });
+}
+
+function wave(index) {
+  if (!seats[index].seat.classList.contains('wavable')) return;
+  const now = Date.now();
+  if (now - lastWave < 3000 || ws?.readyState !== WebSocket.OPEN) return;
+  lastWave = now;
+  ws.send(JSON.stringify({ wave: true }));
+  playWave(seat);
+}
+
+seats.forEach(({ seat: el }, index) => {
+  el.addEventListener('click', () => wave(index));
+  el.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    wave(index);
+  });
+});
 
 let wakeLock = null;
 let wakeLockPending = false;
@@ -121,6 +168,8 @@ function connect() {
       if (message.seat === 0 || message.seat === 1) seat = message.seat;
       friend = message.friend;
       render();
+    } else if (message.type === 'wave') {
+      playWave(1 - seat);
     }
   });
   ws.addEventListener('close', event => {
