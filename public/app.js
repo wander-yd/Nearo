@@ -600,11 +600,17 @@ function showRoomList(rooms) {
   setInterval(paint, 1000);
 }
 
+// A room keeps the name it was given automatically ("Room 3") until someone
+// renames it by hand; while it is automatic it follows the friend's name.
+// Rooms saved before the auto flag count as automatic if they look like "Room N".
+const isAutoName = room => room.auto ?? /^(房间|Room) \d+$/.test(room.name);
+let nameFromFriend = () => {};
+
 {
   const rooms = loadRooms();
   let room = rooms.find(entry => entry.path === location.pathname);
   if (!room) {
-    room = { path: location.pathname, name: nextName(rooms) };
+    room = { path: location.pathname, name: nextName(rooms), auto: true };
     rooms.push(room);
   }
   room.last = Date.now();
@@ -620,10 +626,21 @@ function showRoomList(rooms) {
     if (!name) { nameInput.value = room.name; return; }
     const latest = loadRooms();
     const entry = latest.find(item => item.path === room.path);
-    if (entry) entry.name = name; else latest.push({ ...room, name });
-    room.name = name;
+    if (entry) Object.assign(entry, { name, auto: false }); else latest.push({ ...room, name, auto: false });
+    Object.assign(room, { name, auto: false });
     saveRooms(latest);
     pushRoom({ ...room, last: Date.now() });
+  };
+  nameFromFriend = friendName => {
+    const name = friendName.slice(0, 30);
+    if (!name || name === room.name || !isAutoName(room)) return;
+    const latest = loadRooms();
+    const entry = latest.find(item => item.path === room.path);
+    if (entry) Object.assign(entry, { name, auto: true }); else latest.push({ ...room, name, auto: true });
+    Object.assign(room, { name, auto: true });
+    saveRooms(latest);
+    pushRoom(room);
+    if (document.activeElement !== nameInput) nameInput.value = name;
   };
   nameInput.addEventListener('change', saveName);
   const myNameInput = document.getElementById('my-name');
@@ -721,6 +738,7 @@ function render() {
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
   updateSeat(1 - seat, cleanName(friend?.name) || t('friend'), friendState, friendHere, friendLeft);
+  if (friend) nameFromFriend(cleanName(friend.name));
   applyLook(seat, myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
   const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
