@@ -39,13 +39,19 @@ function send(ws, data) {
 }
 
 function broadcast(room) {
-  const online = [...room.values()].filter(person => person.ws);
-  for (const person of online) {
-    const friend = online.find(other => other !== person);
+  const people = [...room.values()];
+  const now = Date.now();
+  // A phone that left mid-focus often loses its socket; keep showing it until focus ends.
+  const visible = person => person.ws || (person.away && person.end > now);
+  for (const person of people) {
+    if (!person.ws) continue;
+    const friend = people.find(other => other !== person && visible(other));
     send(person.ws, {
       type: 'presence',
       seat: person.seat,
-      friend: friend ? { end: friend.end, seat: friend.seat } : null,
+      friend: friend
+        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws) }
+        : null,
     });
   }
 }
@@ -66,7 +72,7 @@ function join(ws, code, id) {
     return;
   }
   const taken = new Set([...room.values()].map(other => other.seat));
-  const person = room.get(id) ?? { end: 0, seat: taken.has(0) ? 1 : 0 };
+  const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
   const previous = person.ws;
   person.ws = ws;
   room.set(id, person);
@@ -76,10 +82,12 @@ function join(ws, code, id) {
   ws.on('pong', () => { ws.alive = true; });
   ws.on('message', bytes => {
     if (person.ws !== ws) return;
-    let end;
-    try { ({ end } = JSON.parse(bytes)); } catch { return; }
+    let end, away;
+    try { ({ end, away = false } = JSON.parse(bytes)); } catch { return; }
     if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
+    if (typeof away !== 'boolean') return;
     person.end = end;
+    person.away = away;
     broadcast(room);
   });
   ws.on('close', () => {

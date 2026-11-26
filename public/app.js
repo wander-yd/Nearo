@@ -16,7 +16,8 @@ if (location.pathname === '/') {
 try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
 
 const duration = 25 * 60_000;
-const labels = { idle: '待机', focus: '专注中', break: '休息中' };
+const labels = { idle: '待机', focus: '专注中', break: '休息中', phone: '玩手机' };
+const isPhone = matchMedia('(pointer: coarse)').matches;
 const byId = id => document.getElementById(id);
 const timer = byId('timer');
 const start = byId('start');
@@ -56,12 +57,23 @@ function render() {
   if (timer.textContent !== display) timer.textContent = display;
   start.textContent = state === 'focus' ? '结束专注' : '开始专注';
   updateSeat(seat, '你', state);
-  updateSeat(1 - seat, '朋友', stateFor(friend?.end, now), Boolean(friend));
+  const friendState = friendStateAt(now);
+  const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
+  updateSeat(1 - seat, '朋友', friendState, friendHere);
+}
+
+function isAway() {
+  return isPhone && document.hidden && end > Date.now();
+}
+
+function friendStateAt(now) {
+  const state = stateFor(friend?.end, now);
+  return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end }));
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway() }));
 }
 
 function connect() {
@@ -120,7 +132,10 @@ byId('invite').addEventListener('click', async () => {
 
 byId('new-room').addEventListener('click', goToNewRoom);
 
-document.addEventListener('visibilitychange', render);
+document.addEventListener('visibilitychange', () => {
+  publish();
+  render();
+});
 render();
 setInterval(render, 250);
 connect();
