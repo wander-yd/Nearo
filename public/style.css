@@ -39,6 +39,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 .caption span, #notice, #hint { color: #c9b8a7; }
 .clock, .controls, #pip-note { text-align: center; }
 .clock { margin-top: 24px; }
+#together { display: block; margin-top: 10px; font-size: .85rem; color: #ebc28b; }
+.mini #together { display: inline; margin: 0; }
+#join { margin-top: 12px; }
+#join[hidden], #together[hidden] { display: none; }
 #pip-note { color: #c9b8a7; margin: 24px 0 0; }
 body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
 .mini .room { gap: 6px; }

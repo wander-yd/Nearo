@@ -16,13 +16,16 @@ if (location.pathname === '/') {
 try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
 
 const duration = 25 * 60_000;
-const labels = { idle: '待机', focus: '专注中', break: '休息中', phone: '离开了页面' };
+const breakLength = 5 * 60_000;
+const labels = { idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面' };
 const isPhone = matchMedia('(pointer: coarse)').matches;
 const byId = id => document.getElementById(id);
 const timer = byId('timer');
 const start = byId('start');
 const notice = byId('notice');
 const hint = byId('hint');
+const join = byId('join');
+const together = byId('together');
 const link = byId('link');
 const roomKey = 'body-doubling:' + location.pathname;
 
@@ -37,7 +40,8 @@ let retry = 1000;
 
 function stateFor(deadline, now) {
   if (!deadline) return 'idle';
-  return deadline > now ? 'focus' : 'break';
+  if (deadline > now) return 'focus';
+  return now - deadline < breakLength ? 'break' : 'idle';
 }
 
 // Cached up front: these nodes move into the floating window and back.
@@ -48,20 +52,24 @@ const seats = [0, 1].map(index => ({
   status: byId('seat' + index + '-status'),
 }));
 
-function updateSeat(index, name, state, online = true) {
+function clock(ms) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return [Math.floor(seconds / 60), seconds % 60]
+    .map(part => String(part).padStart(2, '0')).join(':');
+}
+
+function updateSeat(index, name, state, online = true, remaining = '') {
   const { scene, name: nameEl, status } = seats[index];
   scene.dataset.state = state;
   if (nameEl.textContent !== name) nameEl.textContent = name;
-  const label = online ? labels[state] : '离线';
+  const label = online ? labels[state] + (remaining && ' · ' + remaining) : '离线';
   if (status.textContent !== label) status.textContent = label;
 }
 
 function render() {
   const now = Date.now();
   const state = stateFor(end, now);
-  const seconds = state === 'focus' ? Math.ceil((end - now) / 1000) : duration / 1000;
-  const display = [Math.floor(seconds / 60), seconds % 60]
-    .map(part => String(part).padStart(2, '0')).join(':');
+  const display = clock(state === 'focus' ? end - now : duration);
   if (timer.textContent !== display) timer.textContent = display;
   start.textContent = state === 'focus' ? '结束专注' : '开始专注';
   updateSeat(seat, '你', state);
@@ -69,7 +77,14 @@ function render() {
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
-  updateSeat(1 - seat, '朋友', friendState, friendHere);
+  const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
+  updateSeat(1 - seat, '朋友', friendState, friendHere, friendLeft);
+  const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
+  join.hidden = !canJoin;
+  const joinText = canJoin ? '加入朋友的番茄钟（剩 ' + friendLeft + '）' : '';
+  if (join.textContent !== joinText) join.textContent = joinText;
+  together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
+    && friend.end > now && Math.abs(friend.end - end) < 1000);
   updateWavable(friendHere && friend.online);
 }
 
@@ -192,6 +207,13 @@ function connect() {
 start.addEventListener('click', () => {
   const now = Date.now();
   end = end > now ? now : now + duration;
+  publish();
+  render();
+});
+
+join.addEventListener('click', () => {
+  if (!friend || friend.end <= Date.now()) return;
+  end = friend.end;
   publish();
   render();
 });
