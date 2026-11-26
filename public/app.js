@@ -16,12 +16,13 @@ if (location.pathname === '/') {
 try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
 
 const duration = 25 * 60_000;
-const labels = { idle: '待机', focus: '专注中', break: '休息中', phone: '玩手机' };
+const labels = { idle: '待机', focus: '专注中', break: '休息中', phone: '离开了页面' };
 const isPhone = matchMedia('(pointer: coarse)').matches;
 const byId = id => document.getElementById(id);
 const timer = byId('timer');
 const start = byId('start');
 const notice = byId('notice');
+const hint = byId('hint');
 const link = byId('link');
 const roomKey = 'body-doubling:' + location.pathname;
 
@@ -57,9 +58,31 @@ function render() {
   if (timer.textContent !== display) timer.textContent = display;
   start.textContent = state === 'focus' ? '结束专注' : '开始专注';
   updateSeat(seat, '你', state);
+  hint.hidden = !(isPhone && state === 'focus');
+  syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   updateSeat(1 - seat, '朋友', friendState, friendHere);
+}
+
+let wakeLock = null;
+let wakeLockPending = false;
+
+async function syncWakeLock(focusing) {
+  if (!isPhone || !('wakeLock' in navigator)) return;
+  const want = focusing && !document.hidden;
+  if (want && !wakeLock && !wakeLockPending) {
+    wakeLockPending = true;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch {}
+    wakeLockPending = false;
+  } else if (!want && wakeLock) {
+    const lock = wakeLock;
+    wakeLock = null;
+    lock.release().catch(() => {});
+  }
 }
 
 function isAway() {
@@ -80,6 +103,7 @@ function connect() {
   const url = new URL(location.pathname, location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('id', id);
+  if (isPhone) url.searchParams.set('phone', '1');
   ws = new WebSocket(url);
   ws.addEventListener('open', () => {
     retry = 1000;

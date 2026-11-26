@@ -29,10 +29,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 [data-state=phone] .arm { transform: rotate(-38deg); }
 [data-state=phone] .arm::after { content: ''; position: absolute; right: -6px; top: -9px; width: 10px; height: 16px; border-radius: 2px; background: #2a2a33; box-shadow: inset 0 0 0 2px #2a2a33, inset 0 0 0 9px #9fd8ff, 0 0 10px #9fd8ff88; }
 .caption { padding: 13px; font-size: .9rem; }
-.caption span, #notice { color: #c9b8a7; }
+.caption span, #notice, #hint { color: #c9b8a7; }
 .controls { text-align: center; margin-top: 24px; }
 #timer { font-size: clamp(3rem, 12vw, 4.6rem); font-variant-numeric: tabular-nums; line-height: 1.12; margin-bottom: 15px; }
 #start { background: #ebc28b; color: #251b15; font-weight: 700; min-width: 154px; }
+#hint { font-size: .85rem; margin: 12px 0 0; }
 #notice { font-size: .85rem; min-height: 1.3em; margin: 12px 0 0; }
 #link { width: min(100%, 400px); padding: 8px; border-radius: 8px; font: inherit; }
 @keyframes breathe { 50% { transform: translateY(-3px); } }
