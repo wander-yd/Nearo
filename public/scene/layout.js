@@ -9,6 +9,7 @@ const onTable = (a, b) => F(a, b, table.height);
 export const body = {
   lift: -6,      // the whole person sits a little above the cushion
   headY: -62,    // centre of the head, from the lifted origin
+  shoulder: { x: 18, y: -12 }, // both shoulders, below the chin (head bottom is -24)
   raisedHandY: -74, // hands held up, when stretching or waving
   bubbleY: -150, // speech bubble while someone is sitting
   awayBubbleY: -40, // speech bubble over the empty cushion
