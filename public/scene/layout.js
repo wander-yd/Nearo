@@ -13,6 +13,7 @@ export const body = {
   raisedHandY: -74, // hands held up, when stretching or waving
   bubbleY: -150, // speech bubble while someone is sitting
   awayBubbleY: -40, // speech bubble over the empty cushion
+  heart: { x: 52, y: -138 }, // beside the bubble on the table side (x times dir), clear of it
 };
 
 // dir is 1 when the person faces right (toward +b), -1 when facing left.
