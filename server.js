@@ -31,7 +31,8 @@ server.on('upgrade', (request, socket, head) => {
   if (!room || !/^[a-f0-9]{32}$/.test(id ?? '')) return socket.destroy();
   const origin = request.headers.origin;
   if (origin && URL.parse(origin)?.host !== request.headers.host) return socket.destroy();
-  sockets.handleUpgrade(request, socket, head, ws => join(ws, room, id));
+  const phone = url.searchParams.get('phone') === '1';
+  sockets.handleUpgrade(request, socket, head, ws => join(ws, room, id, phone));
 });
 
 function send(ws, data) {
@@ -56,7 +57,7 @@ function broadcast(room) {
   }
 }
 
-function join(ws, code, id) {
+function join(ws, code, id, phone) {
   if (!rooms.has(code)) {
     if (rooms.size >= maxRooms) {
       ws.on('error', () => {});
@@ -75,6 +76,8 @@ function join(ws, code, id) {
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
   const previous = person.ws;
   person.ws = ws;
+  person.phone = phone;
+  person.away = false;
   room.set(id, person);
   previous?.close(4004, 'Opened in another tab');
   ws.alive = true;
@@ -94,6 +97,8 @@ function join(ws, code, id) {
     if (person.ws !== ws) return;
     person.ws = null;
     person.seen = Date.now();
+    // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.
+    if (person.phone && person.end > person.seen) person.away = true;
     broadcast(room);
   });
   broadcast(room);
