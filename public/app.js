@@ -2,7 +2,7 @@ import { sceneMarkup, views } from '/scene.js';
 
 const strings = {
   zh: {
-    title: 'Nearo', myRooms: '我的房间', newRoom: '新房间', enter: '进入', remove: '移除',
+    title: 'Nearo', myRooms: '我的房间', enter: '进入', remove: '移除',
     removeConfirm: name => '从你的列表中移除「' + name + '」？对方不受影响。',
     nobody: '没人在', someone: '有人在线', roomName: '房间名字', roomN: n => '房间 ' + n,
     pip: '小窗', invite: '复制我的链接', roomAria: '双人房间', reactMenu: '和朋友互动',
@@ -27,7 +27,7 @@ const strings = {
     switchTo: 'EN', switchLabel: 'Switch to English',
   },
   en: {
-    title: 'Nearo', myRooms: 'My rooms', newRoom: 'New room', enter: 'Open', remove: 'Remove',
+    title: 'Nearo', myRooms: 'My rooms', enter: 'Open', remove: 'Remove',
     removeConfirm: name => 'Remove "' + name + '" from your list? It won\'t affect the other person.',
     nobody: 'Nobody here', someone: 'Someone\'s here', roomName: 'Room name', roomN: n => 'Room ' + n,
     pip: 'Mini window', invite: 'Copy my link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
@@ -892,8 +892,6 @@ join.addEventListener('click', () => {
 });
 
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
-
-byId('new-room').addEventListener('click', goToNewRoom);
 
 function showNotice(key) {
   notice.dataset.i18n = key;
