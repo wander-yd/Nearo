@@ -661,6 +661,7 @@ function showRoomList(rooms) {
 // Rooms saved before the auto flag count as automatic if they look like "Room N".
 const isAutoName = room => room.auto ?? /^(房间|Room) \d+$/.test(room.name);
 let nameFromFriend = () => {};
+let lastFriendName = () => '';
 
 {
   const rooms = loadRooms();
@@ -687,7 +688,17 @@ let nameFromFriend = () => {};
     saveRooms(latest);
     pushRoom({ ...room, last: Date.now() });
   };
+  // The friend's name is remembered so it still shows while they are offline.
+  // On a device that never saw them, an automatic room name is their name too.
+  lastFriendName = () => room.friend
+    || (isAutoName(room) && !/^(房间|Room) \d+$/.test(room.name) ? room.name : '');
   nameFromFriend = friendName => {
+    if (friendName && friendName !== room.friend) {
+      room.friend = friendName;
+      const latest = loadRooms();
+      const entry = latest.find(item => item.path === room.path);
+      if (entry) { entry.friend = friendName; saveRooms(latest); }
+    }
     const name = friendName.slice(0, 30);
     if (!name || name === room.name || !isAutoName(room)) return;
     const latest = loadRooms();
@@ -801,7 +812,7 @@ function render() {
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
-  updateSeat(1 - seat, cleanName(friend?.name) || t('friend'), friendState, friendHere, friendLeft);
+  updateSeat(1 - seat, cleanName(friend?.name) || lastFriendName() || t('friend'), friendState, friendHere, friendLeft);
   if (friend) nameFromFriend(cleanName(friend.name));
   applyLook(seat, myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
