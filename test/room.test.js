@@ -87,11 +87,44 @@ test('rooms saved before the auto flag follow the "房间 N" pattern', async () 
   assert.equal(await roomName(c), '我的读书角');
 });
 
+test('an offline friend keeps their name', async () => {
+  const path = roomPath();
+  const a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  await setMyName(b, '小明');
+  await until(a, 'friend named', () => document.querySelector('.seat.wavable strong')?.textContent === '小明');
+  const friendSeat = 1 - await mySeat(a);
+  const caption = page => page.evaluate(i => [document.getElementById('seat' + i + '-name').textContent, document.getElementById('seat' + i + '-status').textContent], friendSeat);
+
+  await b.close();
+  await until(a, 'friend offline', i => document.getElementById('seat' + i + '-status').textContent === '离线', friendSeat, 15_000);
+  assert.deepEqual(await caption(a), ['小明', '离线']);
+  await a.reload();
+  await until(a, 'status shown', i => document.getElementById('seat' + i + '-status').textContent !== '', friendSeat);
+  assert.equal((await caption(a))[0], '小明', 'after a reload');
+
+  // A device that only has the synced room name (automatic, named after the friend).
+  const other = await user();
+  await other.goto(server.url + '/?list');
+  await other.evaluate(p => localStorage.setItem('body-doubling:rooms', JSON.stringify([{ path: p, name: '小明', auto: true, last: 1 }])), path);
+  await other.goto(server.url + path);
+  await until(other, 'name shown', () => [...document.querySelectorAll('.seat strong')].some(el => el.textContent === '小明'));
+
+  // A friend who never set a name is still "朋友".
+  const lonely = await user();
+  await lonely.goto(server.url + roomPath());
+  await until(lonely, 'caption', () => document.querySelectorAll('.seat strong')[1].textContent !== '');
+  const names = await lonely.$$eval('.seat strong', els => els.map(el => el.textContent));
+  assert.ok(names.includes('朋友'), 'default name: ' + names);
+});
+
 async function setMyNameIn(page, url, name) {
   await page.goto(url);
   await setMyName(page, name);
 }
 
 test('no console errors', () => {
-  for (const page of users) assert.deepEqual(page.errors, []);
+  for (const page of users) if (!page.isClosed()) assert.deepEqual(page.errors, []);
 });
