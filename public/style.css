@@ -20,7 +20,7 @@ header { margin-bottom: 22px; }
 #room-list .enter { background: #ebc28b; color: #251b15; font-weight: 700; }
 .list-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .panel { margin-top: 20px; padding: 20px; border: 1px solid #49392e; border-radius: 18px; background: #25211d; text-align: center; display: grid; gap: 12px; justify-items: center; }
-.panel[hidden], #pair-qr[hidden], #pair-code[hidden] { display: none; }
+.panel[hidden], .link[hidden], #own-link[hidden], #pair-qr[hidden], #pair-code[hidden] { display: none; }
 .panel h2 { margin: 0; font-size: 1.1rem; }
 .panel p { margin: 0; }
 .muted { color: #c9b8a7; font-size: .9rem; max-width: 32em; }
@@ -114,7 +114,7 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
 #start { background: #ebc28b; color: #251b15; font-weight: 700; min-width: 154px; }
 #hint { font-size: .85rem; margin: 12px 0 0; }
 #notice { font-size: .85rem; min-height: 1.3em; margin: 12px 0 0; }
-#link { width: min(100%, 400px); padding: 8px; border-radius: 8px; font: inherit; }
+#link, .link { width: min(100%, 400px); padding: 8px; border-radius: 8px; font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
   .person .heart text { opacity: 1; }
@@ -126,3 +126,6 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
   .captions .caption { flex-direction: column; align-items: flex-start; gap: 2px; }
   .caption strong { max-width: 100%; }
 }
+
+#own-link { display: grid; gap: 12px; justify-items: center; }
+#list-notice:empty { display: none; }

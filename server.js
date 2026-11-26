@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
@@ -7,6 +8,18 @@ import * as db from './db.js';
 const duration = 25 * 60 * 1000;
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
+const linkPattern = /^\/f\/[a-f0-9]{16}$/;
+
+// Personal links: /f/<public code>. The public code is a hash of a person's
+// private id; the room for two people is an HMAC of both public codes, so the
+// same pair always gets the same room and nobody else can work it out.
+const defaultSecret = 'nearo-default-room-secret';
+const roomSecret = process.env.ROOM_SECRET || defaultSecret;
+if (roomSecret === defaultSecret) {
+  console.warn('ROOM_SECRET is not set. Personal links work, but anyone who reads this code can work out the room for two public links. Set ROOM_SECRET to a long random string and never change it.');
+}
+const publicCode = self => createHash('sha256').update('nearo-link:' + self).digest('hex').slice(0, 16);
+const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
 const files = new Map(Object.entries({
   '/': ['index.html', 'text/html'],
@@ -154,6 +167,26 @@ async function handleApi(request, response, path) {
     response.writeHead(204, { 'Cache-Control': 'no-store' });
     return response.end();
   }
+  if (path === '/api/me/link') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'link', 120, 60 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    if (typeof data?.self !== 'string' || !personId.test(data.self)) return reply(response, 400);
+    return reply(response, 200, { code: publicCode(data.self) });
+  }
+  if (path === '/api/friend') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'friend', 60, 10 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const friend = data?.friend;
+    if (typeof data?.self !== 'string' || !personId.test(data.self)) return reply(response, 400);
+    if (typeof friend !== 'string' || !/^[a-f0-9]{16}$/.test(friend)) return reply(response, 400);
+    const mine = publicCode(data.self);
+    if (mine === friend) return reply(response, 200, { own: true });
+    return reply(response, 200, { code: pairRoom(mine, friend) });
+  }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
     return reply(response, 200, { accounts: db.enabled });
@@ -165,7 +198,8 @@ async function handleApi(request, response, path) {
     if (limited(request, 'account', 20, 60 * 60_000)) return reply(response, 429);
     const data = await readJson(request, response, 16_384);
     if (data === undefined) return;
-    const token = await db.createAccount(cleanName(data?.name), cleanRooms(data?.rooms));
+    const self = typeof data?.self === 'string' && personId.test(data.self) ? data.self : null;
+    const token = await db.createAccount(cleanName(data?.name), cleanRooms(data?.rooms), self);
     return reply(response, 200, { token });
   }
   if (path === '/api/pair/claim') {
@@ -202,6 +236,14 @@ async function handleApi(request, response, path) {
     await db.saveRoom(account, room);
     return reply(response, 204);
   }
+  if (path === '/api/me/self') {
+    if (method !== 'PUT') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    if (typeof data?.self !== 'string' || !personId.test(data.self)) return reply(response, 400);
+    await db.setSelfIfMissing(account, data.self);
+    return reply(response, 204);
+  }
   const removing = /^\/api\/me\/rooms\/([a-f0-9]{24})$/.exec(path);
   if (removing) {
     if (method !== 'DELETE') return reply(response, 405);
@@ -226,7 +268,7 @@ const server = createServer((request, response) => {
     handleApi(request, response, path).catch(() => reply(response, 503));
     return;
   }
-  const file = files.get(roomPattern.test(path) || path === '/pair' ? '/' : path);
+  const file = files.get(roomPattern.test(path) || linkPattern.test(path) || path === '/pair' ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   response.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
   response.end(file[0]);
