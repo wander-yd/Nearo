@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
+import QRCode from 'qrcode';
+import * as db from './db.js';
 
 const duration = 25 * 60 * 1000;
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
@@ -46,40 +48,173 @@ function roomStatus(query) {
   return result;
 }
 
-function handleRoomStatus(request, response) {
+function sameOrigin(request) {
   const origin = request.headers.origin;
-  if (origin && URL.parse(origin)?.host !== request.headers.host) {
-    return response.writeHead(403).end();
+  return !origin || URL.parse(origin)?.host === request.headers.host;
+}
+
+function reply(response, status, data) {
+  if (response.headersSent) return;
+  if (data === undefined) return response.writeHead(status).end();
+  response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  response.end(JSON.stringify(data));
+}
+
+// Resolves to the parsed JSON body, or undefined after replying with an error.
+function readJson(request, response, limit = 8192) {
+  return new Promise(resolve => {
+    let body = '';
+    let failed = false;
+    request.setEncoding('utf8');
+    request.on('data', chunk => {
+      if (failed) return;
+      body += chunk;
+      if (body.length > limit) {
+        failed = true;
+        reply(response, 413);
+        request.destroy();
+        resolve(undefined);
+      }
+    });
+    request.on('end', () => {
+      if (failed) return;
+      try { resolve(JSON.parse(body)); } catch { reply(response, 400); resolve(undefined); }
+    });
+    request.on('error', () => resolve(undefined));
+  });
+}
+
+const cleanRoomName = value => cleanName(typeof value === 'string' ? value : '').slice(0, 30);
+
+// Rooms as sent by a browser; anything malformed is dropped.
+function cleanRooms(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const room of list.slice(0, 50)) {
+    const cleaned = cleanRoom(room);
+    if (!cleaned || seen.has(cleaned.code)) continue;
+    seen.add(cleaned.code);
+    result.push(cleaned);
   }
-  let body = '';
-  let tooBig = false;
-  request.setEncoding('utf8');
-  request.on('data', chunk => {
-    if (tooBig) return;
-    body += chunk;
-    if (body.length > 8192) {
-      tooBig = true;
-      response.writeHead(413).end();
-      request.destroy();
-    }
-  });
-  request.on('end', () => {
-    if (tooBig) return;
-    let data;
-    try { data = JSON.parse(body); } catch { return response.writeHead(400).end(); }
-    response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    response.end(JSON.stringify(roomStatus(data?.rooms)));
-  });
-  request.on('error', () => {});
+  return result;
+}
+
+function cleanRoom(room) {
+  if (typeof room?.code !== 'string' || !roomCode.test(room.code)) return null;
+  if (typeof room.id !== 'string' || !personId.test(room.id)) return null;
+  const name = cleanRoomName(room.name);
+  if (!name) return null;
+  const last = Number.isSafeInteger(room.last) && room.last >= 0 ? room.last : 0;
+  return { code: room.code, name, last, id: room.id };
+}
+
+// Simple per-IP fixed window limits for the account endpoints.
+const hits = new Map();
+function limited(request, key, max, windowMs) {
+  const ip = String(request.headers['x-forwarded-for'] ?? '').split(',')[0].trim()
+    || request.socket.remoteAddress;
+  const id = key + ' ' + ip;
+  const now = Date.now();
+  const entry = hits.get(id);
+  if (!entry || now > entry.reset) {
+    hits.set(id, { count: 1, reset: now + windowMs });
+    return false;
+  }
+  entry.count++;
+  return entry.count > max;
+}
+
+async function signedIn(request, response) {
+  const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+  const account = token ? await db.accountFor(token) : null;
+  if (!account) reply(response, 401);
+  return account;
+}
+
+async function handleApi(request, response, path) {
+  if (!sameOrigin(request)) return reply(response, 403);
+  const method = request.method;
+
+  if (path === '/api/rooms') {
+    if (method !== 'POST') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data !== undefined) reply(response, 200, roomStatus(data?.rooms));
+    return;
+  }
+  if (path === '/api/config') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, { accounts: db.enabled });
+  }
+  if (!db.enabled) return reply(response, 404);
+
+  if (path === '/api/account') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'account', 20, 60 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response, 16_384);
+    if (data === undefined) return;
+    const token = await db.createAccount(cleanName(data?.name), cleanRooms(data?.rooms));
+    return reply(response, 200, { token });
+  }
+  if (path === '/api/pair/claim') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'claim', 10, 10 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response, 16_384);
+    if (data === undefined) return;
+    const code = String(data?.code ?? '').replace(/\D/g, '');
+    if (code.length !== 8) return reply(response, 400);
+    const token = await db.claimPairCode(code, cleanRooms(data?.rooms));
+    return token ? reply(response, 200, { token }) : reply(response, 404);
+  }
+
+  const account = await signedIn(request, response);
+  if (!account) return;
+
+  if (path === '/api/me') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, await db.profile(account));
+  }
+  if (path === '/api/me/name') {
+    if (method !== 'PUT') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    await db.setName(account, cleanName(data?.name));
+    return reply(response, 204);
+  }
+  if (path === '/api/me/rooms') {
+    if (method !== 'PUT') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const room = cleanRoom(data);
+    if (!room) return reply(response, 400);
+    await db.saveRoom(account, room);
+    return reply(response, 204);
+  }
+  const removing = /^\/api\/me\/rooms\/([a-f0-9]{24})$/.exec(path);
+  if (removing) {
+    if (method !== 'DELETE') return reply(response, 405);
+    await db.removeRoom(account, removing[1]);
+    return reply(response, 204);
+  }
+  if (path === '/api/pair') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'pair', 30, 60 * 60_000)) return reply(response, 429);
+    const { code, expires } = await db.createPairCode(account);
+    const proto = String(request.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() || 'http';
+    const link = proto + '://' + request.headers.host + '/pair#' + code;
+    const qr = await QRCode.toString(link, { type: 'svg', margin: 1, color: { dark: '#251b15', light: '#f5e8d5' } });
+    return reply(response, 200, { code, expires, link, qr });
+  }
+  return reply(response, 404);
 }
 
 const server = createServer((request, response) => {
   const path = request.url.split('?')[0];
-  if (path === '/api/rooms') {
-    if (request.method !== 'POST') return response.writeHead(405).end();
-    return handleRoomStatus(request, response);
+  if (path.startsWith('/api/')) {
+    handleApi(request, response, path).catch(() => reply(response, 503));
+    return;
   }
-  const file = files.get(roomPattern.test(path) ? '/' : path);
+  const file = files.get(roomPattern.test(path) || path === '/pair' ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   response.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
   response.end(file[0]);
@@ -195,6 +330,13 @@ setInterval(() => {
     if (!room.size) rooms.delete(code);
   }
 }, 10_000).unref();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of hits) if (now > entry.reset) hits.delete(key);
+}, 60_000).unref();
+
+db.setup().catch(error => console.error('Database setup failed:', error.message));
 
 server.listen(Number(process.env.PORT || 3000), '0.0.0.0', () => {
   console.log('Body Doubling is running on port ' + server.address().port);

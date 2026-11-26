@@ -10,7 +10,13 @@ const strings = {
     timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
     together: '🔗 一起专注中', pipNote: '正在小窗中显示', pipBack: '收回',
     join: '加入朋友的番茄钟', hint: '专注时保持这个页面开着', linkLabel: '邀请链接',
-    full: '房间已满，你仍可单人专注。', otherTab: '房间已在另一个标签页打开。',
+    full: '房间已满，你仍可单人专注。', otherTab: '房间已在另一个标签页或设备打开。',
+    linkDevice: '连接其他设备', pairTitle: '在另一台设备上扫描',
+    pairHint: '用另一台设备的相机扫描二维码，或在那台设备打开本网站的 /pair 页面，输入下面的配对码。',
+    pairExpires: time => time + ' 后过期', pairExpired: '配对码已过期。', pairAgain: '重新产生', pairDone: '完成',
+    claimTitle: '连接到你的账号', claimHint: '输入另一台设备上显示的 8 位配对码。', claimSubmit: '连接',
+    claimFail: '配对码不正确或已过期。', claimBusy: '尝试次数太多，请 10 分钟后再试。',
+    linking: '正在连接…', accountError: '暂时连不上服务器，请稍后再试。',
     busy: '服务器忙，请稍后再试。', copied: '已复制邀请链接',
     copyBelow: '复制下方链接发给朋友', pipFail: '无法打开小窗。',
     switchTo: 'EN', switchLabel: 'Switch to English',
@@ -26,7 +32,13 @@ const strings = {
     timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
     together: '🔗 Focusing together', pipNote: 'Showing in the mini window', pipBack: 'Bring back',
     join: 'Join their timer', hint: 'Keep this page open while you focus', linkLabel: 'Invite link',
-    full: 'This room is full. You can still focus on your own.', otherTab: 'This room is open in another tab.',
+    full: 'This room is full. You can still focus on your own.', otherTab: 'This room is open in another tab or device.',
+    linkDevice: 'Link another device', pairTitle: 'Scan on your other device',
+    pairHint: 'Scan the QR code with your other device\'s camera, or open /pair on this site there and enter the code below.',
+    pairExpires: time => 'Expires in ' + time, pairExpired: 'This code has expired.', pairAgain: 'New code', pairDone: 'Done',
+    claimTitle: 'Link to your account', claimHint: 'Enter the 8-digit code shown on your other device.', claimSubmit: 'Link',
+    claimFail: 'That code is wrong or has expired.', claimBusy: 'Too many tries. Please wait 10 minutes.',
+    linking: 'Linking…', accountError: 'Can\'t reach the server right now. Please try again later.',
     busy: 'The server is busy. Please try again later.', copied: 'Invite link copied',
     copyBelow: 'Copy the link below and send it to your friend', pipFail: 'Couldn\'t open the mini window.',
     switchTo: '中文', switchLabel: '切换到中文',
@@ -103,6 +115,225 @@ function nextName(rooms) {
   return t('roomN', n);
 }
 
+
+// ---- Optional account: syncs name, room list and per-room identity across devices.
+const tokenKey = 'body-doubling:token';
+let token = null;
+try { token = localStorage.getItem(tokenKey); } catch {}
+const roomStoreKey = path => 'body-doubling:' + path;
+
+// The identity this browser uses in a room, created on first need.
+function roomIdentity(path) {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(roomStoreKey(path))); } catch {}
+  if (/^[a-f0-9]{32}$/.test(saved?.id ?? '')) return saved.id;
+  const id = hex(16);
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
+  return id;
+}
+
+function setRoomIdentity(path, id) {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(roomStoreKey(path))); } catch {}
+  if (saved?.id === id) return;
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
+}
+
+const roomPayload = room => ({ code: room.path.slice(3), name: room.name, last: room.last ?? 0, id: roomIdentity(room.path) });
+
+async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (auth && token) headers.Authorization = 'Bearer ' + token;
+  return fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  });
+}
+
+function setToken(next) {
+  token = next;
+  try {
+    if (next) localStorage.setItem(tokenKey, next);
+    else localStorage.removeItem(tokenKey);
+  } catch {}
+}
+
+function quietly(promise) {
+  promise.then(response => { if (response.status === 401) setToken(null); }).catch(() => {});
+}
+
+function pushRoom(room) {
+  if (token) quietly(api('/api/me/rooms', { method: 'PUT', body: roomPayload(room) }));
+}
+
+function pushRemove(room) {
+  if (token) quietly(api('/api/me/rooms/' + room.path.slice(3), { method: 'DELETE' }));
+}
+
+function pushName(name) {
+  if (token) quietly(api('/api/me/name', { method: 'PUT', body: { name } }));
+}
+
+// Pull the account's rooms and name; the account wins for rooms it knows.
+async function syncAccount() {
+  if (!token) return;
+  let data;
+  try {
+    const response = await api('/api/me', { timeout: 4000 });
+    if (response.status === 401) return setToken(null);
+    if (!response.ok) return;
+    data = await response.json();
+  } catch {
+    return;
+  }
+  const rooms = loadRooms();
+  const known = new Set();
+  for (const remote of data.rooms ?? []) {
+    const path = '/r/' + remote.code;
+    if (!roomPath.test(path)) continue;
+    known.add(path);
+    setRoomIdentity(path, remote.id);
+    const local = rooms.find(room => room.path === path);
+    if (local) {
+      local.name = remote.name;
+      local.last = Math.max(local.last ?? 0, remote.last ?? 0);
+    } else {
+      rooms.push({ path, name: remote.name, last: remote.last ?? 0 });
+    }
+  }
+  for (const room of rooms) if (!known.has(room.path)) pushRoom(room);
+  saveRooms(rooms);
+  const remoteName = cleanName(data.name);
+  if (remoteName) {
+    myName = remoteName;
+    try { localStorage.setItem(myNameKey, myName); } catch {}
+  } else if (myName) {
+    pushName(myName);
+  }
+}
+
+let accountsOn = false;
+const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
+  .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); })
+  .catch(() => {});
+
+function showOnly(view) {
+  for (const id of ['room-view', 'rooms-view', 'pair-view']) document.getElementById(id).hidden = id !== view;
+}
+
+// /pair#12345678 on the new device.
+async function showPairClaim() {
+  showOnly('pair-view');
+  document.title = t('claimTitle') + ' · ' + t('title');
+  const input = document.getElementById('pair-input');
+  const status = document.getElementById('pair-status');
+  const submit = document.getElementById('pair-submit');
+  const claim = async () => {
+    const code = input.value.replace(/\D/g, '');
+    if (code.length !== 8) { status.textContent = t('claimFail'); return; }
+    submit.disabled = true;
+    status.textContent = t('linking');
+    try {
+      const rooms = loadRooms().map(roomPayload);
+      const response = await api('/api/pair/claim', { method: 'POST', body: { code, rooms }, auth: false });
+      if (response.ok) {
+        setToken((await response.json()).token);
+        await syncAccount();
+        location.replace('/?list');
+        return;
+      }
+      status.textContent = t(response.status === 429 ? 'claimBusy' : response.status === 404 || response.status === 400 ? 'claimFail' : 'accountError');
+    } catch {
+      status.textContent = t('accountError');
+    }
+    submit.disabled = false;
+  };
+  document.getElementById('pair-form').addEventListener('submit', event => {
+    event.preventDefault();
+    claim();
+  });
+  const fromLink = location.hash.slice(1).replace(/\D/g, '');
+  history.replaceState(null, '', '/pair');
+  if (fromLink.length === 8) {
+    input.value = fromLink.slice(0, 4) + ' ' + fromLink.slice(4);
+    claim();
+  }
+}
+
+// The "link another device" panel on the room list.
+function setupLinkDevice() {
+  const button = document.getElementById('link-device');
+  const panel = document.getElementById('pair-panel');
+  const qr = document.getElementById('pair-qr');
+  const codeEl = document.getElementById('pair-code');
+  const expiry = document.getElementById('pair-expiry');
+  const again = document.getElementById('pair-again');
+  const message = document.getElementById('pair-message');
+  let expires = 0;
+  let timer = 0;
+  configReady.then(() => { button.hidden = !accountsOn; });
+  const tick = () => {
+    const left = expires - Date.now();
+    if (left <= 0) {
+      clearInterval(timer);
+      qr.hidden = true;
+      codeEl.hidden = true;
+      setText(expiry, t('pairExpired'));
+      again.hidden = false;
+      return;
+    }
+    setText(expiry, t('pairExpires', clock(left)));
+  };
+  const open = async () => {
+    panel.hidden = false;
+    again.hidden = true;
+    qr.hidden = true;
+    codeEl.hidden = true;
+    message.textContent = t('linking');
+    expiry.textContent = '';
+    try {
+      if (!token) {
+        const rooms = loadRooms().map(roomPayload);
+        const response = await api('/api/account', { method: 'POST', body: { name: myName, rooms }, auth: false });
+        if (!response.ok) throw new Error(response.status);
+        setToken((await response.json()).token);
+      }
+      const response = await api('/api/pair', { method: 'POST' });
+      if (response.status === 401) setToken(null);
+      if (!response.ok) throw new Error(response.status);
+      const data = await response.json();
+      qr.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data.qr);
+      codeEl.textContent = data.code.slice(0, 4) + ' ' + data.code.slice(4);
+      qr.hidden = false;
+      codeEl.hidden = false;
+      message.textContent = '';
+      expires = data.expires;
+      clearInterval(timer);
+      timer = setInterval(tick, 1000);
+      tick();
+    } catch {
+      message.textContent = t('accountError');
+      again.hidden = false;
+    }
+  };
+  button.addEventListener('click', open);
+  again.addEventListener('click', open);
+  document.getElementById('pair-done').addEventListener('click', () => {
+    clearInterval(timer);
+    panel.hidden = true;
+    location.reload();
+  });
+}
+
+if (location.pathname === '/pair') {
+  await showPairClaim();
+  await new Promise(() => {});
+}
+await syncAccount();
+
 const duration = 25 * 60_000;
 const breakLength = 5 * 60_000;
 
@@ -142,8 +373,8 @@ if (location.pathname === '/') {
 }
 
 function showRoomList(rooms) {
-  document.getElementById('room-view').hidden = true;
-  document.getElementById('rooms-view').hidden = false;
+  showOnly('rooms-view');
+  setupLinkDevice();
   const setTitle = () => { document.title = t('myRooms') + ' · ' + t('title'); };
   setTitle();
   const list = document.getElementById('room-list');
@@ -181,6 +412,7 @@ function showRoomList(rooms) {
         if (!confirm(t('removeConfirm', room.name))) return;
         rooms.splice(rooms.indexOf(room), 1);
         saveRooms(rooms);
+        pushRemove(room);
         draw();
       });
       item.append(info, enter, remove);
@@ -251,6 +483,8 @@ function showRoomList(rooms) {
   }
   room.last = Date.now();
   saveRooms(rooms);
+  roomIdentity(room.path);
+  pushRoom(room);
   try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
 
   const nameInput = document.getElementById('room-name');
@@ -263,6 +497,7 @@ function showRoomList(rooms) {
     if (entry) entry.name = name; else latest.push({ ...room, name });
     room.name = name;
     saveRooms(latest);
+    pushRoom({ ...room, last: Date.now() });
   };
   nameInput.addEventListener('change', saveName);
   const myNameInput = document.getElementById('my-name');
@@ -271,6 +506,7 @@ function showRoomList(rooms) {
     myName = cleanName(myNameInput.value);
     myNameInput.value = myName;
     try { localStorage.setItem(myNameKey, myName); } catch {}
+    pushName(myName);
     publish();
     render();
   });
