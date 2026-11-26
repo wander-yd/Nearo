@@ -778,6 +778,17 @@ let lastReact = 0;
 const menu = byId('react-menu');
 let menuSeat = -1;
 
+// After a wave or heart, both buttons are disabled for 3 seconds so the
+// cooldown is visible instead of taps being silently ignored.
+const reactCooldown = 3000;
+let cooldownTimer = 0;
+function updateCooldown() {
+  const left = lastReact + reactCooldown - Date.now();
+  for (const button of menu.querySelectorAll('button')) button.disabled = left > 0;
+  clearTimeout(cooldownTimer);
+  if (left > 0) cooldownTimer = setTimeout(updateCooldown, left);
+}
+
 function playReaction(index, kind) {
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
@@ -824,7 +835,8 @@ function openMenu(index) {
   menuSeat = index;
   seats[index].seat.setAttribute('aria-expanded', 'true');
   menu.ownerDocument.addEventListener('pointerdown', onOutside, true);
-  menu.querySelector('button').focus();
+  updateCooldown();
+  (menu.querySelector('button:not(:disabled)') ?? menu).focus();
 }
 
 function closeMenu(refocus) {
@@ -842,8 +854,9 @@ function react(kind) {
   closeMenu(true);
   if (index < 0 || !seats[index].seat.classList.contains('wavable')) return;
   const now = Date.now();
-  if (now - lastReact < 3000 || ws?.readyState !== WebSocket.OPEN) return;
+  if (now - lastReact < reactCooldown || ws?.readyState !== WebSocket.OPEN) return;
   lastReact = now;
+  updateCooldown();
   ws.send(JSON.stringify({ react: kind }));
   playReaction(seat, kind);
 }

@@ -136,3 +136,6 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
 .look-row { display: flex; gap: 8px; align-items: center; }
 .look-panel button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 2px; }
 .look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
+
+#react-menu button:disabled { opacity: .35; cursor: not-allowed; }
+#react-menu:focus { outline: none; }
