@@ -2,111 +2,15 @@
 // which one shows, so the app only flips data attributes:
 //   svg[data-time=day|evening|night], svg[data-lamp=on|off]
 //   #seatN-scene[data-state=idle|focus|break|phone|away] plus [data-wave] / [data-heart]
+//
+// The pieces live in ./scene/: geometry (drawing helpers), layout (where things
+// are), parts (body parts), poses, props and person. This file lays out the room.
+import { ink, line, F, RW, LW, pt, poly, box } from './scene/geometry.js';
+import { table, seats, views } from './scene/layout.js';
+import { person, personHands } from './scene/person.js';
+import { cup } from './scene/props.js';
 
-const ink = '#5a3a2a';
-const line = `stroke="${ink}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"`;
-const skin = '#f6d2b8';
-
-// Floor point: a runs toward the left corner, b toward the right corner, h is height.
-const F = (a, b, h = 0) => [400 - 300 * a + 300 * b, 300 + 150 * a + 150 * b - h];
-const RW = (u, v) => [400 + 300 * u, 300 + 150 * u - 240 * v];
-const LW = (u, v) => [100 + 300 * u, 450 - 150 * u - 240 * v];
-const pt = p => p.map(v => v.toFixed(1)).join(',');
-const poly = (pts, fill, extra = '') => `<polygon points="${pts.map(pt).join(' ')}" fill="${fill}" ${extra}/>`;
-
-// Where each seat sits, and the two camera framings.
-export const seatSpots = [F(.56, .27), F(.27, .56)];
-export const views = { full: [80, 40, 640, 610], close: [228, 226, 344, 304] };
-
-function box(a0, a1, b0, b1, h0, h1, top, left, right) {
-  return poly([F(a0, b1, h0), F(a1, b1, h0), F(a1, b1, h1), F(a0, b1, h1)], right, line)
-    + poly([F(a1, b0, h0), F(a1, b1, h0), F(a1, b1, h1), F(a1, b0, h1)], left, line)
-    + poly([F(a0, b0, h1), F(a1, b0, h1), F(a1, b1, h1), F(a0, b1, h1)], top, line);
-}
-
-// Long hair hangs behind the body, so it is drawn before the torso.
-const backHair = (hair, long) => long
-  ? `<path d="M -38 -6 q -4 46 4 64 l 68 0 q 8 -18 4 -64 z" fill="${hair}" ${line}/>` : '';
-
-function head(dir, eyes, mouth, hair, long) {
-  const fringe = long
-    ? `<path d="M -40 2 q 2 -46 40 -46 q 38 0 40 46 q -14 -22 -30 -24 q -6 10 -14 10 q 2 -6 0 -10 q -22 2 -36 24 z" fill="${hair}" ${line}/>`
-    : `<path d="M -39 4 q -2 -48 39 -48 q 41 0 39 48 q -10 -16 -20 -20 q -2 8 -10 12 q 0 -8 -4 -14 q -14 10 -30 8 q -6 6 -14 14 z" fill="${hair}" ${line}/>`;
-  return `<circle cx="0" cy="0" r="38" fill="${skin}" ${line}/>
-    <ellipse cx="-20" cy="14" rx="6" ry="4" fill="#f2a7a0" opacity=".7"/>
-    <ellipse cx="20" cy="14" rx="6" ry="4" fill="#f2a7a0" opacity=".7"/>${eyes}${mouth}${fringe}`;
-}
-
-const openEyes = `<ellipse cx="-10" cy="6" rx="4" ry="5" fill="${ink}"/><ellipse cx="10" cy="6" rx="4" ry="5" fill="${ink}"/>
-  <circle cx="-8.5" cy="4" r="1.5" fill="#fff"/><circle cx="11.5" cy="4" r="1.5" fill="#fff"/>`;
-const downEyes = `<path d="M -15 8 q 5 3 10 0 M 5 8 q 5 3 10 0" fill="none" stroke="${ink}" stroke-width="3" stroke-linecap="round"/>`;
-const happyEyes = `<path d="M -16 4 q 6 -6 12 0 M 4 4 q 6 -6 12 0" fill="none" stroke="${ink}" stroke-width="3" stroke-linecap="round"/>`;
-const smile = `<path d="M -4 17 q 4 4 8 0" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>`;
-const yawn = `<ellipse cx="0" cy="18" rx="4" ry="5" fill="#b4544c"/>`;
-
-// One pose of one person, drawn around (0,0) at the cushion.
-function pose(state, dir, shirt, hair, long) {
-  const torso = `<path d="M -24 0 q 0 -36 24 -38 q 24 2 24 38 z" fill="${shirt}" ${line}/>`;
-  const sleeve = (d, w = 12) => `<path d="${d}" fill="none" stroke="${shirt}" stroke-width="${w}" stroke-linecap="round"/>`;
-  const hand = (x, y) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${skin}" ${line}/>`;
-  const at = (tilt, inner) => `<g transform="translate(0,-62) rotate(${tilt})">${inner}</g>`;
-  const back = tilt => at(tilt, backHair(hair, long));
-  if (state === 'break') {
-    return sleeve('M -20 -10 q -26 -24 -30 -62') + sleeve('M 20 -10 q 26 -24 30 -62')
-      + hand(-48, -74) + hand(48, -74) + back(-dir * 4) + torso + at(-dir * 4, head(dir, happyEyes, yawn, hair, long));
-  }
-  if (state === 'phone') {
-    return back(dir * 10) + torso + at(dir * 10, head(dir, downEyes, smile, hair, long))
-      + sleeve(`M ${-dir * 18} -26 q ${-dir * 4} 24 ${dir * 22} 30`)
-      + `<rect x="${dir * 14 - 7}" y="-14" width="14" height="22" rx="3" fill="#2d2d38" ${line}/>
-         <rect x="${dir * 14 - 4}" y="-11" width="8" height="15" rx="1.5" fill="#a8dcff"/>` + hand(dir * 14, 6);
-  }
-  const writing = state === 'focus';
-  const tilt = writing ? dir * 6 : 0;
-  return back(tilt) + torso + at(tilt, head(dir, writing ? downEyes : openEyes, smile, hair, long));
-}
-
-// The arm and hand resting on the table, drawn after the table so they sit on top of it.
-function hands(state, dir, shirt) {
-  const writing = state === 'focus';
-  return `<g class="${writing ? 'writing' : ''}">
-    <path d="M ${dir * 18} -26 q ${dir * 14} 10 ${dir * 30} 40" fill="none" stroke="${shirt}" stroke-width="12" stroke-linecap="round"/>
-    <circle cx="${dir * 50}" cy="20" r="6.5" fill="${skin}" ${line}/>
-    ${writing ? `<path d="M ${dir * 50} 20 l ${dir * 10} -14" stroke="#e7b14c" stroke-width="4" stroke-linecap="round"/>` : ''}</g>`;
-}
-
-function personHands(index, shirt) {
-  const [x, y] = seatSpots[index];
-  const dir = index === 0 ? 1 : -1;
-  const poses = ['idle', 'focus'].map(state =>
-    `<g class="pose pose-${state}"><g transform="translate(0,-6)">${hands(state, dir, shirt)}</g></g>`).join('');
-  return `<g id="seat${index}-hands" class="person person-hands" data-state="idle" transform="translate(${x},${y})">${poses}</g>`;
-}
-
-function person(index, shirt, hair, long) {
-  const [x, y] = seatSpots[index];
-  const dir = index === 0 ? 1 : -1;
-  const poses = ['idle', 'focus', 'break', 'phone'].map(state =>
-    `<g class="pose pose-${state}"><g transform="translate(0,-6)">${pose(state, dir, shirt, hair, long)}</g></g>`).join('');
-  return `<g id="seat${index}-scene" class="person" data-state="idle" transform="translate(${x},${y})">
-    <ellipse cx="0" cy="8" rx="40" ry="16" fill="#c9d98f" ${line}/>
-    <ellipse cx="0" cy="2" rx="36" ry="13" fill="#c9d98f"/>
-    <g class="pose pose-away"><g transform="translate(${dir * 26},-6)">
-      <rect x="-9" y="-14" width="18" height="16" rx="4" fill="#f4efe0" ${line}/>
-      <path class="steam" d="M -6 -22 q 3 -6 0 -10 M 2 -22 q 3 -6 0 -10" fill="none" stroke="#b9a58f" stroke-width="2" stroke-linecap="round"/></g></g>
-    ${poses}
-    <g class="wave-arm"><path d="M ${-dir * 22} -16 q ${-dir * 22} -14 ${-dir * 26} -46" fill="none" stroke="${shirt}" stroke-width="12" stroke-linecap="round"/>
-      <g transform="translate(${-dir * 48},-66)"><g class="wave-hand"><circle r="7" fill="${skin}" ${line}/><text y="-14" font-size="20" text-anchor="middle">👋</text></g></g></g>
-    <g class="bubble" transform="translate(0,-150)">
-      <rect x="-24" y="-24" width="48" height="40" rx="18" fill="#fffaf0" ${line}/>
-      <path d="M -6 15 l 6 10 l 6 -10" fill="#fffaf0" ${line}/>
-      <rect x="-8" y="12" width="16" height="6" fill="#fffaf0"/>
-      <text class="bubble-emoji" x="0" y="5" font-size="22" text-anchor="middle" dominant-baseline="middle">🙂</text>
-    </g>
-    <g class="heart" transform="translate(${dir * 30},-150)"><text font-size="26" text-anchor="middle">❤️</text></g>
-    <rect class="hit" x="-50" y="-170" width="100" height="190" fill="transparent"/>
-  </g>`;
-}
+export { seatSpots, views } from './scene/layout.js';
 
 export function sceneMarkup() {
   const glow = 'url(#scene-glow)';
@@ -166,11 +70,12 @@ ${poly([RW(.35, .35), RW(.81, .35), RW(.81, .38), RW(.35, .38)], '#c98f5c', line
   <path d="M -16 -55 l 32 0 M -16 -40 l 32 0" stroke="${ink}" stroke-width="2" opacity=".5"/>
   <path d="M -10 -22 l 20 0 l 6 18 l -32 0 z" fill="#7a5236" ${line}/>
 </g>
-${person(0, '#8fb06a', '#5b3b2e', false)}
-${person(1, '#b48aa8', '#4a2f28', true)}
-${box(.48, .74, .48, .74, 0, 30, '#c78e5b', '#a8703f', '#b67d4b')}
-${personHands(0, '#8fb06a')}
-${personHands(1, '#b48aa8')}
+${person(0)}
+${person(1)}
+${box(table.a0, table.a1, table.b0, table.b1, 0, table.height, '#c78e5b', '#a8703f', '#b67d4b')}
+${seats.map(s => cup(s.cup)).join('')}
+${personHands(0)}
+${personHands(1)}
 <g transform="translate(${lampX},${lampY})">
   <circle class="glow" cx="0" cy="-26" r="56" fill="${glow}"/>
   <path d="M -4 0 l 8 0 l 0 -24 l -8 0 z" fill="#7a5236" ${line}/>

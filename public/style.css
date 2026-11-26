@@ -41,7 +41,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 .room-svg .shade, .room-svg .glow, .room-svg .bubble, .room-svg .heart { pointer-events: none; }
 .room-svg .pose { display: none; }
 .person[data-state=idle] .pose-idle, .person[data-state=focus] .pose-focus, .person[data-state=break] .pose-break,
-.person[data-state=phone] .pose-phone, .person[data-state=away] .pose-away { display: inline; }
+.person[data-state=phone] .pose-phone { display: inline; }
 .room-svg .sky, .room-svg .glow, .room-svg .wave-arm, .room-svg .heart { display: none; }
 .room-svg[data-time=day] .sky-day, .room-svg[data-time=evening] .sky-evening, .room-svg[data-time=night] .sky-night { display: inline; }
 .room-svg[data-time=night] .floor-light { display: none; }
@@ -63,7 +63,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 .person .wave-hand { animation: wave .35s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
 .person[data-heart] .heart { display: inline; }
 .person .heart text { animation: float 2s ease-out forwards; transform-box: fill-box; }
-.person[data-state=away] .bubble { opacity: .75; }
+.person .bubble { transition: transform .4s ease; transform-box: fill-box; transform-origin: 50% 100%; }
+.person[data-state=away] .bubble { opacity: .8; transform: translateY(var(--away-drop)) scale(.75); }
 .person .hit { cursor: default; }
 .person.wavable .hit { cursor: pointer; }
 @keyframes write { from { transform: rotate(-3deg); } to { transform: rotate(4deg); } }
