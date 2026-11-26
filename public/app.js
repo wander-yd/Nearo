@@ -21,6 +21,8 @@ const strings = {
     linking: '正在连接…', accountError: '暂时连不上服务器，请稍后再试。',
     busy: '服务器忙，请稍后再试。', copied: '已复制你的链接',
     copyMyLink: '复制我的链接', ownTitle: '这是你的链接',
+    welcomeTitle: '欢迎来到 Nearo', solo: '先自己专注',
+    welcomeHint: '把你的链接发给朋友，朋友打开后你们就会在同一个房间。也可以先自己专注。',
     myLook: '我的形象', lookAria: '选择你的形象', hairShort: '短发', hairLong: '长发',
     shirt0: '绿色衣服', shirt1: '紫色衣服', shirt2: '蓝色衣服', shirt3: '橘色衣服',
     ownHint: '把这个链接发给朋友。朋友打开后，你们会进入只属于你们俩的房间，以后每次都是同一个。',
@@ -48,6 +50,8 @@ const strings = {
     linking: 'Linking…', accountError: 'Can\'t reach the server right now. Please try again later.',
     busy: 'The server is busy. Please try again later.', copied: 'Your link is copied',
     copyMyLink: 'Copy my link', ownTitle: 'This is your link',
+    welcomeTitle: 'Welcome to Nearo', solo: 'Focus on my own first',
+    welcomeHint: 'Send your link to a friend. When they open it, you two share a room. You can also start focusing on your own.',
     myLook: 'My look', lookAria: 'Choose your look', hairShort: 'Short hair', hairLong: 'Long hair',
     shirt0: 'Green shirt', shirt1: 'Purple shirt', shirt2: 'Blue shirt', shirt3: 'Orange shirt',
     ownHint: 'Send this link to a friend. When they open it, you two get a room of your own, and it is the same room every time.',
@@ -475,9 +479,22 @@ if (/^\/f\/[a-f0-9]{16}$/.test(location.pathname)) {
   await new Promise(() => {});
 }
 
-function showOwnLink(say) {
-  document.title = t('ownTitle') + ' · ' + t('title');
+// Your own link, with a copy button. The first visit shows it as a welcome,
+// with a way to start a room alone.
+function showOwnLink(say, welcome = false) {
+  document.title = t(welcome ? 'welcomeTitle' : 'ownTitle') + ' · ' + t('title');
   document.getElementById('own-link').hidden = false;
+  if (welcome) {
+    const heading = document.querySelector('#own-link h2');
+    heading.dataset.i18n = 'welcomeTitle';
+    heading.textContent = t('welcomeTitle');
+    const hint = document.querySelector('#own-link .muted');
+    hint.dataset.i18n = 'welcomeHint';
+    hint.textContent = t('welcomeHint');
+    const solo = document.getElementById('solo');
+    solo.hidden = false;
+    solo.addEventListener('click', goToNewRoom);
+  }
   const message = document.getElementById('link-message');
   delete message.dataset.i18n;
   message.textContent = '';
@@ -490,7 +507,12 @@ if (location.pathname === '/') {
   const rooms = loadRooms().sort((a, b) => b.last - a.last);
   saveRooms(rooms);
   const wantList = new URLSearchParams(location.search).has('list');
-  if (!rooms.length && !wantList) goToNewRoom();
+  if (!rooms.length && !wantList) {
+    showOnly('link-view');
+    const message = document.getElementById('link-message');
+    showOwnLink(key => { message.dataset.i18n = key; message.textContent = t(key); }, true);
+    await new Promise(() => {});
+  }
   else if (rooms.length === 1 && !wantList) location.replace(rooms[0].path);
   else showRoomList(rooms);
   await new Promise(() => {});
