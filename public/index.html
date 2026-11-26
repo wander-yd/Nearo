@@ -9,7 +9,8 @@
 </head>
 <body>
   <main>
-    <header><h1>一起专注</h1><div class="actions"><button id="new-room" class="subtle">新房间</button><button id="invite" class="subtle">复制邀请链接</button></div></header>
+    <header><h1>一起专注</h1><div class="actions"><button id="pip" class="subtle" hidden>小窗</button><button id="new-room" class="subtle">新房间</button><button id="invite" class="subtle">复制邀请链接</button></div></header>
+    <div id="stage">
     <section class="room" aria-label="双人房间">
       <article class="seat seat-0">
         <div class="scene" id="seat0-scene" data-state="idle" aria-hidden="true">
@@ -26,9 +27,13 @@
         <div class="caption"><strong id="seat1-name">朋友</strong><span id="seat1-status" aria-live="polite">离线</span></div>
       </article>
     </section>
-    <section class="controls" aria-label="专注计时器">
+    <section class="clock" aria-label="专注计时器">
       <div id="timer" role="timer" aria-label="剩余时间">25:00</div>
       <button id="start">开始专注</button>
+    </section>
+    </div>
+    <p id="pip-note" hidden>正在小窗中显示 <button id="pip-back" class="subtle">收回</button></p>
+    <section class="controls">
       <p id="hint" hidden>专注时保持这个页面开着</p>
       <p id="notice" role="status"></p>
       <input id="link" type="url" aria-label="邀请链接" readonly hidden>
