@@ -557,6 +557,7 @@ const seats = [0, 1].map(index => ({
   status: byId('seat' + index + '-status'),
   left: byId('seat' + index + '-left'),
   bubble: byId('seat' + index + '-scene').querySelector('.bubble-emoji'),
+  hands: byId('seat' + index + '-hands'),
 }));
 
 function timeOfDay(date = new Date()) {
@@ -578,9 +579,10 @@ function updateScene(lampOn) {
 }
 
 function updateSeat(index, name, state, online = true, remaining = '') {
-  const { scene, name: nameEl, status, left, bubble } = seats[index];
+  const { scene, name: nameEl, status, left, bubble, hands } = seats[index];
   const pose = online ? state : 'away';
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
+  if (hands.dataset.state !== pose) hands.dataset.state = pose;
   setText(bubble, bubbleFor[pose]);
   setText(nameEl, name);
   setText(status, online ? t(state) : t('offline'));

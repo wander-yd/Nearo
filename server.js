@@ -13,6 +13,12 @@ const files = new Map(Object.entries({
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
   '/scene.js': ['scene.js', 'text/javascript'],
+  '/scene/geometry.js': ['scene/geometry.js', 'text/javascript'],
+  '/scene/layout.js': ['scene/layout.js', 'text/javascript'],
+  '/scene/parts.js': ['scene/parts.js', 'text/javascript'],
+  '/scene/poses.js': ['scene/poses.js', 'text/javascript'],
+  '/scene/props.js': ['scene/props.js', 'text/javascript'],
+  '/scene/person.js': ['scene/person.js', 'text/javascript'],
 }).map(([path, [file, type]]) => [
   path, [readFileSync(new URL('./public/' + file, import.meta.url)), type],
 ]));
