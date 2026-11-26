@@ -11,7 +11,9 @@
   <main id="rooms-view" hidden>
     <header><h1 data-i18n="myRooms">我的房间</h1><div class="actions"><button class="subtle lang-toggle" translate="no">EN</button></div></header>
     <ul id="room-list"></ul>
-    <div class="clock list-actions"><button id="list-new-room" data-i18n="newRoom">新房间</button><button id="link-device" class="subtle" data-i18n="linkDevice" hidden>连接其他设备</button></div>
+    <div class="clock list-actions"><button id="list-new-room" data-i18n="copyMyLink">复制我的链接</button><button id="link-device" class="subtle" data-i18n="linkDevice" hidden>连接其他设备</button></div>
+    <p id="list-notice" class="muted" role="status"></p>
+    <input id="list-link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
     <section id="pair-panel" class="panel" hidden>
       <h2 data-i18n="pairTitle">在另一台设备上扫描</h2>
       <p class="muted" data-i18n="pairHint"></p>
@@ -20,6 +22,18 @@
       <p id="pair-expiry" class="muted"></p>
       <p id="pair-message" role="status"></p>
       <div class="list-actions"><button id="pair-again" class="subtle" data-i18n="pairAgain" hidden>重新产生</button><button id="pair-done" data-i18n="pairDone">完成</button></div>
+    </section>
+  </main>
+  <main id="link-view" hidden>
+    <header><h1 data-i18n="title" translate="no">Nearo</h1><div class="actions"><button class="subtle lang-toggle" translate="no">EN</button></div></header>
+    <section class="panel">
+      <p id="link-message" role="status"></p>
+      <div id="own-link" hidden>
+        <h2 data-i18n="ownTitle">这是你的链接</h2>
+        <p class="muted" data-i18n="ownHint"></p>
+        <input id="own-link-input" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
+        <button id="own-link-copy" data-i18n="copyMyLink">复制我的链接</button>
+      </div>
     </section>
   </main>
   <main id="pair-view" hidden>
@@ -32,7 +46,7 @@
     </form>
   </main>
   <main id="room-view">
-    <header><div class="title"><h1 data-i18n="title" translate="no">Nearo</h1><input id="room-name" aria-label="房间名字" data-i18n-label="roomName" maxlength="30" autocomplete="off"><input id="my-name" translate="no" aria-label="你的名字" data-i18n-label="myName" data-i18n-placeholder="myName" placeholder="你的名字" maxlength="20" autocomplete="off"></div><div class="actions"><button id="my-rooms" class="subtle" data-i18n="myRooms">我的房间</button><button id="pip" class="subtle" data-i18n="pip" hidden>小窗</button><button id="new-room" class="subtle" data-i18n="newRoom">新房间</button><button id="invite" class="subtle" data-i18n="invite">复制邀请链接</button><button class="subtle lang-toggle" translate="no">EN</button></div></header>
+    <header><div class="title"><h1 data-i18n="title" translate="no">Nearo</h1><input id="room-name" aria-label="房间名字" data-i18n-label="roomName" maxlength="30" autocomplete="off"><input id="my-name" translate="no" aria-label="你的名字" data-i18n-label="myName" data-i18n-placeholder="myName" placeholder="你的名字" maxlength="20" autocomplete="off"></div><div class="actions"><button id="my-rooms" class="subtle" data-i18n="myRooms">我的房间</button><button id="pip" class="subtle" data-i18n="pip" hidden>小窗</button><button id="new-room" class="subtle" data-i18n="newRoom">新房间</button><button id="invite" class="subtle" data-i18n="invite">复制我的链接</button><button class="subtle lang-toggle" translate="no">EN</button></div></header>
     <div id="stage">
     <section class="room" aria-label="双人房间" data-i18n-label="roomAria">
       <div id="scene" class="scene-wrap" aria-hidden="true"></div>
@@ -57,7 +71,7 @@
       <button id="join" class="subtle" hidden><span data-i18n="join">加入朋友的番茄钟</span><span id="join-left" class="left" translate="no"></span></button>
       <p id="hint" data-i18n="hint" hidden>专注时保持这个页面开着</p>
       <p id="notice" role="status"></p>
-      <input id="link" type="url" aria-label="邀请链接" data-i18n-label="linkLabel" readonly hidden>
+      <input id="link" class="link" type="url" aria-label="邀请链接" data-i18n-label="linkLabel" readonly hidden>
     </section>
   </main>
 </body>

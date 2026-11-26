@@ -5,13 +5,13 @@ const strings = {
     title: 'Nearo', myRooms: '我的房间', newRoom: '新房间', enter: '进入', remove: '移除',
     removeConfirm: name => '从你的列表中移除「' + name + '」？对方不受影响。',
     nobody: '没人在', someone: '有人在线', roomName: '房间名字', roomN: n => '房间 ' + n,
-    pip: '小窗', invite: '复制邀请链接', roomAria: '双人房间', reactMenu: '和朋友互动',
+    pip: '小窗', invite: '复制我的链接', roomAria: '双人房间', reactMenu: '和朋友互动',
     wave: '挥手', heart: '送爱心', you: '你', friend: '朋友', myName: '你的名字',
     youNamed: name => name + '（你）', namedHere: name => name + ' 在线',
     idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面', offline: '离线',
     timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
     together: '🔗 一起专注中', pipNote: '正在小窗中显示', pipBack: '收回',
-    join: '加入朋友的番茄钟', hint: '专注时保持这个页面开着', linkLabel: '邀请链接',
+    join: '加入朋友的番茄钟', hint: '专注时保持这个页面开着', linkLabel: '你的链接',
     full: '房间已满，你仍可单人专注。', otherTab: '房间已在另一个标签页或设备打开。',
     linkDevice: '连接其他设备', pairTitle: '在另一台设备上扫描',
     pairHint: '用另一台设备的相机扫描二维码，或在那台设备打开本网站的 /pair 页面，输入下面的配对码。',
@@ -19,7 +19,10 @@ const strings = {
     claimTitle: '连接到你的账号', claimHint: '输入另一台设备上显示的 8 位配对码。', claimSubmit: '连接',
     claimFail: '配对码不正确或已过期。', claimBusy: '尝试次数太多，请 10 分钟后再试。',
     linking: '正在连接…', accountError: '暂时连不上服务器，请稍后再试。',
-    busy: '服务器忙，请稍后再试。', copied: '已复制邀请链接',
+    busy: '服务器忙，请稍后再试。', copied: '已复制你的链接',
+    copyMyLink: '复制我的链接', ownTitle: '这是你的链接',
+    ownHint: '把这个链接发给朋友。朋友打开后，你们会进入只属于你们俩的房间，以后每次都是同一个。',
+    opening: '正在打开房间…',
     copyBelow: '复制下方链接发给朋友', pipFail: '无法打开小窗。',
     switchTo: 'EN', switchLabel: 'Switch to English',
   },
@@ -27,13 +30,13 @@ const strings = {
     title: 'Nearo', myRooms: 'My rooms', newRoom: 'New room', enter: 'Open', remove: 'Remove',
     removeConfirm: name => 'Remove "' + name + '" from your list? It won\'t affect the other person.',
     nobody: 'Nobody here', someone: 'Someone\'s here', roomName: 'Room name', roomN: n => 'Room ' + n,
-    pip: 'Mini window', invite: 'Copy invite link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
+    pip: 'Mini window', invite: 'Copy my link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
     wave: 'Wave', heart: 'Send a heart', you: 'You', friend: 'Friend', myName: 'Your name',
     youNamed: name => name + ' (you)', namedHere: name => name + ' is here',
     idle: 'Around', focus: 'Focusing', break: 'On a break', phone: 'Stepped away', offline: 'Offline',
     timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
     together: '🔗 Focusing together', pipNote: 'Showing in the mini window', pipBack: 'Bring back',
-    join: 'Join their timer', hint: 'Keep this page open while you focus', linkLabel: 'Invite link',
+    join: 'Join their timer', hint: 'Keep this page open while you focus', linkLabel: 'Your link',
     full: 'This room is full. You can still focus on your own.', otherTab: 'This room is open in another tab or device.',
     linkDevice: 'Link another device', pairTitle: 'Scan on your other device',
     pairHint: 'Scan the QR code with your other device\'s camera, or open /pair on this site there and enter the code below.',
@@ -41,7 +44,10 @@ const strings = {
     claimTitle: 'Link to your account', claimHint: 'Enter the 8-digit code shown on your other device.', claimSubmit: 'Link',
     claimFail: 'That code is wrong or has expired.', claimBusy: 'Too many tries. Please wait 10 minutes.',
     linking: 'Linking…', accountError: 'Can\'t reach the server right now. Please try again later.',
-    busy: 'The server is busy. Please try again later.', copied: 'Invite link copied',
+    busy: 'The server is busy. Please try again later.', copied: 'Your link is copied',
+    copyMyLink: 'Copy my link', ownTitle: 'This is your link',
+    ownHint: 'Send this link to a friend. When they open it, you two get a room of your own, and it is the same room every time.',
+    opening: 'Opening the room…',
     copyBelow: 'Copy the link below and send it to your friend', pipFail: 'Couldn\'t open the mini window.',
     switchTo: '中文', switchLabel: '切换到中文',
   },
@@ -141,6 +147,50 @@ function setRoomIdentity(path, id) {
   try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
 }
 
+// One private id per person. It never appears in a link: the server turns it
+// into the public code of the personal link /f/<code>.
+const selfKey = 'body-doubling:self';
+function selfId() {
+  let id = null;
+  try { id = localStorage.getItem(selfKey); } catch {}
+  if (/^[a-f0-9]{32}$/.test(id ?? '')) return id;
+  id = hex(16);
+  try { localStorage.setItem(selfKey, id); } catch {}
+  return id;
+}
+
+async function myLink() {
+  const response = await fetch('/api/me/link', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ self: selfId() }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(response.status);
+  return location.origin + '/f/' + (await response.json()).code;
+}
+
+// Copies the personal link; if the clipboard is not allowed, shows it in input to copy by hand.
+async function copyMyLink(say, input) {
+  let url;
+  try {
+    url = await myLink();
+  } catch {
+    say('accountError');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    say('copied');
+    input.hidden = true;
+  } catch {
+    say('copyBelow');
+    input.value = url;
+    input.hidden = false;
+    input.select();
+  }
+}
+
 const roomPayload = room => ({ code: room.path.slice(3), name: room.name, last: room.last ?? 0, id: roomIdentity(room.path) });
 
 async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } = {}) {
@@ -208,6 +258,11 @@ async function syncAccount() {
   }
   for (const room of rooms) if (!known.has(room.path)) pushRoom(room);
   saveRooms(rooms);
+  if (/^[a-f0-9]{32}$/.test(data.self ?? '')) {
+    try { localStorage.setItem(selfKey, data.self); } catch {}
+  } else {
+    quietly(api('/api/me/self', { method: 'PUT', body: { self: selfId() } }));
+  }
   const remoteName = cleanName(data.name);
   if (remoteName) {
     myName = remoteName;
@@ -223,7 +278,7 @@ const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
   .catch(() => {});
 
 function showOnly(view) {
-  for (const id of ['room-view', 'rooms-view', 'pair-view']) document.getElementById(id).hidden = id !== view;
+  for (const id of ['room-view', 'rooms-view', 'pair-view', 'link-view']) document.getElementById(id).hidden = id !== view;
 }
 
 // /pair#12345678 on the new device.
@@ -299,7 +354,7 @@ function setupLinkDevice() {
     try {
       if (!token) {
         const rooms = loadRooms().map(roomPayload);
-        const response = await api('/api/account', { method: 'POST', body: { name: myName, rooms }, auth: false });
+        const response = await api('/api/account', { method: 'POST', body: { name: myName, rooms, self: selfId() }, auth: false });
         if (!response.ok) throw new Error(response.status);
         setToken((await response.json()).token);
       }
@@ -371,6 +426,40 @@ function goToNewRoom() {
   location.href = '/r/' + hex(12);
 }
 
+// Someone's personal link: go to the room for the two of us, or explain our own link.
+if (/^\/f\/[a-f0-9]{16}$/.test(location.pathname)) {
+  showOnly('link-view');
+  const message = document.getElementById('link-message');
+  const say = key => { message.dataset.i18n = key; message.textContent = t(key); };
+  say('opening');
+  try {
+    const response = await fetch('/api/friend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ self: selfId(), friend: location.pathname.slice(3) }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error(response.status);
+    const data = await response.json();
+    if (data.code) location.replace('/r/' + data.code);
+    else showOwnLink(say);
+  } catch {
+    say('accountError');
+  }
+  await new Promise(() => {});
+}
+
+function showOwnLink(say) {
+  document.title = t('ownTitle') + ' · ' + t('title');
+  document.getElementById('own-link').hidden = false;
+  const message = document.getElementById('link-message');
+  delete message.dataset.i18n;
+  message.textContent = '';
+  const input = document.getElementById('own-link-input');
+  myLink().then(url => { input.value = url; input.hidden = false; }).catch(() => say('accountError'));
+  document.getElementById('own-link-copy').addEventListener('click', () => copyMyLink(say, input));
+}
+
 if (location.pathname === '/') {
   const rooms = loadRooms().sort((a, b) => b.last - a.last);
   saveRooms(rooms);
@@ -429,7 +518,10 @@ function showRoomList(rooms) {
     }));
   };
   draw();
-  document.getElementById('list-new-room').addEventListener('click', goToNewRoom);
+  const listNotice = document.getElementById('list-notice');
+  const listLink = document.getElementById('list-link');
+  document.getElementById('list-new-room').addEventListener('click', () =>
+    copyMyLink(key => { listNotice.dataset.i18n = key; listNotice.textContent = t(key); }, listLink));
 
   const personOf = room => status?.[room.path.slice(3)];
   const paint = () => {
@@ -799,18 +891,7 @@ join.addEventListener('click', () => {
   render();
 });
 
-byId('invite').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(location.href);
-    showNotice('copied');
-    link.hidden = true;
-  } catch {
-    showNotice('copyBelow');
-    link.value = location.href;
-    link.hidden = false;
-    link.select();
-  }
-});
+byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
 byId('new-room').addEventListener('click', goToNewRoom);
 
