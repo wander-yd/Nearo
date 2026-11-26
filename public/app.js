@@ -1,3 +1,69 @@
+const strings = {
+  zh: {
+    title: '一起专注', myRooms: '我的房间', newRoom: '新房间', enter: '进入', remove: '移除',
+    removeConfirm: name => '从你的列表中移除「' + name + '」？对方不受影响。',
+    nobody: '没人在', someone: '有人在线', roomName: '房间名字', roomN: n => '房间 ' + n,
+    pip: '小窗', invite: '复制邀请链接', roomAria: '双人房间', reactMenu: '和朋友互动',
+    wave: '挥手', heart: '送爱心', you: '你', friend: '朋友',
+    idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面', offline: '离线',
+    timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
+    together: '🔗 一起专注中', pipNote: '正在小窗中显示', pipBack: '收回',
+    join: '加入朋友的番茄钟', hint: '专注时保持这个页面开着', linkLabel: '邀请链接',
+    full: '房间已满，你仍可单人专注。', otherTab: '房间已在另一个标签页打开。',
+    busy: '服务器忙，请稍后再试。', copied: '已复制邀请链接',
+    copyBelow: '复制下方链接发给朋友', pipFail: '无法打开小窗。',
+    switchTo: 'EN', switchLabel: 'Switch to English',
+  },
+  en: {
+    title: 'Focus Together', myRooms: 'My rooms', newRoom: 'New room', enter: 'Open', remove: 'Remove',
+    removeConfirm: name => 'Remove "' + name + '" from your list? It won\'t affect the other person.',
+    nobody: 'Nobody here', someone: 'Someone\'s here', roomName: 'Room name', roomN: n => 'Room ' + n,
+    pip: 'Mini window', invite: 'Copy invite link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
+    wave: 'Wave', heart: 'Send a heart', you: 'You', friend: 'Friend',
+    idle: 'Around', focus: 'Focusing', break: 'On a break', phone: 'Stepped away', offline: 'Offline',
+    timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
+    together: '🔗 Focusing together', pipNote: 'Showing in the mini window', pipBack: 'Bring back',
+    join: 'Join their timer', hint: 'Keep this page open while you focus', linkLabel: 'Invite link',
+    full: 'This room is full. You can still focus on your own.', otherTab: 'This room is open in another tab.',
+    busy: 'The server is busy. Please try again later.', copied: 'Invite link copied',
+    copyBelow: 'Copy the link below and send it to your friend', pipFail: 'Couldn\'t open the mini window.',
+    switchTo: '中文', switchLabel: '切换到中文',
+  },
+};
+const langKey = 'body-doubling:lang';
+let lang;
+try { lang = localStorage.getItem(langKey); } catch {}
+if (!(lang in strings)) lang = /^zh\b/i.test(navigator.language ?? '') ? 'zh' : 'en';
+const t = (key, ...args) => {
+  const value = strings[lang][key];
+  return typeof value === 'function' ? value(...args) : value;
+};
+const langListeners = [];
+
+// Fill text marked with data-i18n / data-i18n-label in a document.
+function applyStatic(doc = document) {
+  doc.documentElement.lang = lang === 'zh' ? 'zh-Hans' : 'en';
+  for (const el of doc.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  for (const el of doc.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(el.dataset.i18nLabel));
+  for (const el of doc.querySelectorAll('.lang-toggle')) {
+    el.textContent = t('switchTo');
+    el.setAttribute('aria-label', t('switchLabel'));
+  }
+}
+
+function setLang(next) {
+  lang = next;
+  try { localStorage.setItem(langKey, lang); } catch {}
+  written = new WeakMap();
+  applyStatic();
+  for (const listener of langListeners) listener();
+}
+
+document.addEventListener('click', event => {
+  if (event.target.closest?.('.lang-toggle')) setLang(lang === 'zh' ? 'en' : 'zh');
+});
+applyStatic();
+
 const lastRoomKey = 'body-doubling:last-room';
 const roomsKey = 'body-doubling:rooms';
 const roomPath = /^\/r\/[a-f0-9]{24}$/;
@@ -12,7 +78,7 @@ function loadRooms() {
     rooms = [];
     let lastRoom;
     try { lastRoom = localStorage.getItem(lastRoomKey); } catch {}
-    if (roomPath.test(lastRoom ?? '')) rooms.push({ path: lastRoom, name: '房间 1', last: Date.now() });
+    if (roomPath.test(lastRoom ?? '')) rooms.push({ path: lastRoom, name: t('roomN', 1), last: Date.now() });
   }
   return rooms.filter(room => roomPath.test(room?.path ?? '') && typeof room.name === 'string');
 }
@@ -24,13 +90,12 @@ function saveRooms(rooms) {
 function nextName(rooms) {
   const used = new Set(rooms.map(room => room.name));
   let n = 1;
-  while (used.has('房间 ' + n)) n++;
-  return '房间 ' + n;
+  while (used.has(t('roomN', n))) n++;
+  return t('roomN', n);
 }
 
 const duration = 25 * 60_000;
 const breakLength = 5 * 60_000;
-const labels = { idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面' };
 
 function stateFor(deadline, now) {
   if (!deadline) return 'idle';
@@ -40,7 +105,7 @@ function stateFor(deadline, now) {
 
 // Remember what we last wrote instead of reading the DOM back: browser
 // translation replaces the text, and rewriting it makes labels flicker.
-const written = new WeakMap();
+let written = new WeakMap();
 function setText(el, text) {
   if (written.get(el) === text) return;
   written.set(el, text);
@@ -70,7 +135,8 @@ if (location.pathname === '/') {
 function showRoomList(rooms) {
   document.getElementById('room-view').hidden = true;
   document.getElementById('rooms-view').hidden = false;
-  document.title = '我的房间 · 一起专注';
+  const setTitle = () => { document.title = t('myRooms') + ' · ' + t('title'); };
+  setTitle();
   const list = document.getElementById('room-list');
   const views = new Map();
   let status = null;
@@ -95,13 +161,15 @@ function showRoomList(rooms) {
       views.set(room, { item, presence, label, left });
       const enter = document.createElement('button');
       enter.className = 'enter';
-      enter.textContent = '进入';
+      enter.dataset.i18n = 'enter';
+      enter.textContent = t('enter');
       enter.addEventListener('click', () => { location.href = room.path; });
       const remove = document.createElement('button');
       remove.className = 'subtle';
-      remove.textContent = '移除';
+      remove.dataset.i18n = 'remove';
+      remove.textContent = t('remove');
       remove.addEventListener('click', () => {
-        if (!confirm('从你的列表中移除「' + room.name + '」？对方不受影响。')) return;
+        if (!confirm(t('removeConfirm', room.name))) return;
         rooms.splice(rooms.indexOf(room), 1);
         saveRooms(rooms);
         draw();
@@ -121,11 +189,11 @@ function showRoomList(rooms) {
       if (!view) continue;
       const other = personOf(room);
       view.presence.hidden = !status;
-      let text = '没人在', remaining = '';
+      let text = t('nobody'), remaining = '';
       if (other) {
         const state = stateFor(other.end, now);
-        if (other.away && state === 'focus') text = labels.phone;
-        else text = '有人在线 · ' + labels[state];
+        if (other.away && state === 'focus') text = t('phone');
+        else text = t('someone') + ' · ' + t(state);
         if (state === 'focus') remaining = clock(other.end - now);
       }
       view.item.classList.toggle('online', Boolean(other));
@@ -159,6 +227,7 @@ function showRoomList(rooms) {
     order();
     paint();
   };
+  langListeners.push(setTitle, paint);
   refresh();
   setInterval(refresh, 10_000);
   setInterval(paint, 1000);
@@ -225,7 +294,7 @@ function updateSeat(index, name, state, online = true, remaining = '') {
   const { scene, name: nameEl, status, left } = seats[index];
   scene.dataset.state = state;
   setText(nameEl, name);
-  setText(status, online ? labels[state] : '离线');
+  setText(status, online ? t(state) : t('offline'));
   const shown = online ? remaining : '';
   left.hidden = !shown;
   setText(left, shown);
@@ -236,14 +305,14 @@ function render() {
   const state = stateFor(end, now);
   const display = clock(state === 'focus' ? end - now : duration);
   setText(timer, display);
-  setText(start, state === 'focus' ? '结束专注' : '开始专注');
-  updateSeat(seat, '你', state);
+  setText(start, state === 'focus' ? t('stop') : t('start'));
+  updateSeat(seat, t('you'), state);
   hint.hidden = !(isPhone && state === 'focus');
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
-  updateSeat(1 - seat, '朋友', friendState, friendHere, friendLeft);
+  updateSeat(1 - seat, t('friend'), friendState, friendHere, friendLeft);
   const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
   join.hidden = !canJoin;
   if (canJoin) setText(byId('join-left'), friendLeft);
@@ -276,13 +345,15 @@ function updateWavable(canWave) {
       el.tabIndex = 0;
       el.setAttribute('role', 'button');
       el.setAttribute('aria-haspopup', 'menu');
-      el.setAttribute('aria-label', '和朋友互动');
+      el.setAttribute('data-i18n-label', 'reactMenu');
+      el.setAttribute('aria-label', t('reactMenu'));
     } else {
       if (menuSeat === index) closeMenu(false);
       el.removeAttribute('tabindex');
       el.removeAttribute('role');
       el.removeAttribute('aria-haspopup');
       el.removeAttribute('aria-label');
+      el.removeAttribute('data-i18n-label');
     }
   });
 }
@@ -408,13 +479,9 @@ function connect() {
   ws.addEventListener('close', event => {
     friend = null;
     render();
-    const messages = {
-      4003: '房间已满，你仍可单人专注。',
-      4004: '房间已在另一个标签页打开。',
-      4005: '服务器忙，请稍后再试。',
-    };
+    const messages = { 4003: 'full', 4004: 'otherTab', 4005: 'busy' };
     if (messages[event.code]) {
-      notice.textContent = messages[event.code];
+      showNotice(messages[event.code]);
       return;
     }
     setTimeout(connect, retry);
@@ -439,10 +506,10 @@ join.addEventListener('click', () => {
 byId('invite').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(location.href);
-    notice.textContent = '已复制邀请链接';
+    showNotice('copied');
     link.hidden = true;
   } catch {
-    notice.textContent = '复制下方链接发给朋友';
+    showNotice('copyBelow');
     link.value = location.href;
     link.hidden = false;
     link.select();
@@ -450,6 +517,11 @@ byId('invite').addEventListener('click', async () => {
 });
 
 byId('new-room').addEventListener('click', goToNewRoom);
+
+function showNotice(key) {
+  notice.dataset.i18n = key;
+  notice.textContent = t(key);
+}
 
 const stage = byId('stage');
 const stageHome = stage.parentNode;
@@ -475,11 +547,12 @@ async function openPip() {
     link.href = sheet.href;
     win.document.head.append(link);
   }
-  win.document.title = '一起专注';
+  win.document.title = t('title');
   win.document.body.className = 'mini';
   closeMenu(false);
   win.document.body.append(stage);
   pipWindow = win;
+  applyStatic(win.document);
   pipNote.hidden = false;
   pipButton.hidden = true;
   win.addEventListener('pagehide', restoreStage);
@@ -488,13 +561,22 @@ async function openPip() {
 if ('documentPictureInPicture' in window && !isPhone) {
   pipButton.hidden = false;
   pipButton.addEventListener('click', () => openPip().catch(() => {
-    notice.textContent = '无法打开小窗。';
+    showNotice('pipFail');
   }));
   byId('pip-back').addEventListener('click', () => pipWindow?.close());
 }
 
 document.addEventListener('visibilitychange', () => {
   publish();
+  render();
+});
+document.title = t('title');
+langListeners.push(() => {
+  document.title = t('title');
+  if (pipWindow) {
+    pipWindow.document.title = t('title');
+    applyStatic(pipWindow.document);
+  }
   render();
 });
 render();
