@@ -40,11 +40,17 @@ function stateFor(deadline, now) {
   return deadline > now ? 'focus' : 'break';
 }
 
+// Cached up front: these nodes move into the floating window and back.
+const seats = [0, 1].map(index => ({
+  scene: byId('seat' + index + '-scene'),
+  name: byId('seat' + index + '-name'),
+  status: byId('seat' + index + '-status'),
+}));
+
 function updateSeat(index, name, state, online = true) {
-  byId('seat' + index + '-scene').dataset.state = state;
-  const nameEl = byId('seat' + index + '-name');
+  const { scene, name: nameEl, status } = seats[index];
+  scene.dataset.state = state;
   if (nameEl.textContent !== name) nameEl.textContent = name;
-  const status = byId('seat' + index + '-status');
   const label = online ? labels[state] : '离线';
   if (status.textContent !== label) status.textContent = label;
 }
@@ -155,6 +161,46 @@ byId('invite').addEventListener('click', async () => {
 });
 
 byId('new-room').addEventListener('click', goToNewRoom);
+
+const stage = byId('stage');
+const stageHome = stage.parentNode;
+const stageNext = stage.nextSibling;
+const pipButton = byId('pip');
+const pipNote = byId('pip-note');
+let pipWindow = null;
+
+function restoreStage() {
+  stageHome.insertBefore(stage, stageNext);
+  pipNote.hidden = true;
+  pipButton.hidden = false;
+  pipWindow = null;
+}
+
+async function openPip() {
+  if (pipWindow) return;
+  const win = await documentPictureInPicture.requestWindow({ width: 340, height: 210 });
+  for (const sheet of document.styleSheets) {
+    const link = win.document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = sheet.href;
+    win.document.head.append(link);
+  }
+  win.document.title = '一起专注';
+  win.document.body.className = 'mini';
+  win.document.body.append(stage);
+  pipWindow = win;
+  pipNote.hidden = false;
+  pipButton.hidden = true;
+  win.addEventListener('pagehide', restoreStage);
+}
+
+if ('documentPictureInPicture' in window && !isPhone) {
+  pipButton.hidden = false;
+  pipButton.addEventListener('click', () => openPip().catch(() => {
+    notice.textContent = '无法打开小窗。';
+  }));
+  byId('pip-back').addEventListener('click', () => pipWindow?.close());
+}
 
 document.addEventListener('visibilitychange', () => {
   publish();
