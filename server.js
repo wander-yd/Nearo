@@ -85,8 +85,18 @@ function join(ws, code, id, phone) {
   ws.on('pong', () => { ws.alive = true; });
   ws.on('message', bytes => {
     if (person.ws !== ws) return;
-    let end, away;
-    try { ({ end, away = false } = JSON.parse(bytes)); } catch { return; }
+    let message;
+    try { message = JSON.parse(bytes); } catch { return; }
+    if (message?.wave === true) {
+      const now = Date.now();
+      if (now - (person.waved ?? 0) < 2000) return;
+      person.waved = now;
+      for (const other of room.values()) {
+        if (other !== person && other.ws) send(other.ws, { type: 'wave' });
+      }
+      return;
+    }
+    const { end, away = false } = message ?? {};
     if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
     if (typeof away !== 'boolean') return;
     person.end = end;
