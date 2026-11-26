@@ -50,7 +50,17 @@ const seats = [0, 1].map(index => ({
   scene: byId('seat' + index + '-scene'),
   name: byId('seat' + index + '-name'),
   status: byId('seat' + index + '-status'),
+  left: byId('seat' + index + '-left'),
 }));
+
+// Remember what we last wrote instead of reading the DOM back: browser
+// translation replaces the text, and rewriting it makes labels flicker.
+const written = new WeakMap();
+function setText(el, text) {
+  if (written.get(el) === text) return;
+  written.set(el, text);
+  el.textContent = text;
+}
 
 function clock(ms) {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
@@ -59,19 +69,21 @@ function clock(ms) {
 }
 
 function updateSeat(index, name, state, online = true, remaining = '') {
-  const { scene, name: nameEl, status } = seats[index];
+  const { scene, name: nameEl, status, left } = seats[index];
   scene.dataset.state = state;
-  if (nameEl.textContent !== name) nameEl.textContent = name;
-  const label = online ? labels[state] + (remaining && ' · ' + remaining) : '离线';
-  if (status.textContent !== label) status.textContent = label;
+  setText(nameEl, name);
+  setText(status, online ? labels[state] : '离线');
+  const shown = online ? remaining : '';
+  left.hidden = !shown;
+  setText(left, shown);
 }
 
 function render() {
   const now = Date.now();
   const state = stateFor(end, now);
   const display = clock(state === 'focus' ? end - now : duration);
-  if (timer.textContent !== display) timer.textContent = display;
-  start.textContent = state === 'focus' ? '结束专注' : '开始专注';
+  setText(timer, display);
+  setText(start, state === 'focus' ? '结束专注' : '开始专注');
   updateSeat(seat, '你', state);
   hint.hidden = !(isPhone && state === 'focus');
   syncWakeLock(state === 'focus');
@@ -81,8 +93,7 @@ function render() {
   updateSeat(1 - seat, '朋友', friendState, friendHere, friendLeft);
   const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
   join.hidden = !canJoin;
-  const joinText = canJoin ? '加入朋友的番茄钟（剩 ' + friendLeft + '）' : '';
-  if (join.textContent !== joinText) join.textContent = joinText;
+  if (canJoin) setText(byId('join-left'), friendLeft);
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
     && friend.end > now && Math.abs(friend.end - end) < 1000);
   updateWavable(friendHere && friend.online);
