@@ -185,14 +185,19 @@ function render() {
   updateWavable(friendHere && friend.online);
 }
 
-let waveTimers = [0, 0];
-let lastWave = 0;
+const reactTimers = { wave: [0, 0], heart: [0, 0] };
+let lastReact = 0;
+const menu = byId('react-menu');
+let menuSeat = -1;
 
-function playWave(index) {
+function playReaction(index, kind) {
   const scene = seats[index].scene;
-  scene.dataset.wave = '';
-  clearTimeout(waveTimers[index]);
-  waveTimers[index] = setTimeout(() => { delete scene.dataset.wave; }, 2000);
+  const key = kind === 'heart' ? 'heart' : 'wave';
+  delete scene.dataset[key];
+  void scene.offsetWidth; // restart the animation if it is already playing
+  scene.dataset[key] = '';
+  clearTimeout(reactTimers[key][index]);
+  reactTimers[key][index] = setTimeout(() => { delete scene.dataset[key]; }, 2000);
 }
 
 function updateWavable(canWave) {
@@ -203,30 +208,79 @@ function updateWavable(canWave) {
     if (on) {
       el.tabIndex = 0;
       el.setAttribute('role', 'button');
-      el.setAttribute('aria-label', '向朋友挥手');
+      el.setAttribute('aria-haspopup', 'menu');
+      el.setAttribute('aria-label', '和朋友互动');
     } else {
+      if (menuSeat === index) closeMenu(false);
       el.removeAttribute('tabindex');
       el.removeAttribute('role');
+      el.removeAttribute('aria-haspopup');
       el.removeAttribute('aria-label');
     }
   });
 }
 
-function wave(index) {
-  if (!seats[index].seat.classList.contains('wavable')) return;
-  const now = Date.now();
-  if (now - lastWave < 3000 || ws?.readyState !== WebSocket.OPEN) return;
-  lastWave = now;
-  ws.send(JSON.stringify({ wave: true }));
-  playWave(seat);
+function onOutside(event) {
+  // Taps on the seat itself are handled by its click toggle.
+  if (!seats[menuSeat]?.seat.contains(event.target)) closeMenu(false);
 }
 
-seats.forEach(({ seat: el }, index) => {
-  el.addEventListener('click', () => wave(index));
-  el.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
+function openMenu(index) {
+  if (!seats[index].seat.classList.contains('wavable')) return;
+  seats[index].seat.append(menu);
+  menu.hidden = false;
+  menuSeat = index;
+  seats[index].seat.setAttribute('aria-expanded', 'true');
+  menu.ownerDocument.addEventListener('pointerdown', onOutside, true);
+  menu.querySelector('button').focus();
+}
+
+function closeMenu(refocus) {
+  if (menuSeat < 0) return;
+  const el = seats[menuSeat].seat;
+  menu.ownerDocument.removeEventListener('pointerdown', onOutside, true);
+  menu.hidden = true;
+  el.removeAttribute('aria-expanded');
+  menuSeat = -1;
+  if (refocus) el.focus();
+}
+
+function react(kind) {
+  const index = menuSeat;
+  closeMenu(true);
+  if (index < 0 || !seats[index].seat.classList.contains('wavable')) return;
+  const now = Date.now();
+  if (now - lastReact < 3000 || ws?.readyState !== WebSocket.OPEN) return;
+  lastReact = now;
+  ws.send(JSON.stringify({ react: kind }));
+  playReaction(seat, kind);
+}
+
+menu.addEventListener('click', event => {
+  event.stopPropagation();
+  const kind = event.target.closest('button')?.dataset.kind;
+  if (kind) react(kind);
+});
+menu.addEventListener('keydown', event => {
+  event.stopPropagation();
+  const items = [...menu.querySelectorAll('button')];
+  const at = items.indexOf(event.target);
+  if (event.key === 'Escape') closeMenu(true);
+  else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     event.preventDefault();
-    wave(index);
+    items[(at + (event.key === 'ArrowRight' ? 1 : items.length - 1)) % items.length].focus();
+  }
+});
+
+seats.forEach(({ seat: el }, index) => {
+  el.addEventListener('click', () => {
+    if (menuSeat === index) closeMenu(false);
+    else openMenu(index);
+  });
+  el.addEventListener('keydown', event => {
+    if (event.target !== el || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    openMenu(index);
   });
 });
 
@@ -280,8 +334,8 @@ function connect() {
       if (message.seat === 0 || message.seat === 1) seat = message.seat;
       friend = message.friend;
       render();
-    } else if (message.type === 'wave') {
-      playWave(1 - seat);
+    } else if (message.type === 'react') {
+      playReaction(1 - seat, message.kind);
     }
   });
   ws.addEventListener('close', event => {
@@ -338,6 +392,7 @@ const pipNote = byId('pip-note');
 let pipWindow = null;
 
 function restoreStage() {
+  closeMenu(false);
   stageHome.insertBefore(stage, stageNext);
   pipNote.hidden = true;
   pipButton.hidden = false;
@@ -355,6 +410,7 @@ async function openPip() {
   }
   win.document.title = '一起专注';
   win.document.body.className = 'mini';
+  closeMenu(false);
   win.document.body.append(stage);
   pipWindow = win;
   pipNote.hidden = false;

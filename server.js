@@ -87,12 +87,14 @@ function join(ws, code, id, phone) {
     if (person.ws !== ws) return;
     let message;
     try { message = JSON.parse(bytes); } catch { return; }
-    if (message?.wave === true) {
+    if (message && 'react' in message) {
+      const kind = message.react;
+      if (kind !== 'wave' && kind !== 'heart') return;
       const now = Date.now();
-      if (now - (person.waved ?? 0) < 2000) return;
-      person.waved = now;
+      if (now - (person.reacted ?? 0) < 2000) return;
+      person.reacted = now;
       for (const other of room.values()) {
-        if (other !== person && other.ws) send(other.ws, { type: 'wave' });
+        if (other !== person && other.ws) send(other.ws, { type: 'react', kind });
       }
       return;
     }
