@@ -36,7 +36,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 [data-state=phone] .avatar { transform: rotate(14deg); animation: none; }
 [data-state=phone] .arm { transform: rotate(-38deg); }
 [data-state=phone] .arm::after { content: ''; position: absolute; right: -6px; top: -9px; width: 10px; height: 16px; border-radius: 2px; background: #2a2a33; box-shadow: inset 0 0 0 2px #2a2a33, inset 0 0 0 9px #9fd8ff, 0 0 10px #9fd8ff88; }
+.seat { position: relative; }
 .seat.wavable { cursor: pointer; }
+#react-menu { position: absolute; z-index: 5; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; border-radius: 14px; background: #302821; border: 1px solid #49392e; box-shadow: 0 6px 18px #0008; }
+#react-menu[hidden] { display: none; }
+#react-menu button { min-height: 40px; min-width: 44px; padding: 6px 10px; font-size: 1.2rem; background: #25211d; }
+#react-menu button:hover { background: #3b3027; }
+.scene[data-heart] .avatar::after { content: '❤️'; position: absolute; left: 18px; top: -26px; font-size: 22px; animation: float 2s ease-out forwards; }
+@keyframes float { from { transform: translateY(6px) scale(.5); opacity: 0; } 20% { transform: translateY(0) scale(1); opacity: 1; } to { transform: translateY(-34px); opacity: 0; } }
+.mini #react-menu { top: 4px; padding: 3px; }
+.mini #react-menu button { min-height: 30px; min-width: 34px; padding: 2px 6px; font-size: 1rem; }
 .seat.wavable:focus-visible { outline: 2px solid #ffda99; outline-offset: 3px; }
 .scene[data-wave] .arm { transform: rotate(-40deg); animation: wave .35s ease-in-out infinite alternate; }
 .scene[data-wave] .arm::after { display: none; }
@@ -76,4 +85,5 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
   *, *::before, *::after { animation: none !important; }
   [data-state=break] .arm { transform: rotate(-66deg); }
   .scene[data-wave] .arm { transform: rotate(-40deg); }
+  .scene[data-heart] .avatar::after { opacity: 1; }
 }
