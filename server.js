@@ -14,8 +14,64 @@ const files = new Map(Object.entries({
   path, [readFileSync(new URL('./public/' + file, import.meta.url)), type],
 ]));
 
+const roomCode = /^[a-f0-9]{24}$/;
+const personId = /^[a-f0-9]{32}$/;
+
+// Who else is in each of the asker's rooms, for the room list.
+function roomStatus(query) {
+  const result = {};
+  const now = Date.now();
+  if (!Array.isArray(query)) return result;
+  for (const entry of query.slice(0, 50)) {
+    const code = entry?.code;
+    if (typeof code !== 'string' || !roomCode.test(code)) continue;
+    const self = typeof entry.id === 'string' && personId.test(entry.id) ? entry.id : null;
+    let found = null;
+    for (const [id, person] of rooms.get(code) ?? []) {
+      if (id === self) continue;
+      if (!person.ws && !(person.away && person.end > now)) continue;
+      if (!found || (person.ws && !found.online)) {
+        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws) };
+      }
+    }
+    result[code] = found;
+  }
+  return result;
+}
+
+function handleRoomStatus(request, response) {
+  const origin = request.headers.origin;
+  if (origin && URL.parse(origin)?.host !== request.headers.host) {
+    return response.writeHead(403).end();
+  }
+  let body = '';
+  let tooBig = false;
+  request.setEncoding('utf8');
+  request.on('data', chunk => {
+    if (tooBig) return;
+    body += chunk;
+    if (body.length > 8192) {
+      tooBig = true;
+      response.writeHead(413).end();
+      request.destroy();
+    }
+  });
+  request.on('end', () => {
+    if (tooBig) return;
+    let data;
+    try { data = JSON.parse(body); } catch { return response.writeHead(400).end(); }
+    response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    response.end(JSON.stringify(roomStatus(data?.rooms)));
+  });
+  request.on('error', () => {});
+}
+
 const server = createServer((request, response) => {
   const path = request.url.split('?')[0];
+  if (path === '/api/rooms') {
+    if (request.method !== 'POST') return response.writeHead(405).end();
+    return handleRoomStatus(request, response);
+  }
   const file = files.get(roomPattern.test(path) ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   response.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
@@ -28,7 +84,7 @@ server.on('upgrade', (request, socket, head) => {
   if (!url) return socket.destroy();
   const room = roomPattern.exec(url.pathname)?.[1];
   const id = url.searchParams.get('id');
-  if (!room || !/^[a-f0-9]{32}$/.test(id ?? '')) return socket.destroy();
+  if (!room || !personId.test(id ?? '')) return socket.destroy();
   const origin = request.headers.origin;
   if (origin && URL.parse(origin)?.host !== request.headers.host) return socket.destroy();
   const phone = url.searchParams.get('phone') === '1';

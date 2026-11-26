@@ -28,6 +28,31 @@ function nextName(rooms) {
   return '房间 ' + n;
 }
 
+const duration = 25 * 60_000;
+const breakLength = 5 * 60_000;
+const labels = { idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面' };
+
+function stateFor(deadline, now) {
+  if (!deadline) return 'idle';
+  if (deadline > now) return 'focus';
+  return now - deadline < breakLength ? 'break' : 'idle';
+}
+
+// Remember what we last wrote instead of reading the DOM back: browser
+// translation replaces the text, and rewriting it makes labels flicker.
+const written = new WeakMap();
+function setText(el, text) {
+  if (written.get(el) === text) return;
+  written.set(el, text);
+  el.textContent = text;
+}
+
+function clock(ms) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return [Math.floor(seconds / 60), seconds % 60]
+    .map(part => String(part).padStart(2, '0')).join(':');
+}
+
 function goToNewRoom() {
   location.href = '/r/' + hex(12);
 }
@@ -47,12 +72,27 @@ function showRoomList(rooms) {
   document.getElementById('rooms-view').hidden = false;
   document.title = '我的房间 · 一起专注';
   const list = document.getElementById('room-list');
+  const views = new Map();
+  let status = null;
   const draw = () => {
     list.replaceChildren(...rooms.map(room => {
       const item = document.createElement('li');
+      const info = document.createElement('div');
+      info.className = 'room-info';
       const title = document.createElement('span');
       title.className = 'room-title';
       title.textContent = room.name;
+      const presence = document.createElement('span');
+      presence.className = 'presence';
+      presence.hidden = true;
+      const label = document.createElement('span');
+      const left = document.createElement('span');
+      left.className = 'left';
+      left.translate = false;
+      left.hidden = true;
+      presence.append(label, left);
+      info.append(title, presence);
+      views.set(room, { item, presence, label, left });
       const enter = document.createElement('button');
       enter.className = 'enter';
       enter.textContent = '进入';
@@ -66,12 +106,62 @@ function showRoomList(rooms) {
         saveRooms(rooms);
         draw();
       });
-      item.append(title, enter, remove);
+      item.append(info, enter, remove);
       return item;
     }));
   };
   draw();
   document.getElementById('list-new-room').addEventListener('click', goToNewRoom);
+
+  const personOf = room => status?.[room.path.slice(3)];
+  const paint = () => {
+    const now = Date.now();
+    for (const room of rooms) {
+      const view = views.get(room);
+      if (!view) continue;
+      const other = personOf(room);
+      view.presence.hidden = !status;
+      let text = '没人在', remaining = '';
+      if (other) {
+        const state = stateFor(other.end, now);
+        if (other.away && state === 'focus') text = labels.phone;
+        else text = '有人在线 · ' + labels[state];
+        if (state === 'focus') remaining = clock(other.end - now);
+      }
+      view.item.classList.toggle('online', Boolean(other));
+      setText(view.label, text);
+      view.left.hidden = !remaining;
+      setText(view.left, remaining);
+    }
+  };
+  const order = () => {
+    const sorted = [...rooms].sort((a, b) =>
+      Boolean(personOf(b)) - Boolean(personOf(a)) || b.last - a.last);
+    sorted.forEach(room => { const view = views.get(room); if (view) list.append(view.item); });
+  };
+  const refresh = async () => {
+    const query = rooms.map(room => {
+      let id;
+      try { id = JSON.parse(localStorage.getItem('body-doubling:' + room.path))?.id; } catch {}
+      return { code: room.path.slice(3), id };
+    });
+    try {
+      const response = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rooms: query }),
+      });
+      if (!response.ok) throw new Error(response.status);
+      status = await response.json();
+    } catch {
+      status = null;
+    }
+    order();
+    paint();
+  };
+  refresh();
+  setInterval(refresh, 10_000);
+  setInterval(paint, 1000);
 }
 
 {
@@ -101,9 +191,6 @@ function showRoomList(rooms) {
   document.getElementById('my-rooms').addEventListener('click', () => { location.href = '/?list'; });
 }
 
-const duration = 25 * 60_000;
-const breakLength = 5 * 60_000;
-const labels = { idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面' };
 const isPhone = matchMedia('(pointer: coarse)').matches;
 const byId = id => document.getElementById(id);
 const timer = byId('timer');
@@ -124,11 +211,6 @@ let seat = 0;
 let ws;
 let retry = 1000;
 
-function stateFor(deadline, now) {
-  if (!deadline) return 'idle';
-  if (deadline > now) return 'focus';
-  return now - deadline < breakLength ? 'break' : 'idle';
-}
 
 // Cached up front: these nodes move into the floating window and back.
 const seats = [0, 1].map(index => ({
@@ -138,21 +220,6 @@ const seats = [0, 1].map(index => ({
   status: byId('seat' + index + '-status'),
   left: byId('seat' + index + '-left'),
 }));
-
-// Remember what we last wrote instead of reading the DOM back: browser
-// translation replaces the text, and rewriting it makes labels flicker.
-const written = new WeakMap();
-function setText(el, text) {
-  if (written.get(el) === text) return;
-  written.set(el, text);
-  el.textContent = text;
-}
-
-function clock(ms) {
-  const seconds = Math.max(0, Math.ceil(ms / 1000));
-  return [Math.floor(seconds / 60), seconds % 60]
-    .map(part => String(part).padStart(2, '0')).join(':');
-}
 
 function updateSeat(index, name, state, online = true, remaining = '') {
   const { scene, name: nameEl, status, left } = seats[index];
