@@ -1,19 +1,105 @@
 const lastRoomKey = 'body-doubling:last-room';
+const roomsKey = 'body-doubling:rooms';
+const roomPath = /^\/r\/[a-f0-9]{24}$/;
 const hex = bytes => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), byte =>
   byte.toString(16).padStart(2, '0')).join('');
 
+// The room list lives only in this browser; names are private to this person.
+function loadRooms() {
+  let rooms;
+  try { rooms = JSON.parse(localStorage.getItem(roomsKey)); } catch {}
+  if (!Array.isArray(rooms)) {
+    rooms = [];
+    let lastRoom;
+    try { lastRoom = localStorage.getItem(lastRoomKey); } catch {}
+    if (roomPath.test(lastRoom ?? '')) rooms.push({ path: lastRoom, name: '房间 1', last: Date.now() });
+  }
+  return rooms.filter(room => roomPath.test(room?.path ?? '') && typeof room.name === 'string');
+}
+
+function saveRooms(rooms) {
+  try { localStorage.setItem(roomsKey, JSON.stringify(rooms)); } catch {}
+}
+
+function nextName(rooms) {
+  const used = new Set(rooms.map(room => room.name));
+  let n = 1;
+  while (used.has('房间 ' + n)) n++;
+  return '房间 ' + n;
+}
+
 function goToNewRoom() {
-  location.replace('/r/' + hex(12));
+  location.href = '/r/' + hex(12);
 }
 
 if (location.pathname === '/') {
-  let lastRoom;
-  try { lastRoom = localStorage.getItem(lastRoomKey); } catch {}
-  if (/^\/r\/[a-f0-9]{24}$/.test(lastRoom ?? '')) location.replace(lastRoom);
-  else goToNewRoom();
+  const rooms = loadRooms().sort((a, b) => b.last - a.last);
+  saveRooms(rooms);
+  const wantList = new URLSearchParams(location.search).has('list');
+  if (!rooms.length && !wantList) goToNewRoom();
+  else if (rooms.length === 1 && !wantList) location.replace(rooms[0].path);
+  else showRoomList(rooms);
   await new Promise(() => {});
 }
-try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
+
+function showRoomList(rooms) {
+  document.getElementById('room-view').hidden = true;
+  document.getElementById('rooms-view').hidden = false;
+  document.title = '我的房间 · 一起专注';
+  const list = document.getElementById('room-list');
+  const draw = () => {
+    list.replaceChildren(...rooms.map(room => {
+      const item = document.createElement('li');
+      const title = document.createElement('span');
+      title.className = 'room-title';
+      title.textContent = room.name;
+      const enter = document.createElement('button');
+      enter.className = 'enter';
+      enter.textContent = '进入';
+      enter.addEventListener('click', () => { location.href = room.path; });
+      const remove = document.createElement('button');
+      remove.className = 'subtle';
+      remove.textContent = '移除';
+      remove.addEventListener('click', () => {
+        if (!confirm('从你的列表中移除「' + room.name + '」？对方不受影响。')) return;
+        rooms.splice(rooms.indexOf(room), 1);
+        saveRooms(rooms);
+        draw();
+      });
+      item.append(title, enter, remove);
+      return item;
+    }));
+  };
+  draw();
+  document.getElementById('list-new-room').addEventListener('click', goToNewRoom);
+}
+
+{
+  const rooms = loadRooms();
+  let room = rooms.find(entry => entry.path === location.pathname);
+  if (!room) {
+    room = { path: location.pathname, name: nextName(rooms) };
+    rooms.push(room);
+  }
+  room.last = Date.now();
+  saveRooms(rooms);
+  try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
+
+  const nameInput = document.getElementById('room-name');
+  nameInput.value = room.name;
+  const saveName = () => {
+    const name = nameInput.value.trim().slice(0, 30);
+    if (!name) { nameInput.value = room.name; return; }
+    const latest = loadRooms();
+    const entry = latest.find(item => item.path === room.path);
+    if (entry) entry.name = name; else latest.push({ ...room, name });
+    room.name = name;
+    saveRooms(latest);
+  };
+  nameInput.addEventListener('change', saveName);
+  nameInput.addEventListener('keydown', event => { if (event.key === 'Enter') nameInput.blur(); });
+  document.getElementById('my-rooms').addEventListener('click', () => { location.href = '/?list'; });
+}
 
 const duration = 25 * 60_000;
 const breakLength = 5 * 60_000;
