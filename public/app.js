@@ -4,7 +4,8 @@ const strings = {
     removeConfirm: name => '从你的列表中移除「' + name + '」？对方不受影响。',
     nobody: '没人在', someone: '有人在线', roomName: '房间名字', roomN: n => '房间 ' + n,
     pip: '小窗', invite: '复制邀请链接', roomAria: '双人房间', reactMenu: '和朋友互动',
-    wave: '挥手', heart: '送爱心', you: '你', friend: '朋友',
+    wave: '挥手', heart: '送爱心', you: '你', friend: '朋友', myName: '你的名字',
+    youNamed: name => name + '（你）', namedHere: name => name + ' 在线',
     idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面', offline: '离线',
     timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
     together: '🔗 一起专注中', pipNote: '正在小窗中显示', pipBack: '收回',
@@ -19,7 +20,8 @@ const strings = {
     removeConfirm: name => 'Remove "' + name + '" from your list? It won\'t affect the other person.',
     nobody: 'Nobody here', someone: 'Someone\'s here', roomName: 'Room name', roomN: n => 'Room ' + n,
     pip: 'Mini window', invite: 'Copy invite link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
-    wave: 'Wave', heart: 'Send a heart', you: 'You', friend: 'Friend',
+    wave: 'Wave', heart: 'Send a heart', you: 'You', friend: 'Friend', myName: 'Your name',
+    youNamed: name => name + ' (you)', namedHere: name => name + ' is here',
     idle: 'Around', focus: 'Focusing', break: 'On a break', phone: 'Stepped away', offline: 'Offline',
     timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
     together: '🔗 Focusing together', pipNote: 'Showing in the mini window', pipBack: 'Bring back',
@@ -39,12 +41,19 @@ const t = (key, ...args) => {
   return typeof value === 'function' ? value(...args) : value;
 };
 const langListeners = [];
+const myNameKey = 'body-doubling:name';
+const cleanName = value => Array.from(
+  new Intl.Segmenter().segment(String(value ?? '').replace(/\p{Cc}/gu, '').trim()),
+  part => part.segment).slice(0, 20).join('').trim();
+let myName = '';
+try { myName = cleanName(localStorage.getItem(myNameKey)); } catch {}
 
 // Fill text marked with data-i18n / data-i18n-label in a document.
 function applyStatic(doc = document) {
   doc.documentElement.lang = lang === 'zh' ? 'zh-Hans' : 'en';
   for (const el of doc.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   for (const el of doc.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(el.dataset.i18nLabel));
+  for (const el of doc.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
   for (const el of doc.querySelectorAll('.lang-toggle')) {
     el.textContent = t('switchTo');
     el.setAttribute('aria-label', t('switchLabel'));
@@ -193,7 +202,7 @@ function showRoomList(rooms) {
       if (other) {
         const state = stateFor(other.end, now);
         if (other.away && state === 'focus') text = t('phone');
-        else text = t('someone') + ' · ' + t(state);
+        else text = (other.name ? t('namedHere', other.name) : t('someone')) + ' · ' + t(state);
         if (state === 'focus') remaining = clock(other.end - now);
       }
       view.item.classList.toggle('online', Boolean(other));
@@ -256,6 +265,16 @@ function showRoomList(rooms) {
     saveRooms(latest);
   };
   nameInput.addEventListener('change', saveName);
+  const myNameInput = document.getElementById('my-name');
+  myNameInput.value = myName;
+  myNameInput.addEventListener('change', () => {
+    myName = cleanName(myNameInput.value);
+    myNameInput.value = myName;
+    try { localStorage.setItem(myNameKey, myName); } catch {}
+    publish();
+    render();
+  });
+  myNameInput.addEventListener('keydown', event => { if (event.key === 'Enter') myNameInput.blur(); });
   nameInput.addEventListener('keydown', event => { if (event.key === 'Enter') nameInput.blur(); });
   document.getElementById('my-rooms').addEventListener('click', () => { location.href = '/?list'; });
 }
@@ -306,13 +325,13 @@ function render() {
   const display = clock(state === 'focus' ? end - now : duration);
   setText(timer, display);
   setText(start, state === 'focus' ? t('stop') : t('start'));
-  updateSeat(seat, t('you'), state);
+  updateSeat(seat, myName ? t('youNamed', myName) : t('you'), state);
   hint.hidden = !(isPhone && state === 'focus');
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
-  updateSeat(1 - seat, t('friend'), friendState, friendHere, friendLeft);
+  updateSeat(1 - seat, cleanName(friend?.name) || t('friend'), friendState, friendHere, friendLeft);
   const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
   join.hidden = !canJoin;
   if (canJoin) setText(byId('join-left'), friendLeft);
@@ -453,7 +472,7 @@ function friendStateAt(now) {
 
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway() }));
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName }));
 }
 
 function connect() {

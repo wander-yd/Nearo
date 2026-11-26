@@ -7,7 +7,9 @@ header { margin-bottom: 22px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .title { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: wrap; }
 #room-name { font: inherit; font-size: .95rem; color: #c9b8a7; background: transparent; border: 1px solid transparent; border-bottom-style: dashed; border-bottom-color: #5a4636; border-radius: 8px; padding: 4px 6px; width: 11em; max-width: 100%; }
-#room-name:hover, #room-name:focus { border-color: #49392e; background: #25211d; }
+#my-name { font: inherit; font-size: .85rem; color: #c9b8a7; background: transparent; border: 1px solid transparent; border-bottom: 1px dashed #5a4636; border-radius: 8px; padding: 4px 6px; width: 8em; }
+#my-name::placeholder { color: #8a7868; }
+#my-name:hover, #my-name:focus, #room-name:hover, #room-name:focus { border-color: #49392e; background: #25211d; }
 #room-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 10px; }
 #room-list li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #49392e; border-radius: 14px; background: #25211d; }
 #room-list .room-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -57,6 +59,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 @keyframes wave { from { transform: rotate(-28deg); } to { transform: rotate(-52deg); } }
 @keyframes pop { from { transform: scale(.3); opacity: 0; } }
 .caption { padding: 13px; font-size: .9rem; }
+.caption strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.caption .status { flex-shrink: 0; white-space: nowrap; }
 .caption span, #notice, #hint { color: #c9b8a7; }
 .clock, .controls, #pip-note { text-align: center; }
 .clock { margin-top: 24px; }

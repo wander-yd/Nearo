@@ -15,6 +15,13 @@ const files = new Map(Object.entries({
 ]));
 
 const roomCode = /^[a-f0-9]{24}$/;
+
+// Display names: plain text, no control characters, at most 20 characters.
+function cleanName(value) {
+  if (typeof value !== 'string') return '';
+  const graphemes = new Intl.Segmenter().segment(value.replace(/\p{Cc}/gu, '').trim());
+  return Array.from(graphemes, part => part.segment).slice(0, 20).join('').trim();
+}
 const personId = /^[a-f0-9]{32}$/;
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -31,7 +38,7 @@ function roomStatus(query) {
       if (id === self) continue;
       if (!person.ws && !(person.away && person.end > now)) continue;
       if (!found || (person.ws && !found.online)) {
-        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws) };
+        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws), name: person.name ?? '' };
       }
     }
     result[code] = found;
@@ -107,7 +114,7 @@ function broadcast(room) {
       type: 'presence',
       seat: person.seat,
       friend: friend
-        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws) }
+        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '' }
         : null,
     });
   }
@@ -154,11 +161,12 @@ function join(ws, code, id, phone) {
       }
       return;
     }
-    const { end, away = false } = message ?? {};
+    const { end, away = false, name } = message ?? {};
     if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
     if (typeof away !== 'boolean') return;
     person.end = end;
     person.away = away;
+    person.name = cleanName(name);
     broadcast(room);
   });
   ws.on('close', () => {
