@@ -53,13 +53,13 @@ function pose(state, dir, shirt, hair, long) {
   }
   if (state === 'phone') {
     return torso + at(dir * 10, head(dir, downEyes, smile, hair, long))
-      + sleeve(`M ${-dir * 16} 4 q ${dir * 10} 8 ${dir * 26} -2`)
+      + sleeve(`M ${-dir * 18} -26 q ${-dir * 4} 24 ${dir * 22} 30`)
       + `<rect x="${dir * 14 - 7}" y="-14" width="14" height="22" rx="3" fill="#2d2d38" ${line}/>
          <rect x="${dir * 14 - 4}" y="-11" width="8" height="15" rx="1.5" fill="#a8dcff"/>` + hand(dir * 14, 6);
   }
   const writing = state === 'focus';
   return torso + at(writing ? dir * 6 : 0, head(dir, writing ? downEyes : openEyes, smile, hair, long))
-    + `<g class="${writing ? 'writing' : ''}">${sleeve(`M ${dir * 14} 2 q ${dir * 18} 10 ${dir * 34} 16`)}${hand(dir * 50, 20)}
+    + `<g class="${writing ? 'writing' : ''}">${sleeve(`M ${dir * 18} -26 q ${dir * 14} 10 ${dir * 30} 40`)}${hand(dir * 50, 20)}
        ${writing ? `<path d="M ${dir * 50} 20 l ${dir * 10} -14" stroke="#e7b14c" stroke-width="4" stroke-linecap="round"/>` : ''}</g>`;
 }
 
