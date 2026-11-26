@@ -229,6 +229,20 @@ function pushRemove(room) {
   if (token) quietly(api('/api/me/rooms/' + room.path.slice(3), { method: 'DELETE' }));
 }
 
+// Looks (hairstyle and shirt colour) live in this browser and, with an account, on it too.
+const lookKey = 'body-doubling:look';
+const cleanLook = look => (look?.hair === 'short' || look?.hair === 'long')
+  && Number.isInteger(look.shirt) && look.shirt >= 0 && look.shirt < shirts.length
+  ? { hair: look.hair, shirt: look.shirt } : null;
+
+function storedLook() {
+  try { return cleanLook(JSON.parse(localStorage.getItem(lookKey))); } catch { return null; }
+}
+
+function pushLook(look) {
+  if (token && look) quietly(api('/api/me/look', { method: 'PUT', body: look }));
+}
+
 function pushName(name) {
   if (token) quietly(api('/api/me/name', { method: 'PUT', body: { name } }));
 }
@@ -266,6 +280,13 @@ async function syncAccount() {
     try { localStorage.setItem(selfKey, data.self); } catch {}
   } else {
     quietly(api('/api/me/self', { method: 'PUT', body: { self: selfId() } }));
+  }
+  // The account's look wins; if it has none yet, this browser's look is uploaded.
+  const remoteLook = cleanLook(data.look);
+  if (remoteLook) {
+    try { localStorage.setItem(lookKey, JSON.stringify(remoteLook)); } catch {}
+  } else {
+    pushLook(storedLook());
   }
   const remoteName = cleanName(data.name);
   if (remoteName) {
@@ -358,7 +379,7 @@ function setupLinkDevice() {
     try {
       if (!token) {
         const rooms = loadRooms().map(roomPayload);
-        const response = await api('/api/account', { method: 'POST', body: { name: myName, rooms, self: selfId() }, auth: false });
+        const response = await api('/api/account', { method: 'POST', body: { name: myName, rooms, self: selfId(), look: storedLook() }, auth: false });
         if (!response.ok) throw new Error(response.status);
         setToken((await response.json()).token);
       }
@@ -852,10 +873,6 @@ function publish() {
 
 // ---- Looks: hairstyle and shirt colour. Kept in this browser and sent to the friend.
 // Until someone picks one, their seat keeps its default look.
-const lookKey = 'body-doubling:look';
-const cleanLook = look => (look?.hair === 'short' || look?.hair === 'long')
-  && Number.isInteger(look.shirt) && look.shirt >= 0 && look.shirt < shirts.length
-  ? { hair: look.hair, shirt: look.shirt } : null;
 let myLook = null;
 try { myLook = cleanLook(JSON.parse(localStorage.getItem(lookKey))); } catch {}
 
@@ -887,6 +904,7 @@ lookPanel.addEventListener('click', event => {
   if (button.dataset.shirt) next.shirt = Number(button.dataset.shirt);
   myLook = cleanLook(next);
   try { localStorage.setItem(lookKey, JSON.stringify(myLook)); } catch {}
+  pushLook(myLook);
   publish();
   render();
   showLookChoice();

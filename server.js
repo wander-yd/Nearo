@@ -206,7 +206,7 @@ async function handleApi(request, response, path) {
     const data = await readJson(request, response, 16_384);
     if (data === undefined) return;
     const self = typeof data?.self === 'string' && personId.test(data.self) ? data.self : null;
-    const token = await db.createAccount(cleanName(data?.name), cleanRooms(data?.rooms), self);
+    const token = await db.createAccount(cleanName(data?.name), cleanRooms(data?.rooms), self, cleanLook(data?.look));
     return reply(response, 200, { token });
   }
   if (path === '/api/pair/claim') {
@@ -241,6 +241,15 @@ async function handleApi(request, response, path) {
     const room = cleanRoom(data);
     if (!room) return reply(response, 400);
     await db.saveRoom(account, room);
+    return reply(response, 204);
+  }
+  if (path === '/api/me/look') {
+    if (method !== 'PUT') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const look = cleanLook(data);
+    if (!look) return reply(response, 400);
+    await db.setLook(account, look);
     return reply(response, 204);
   }
   if (path === '/api/me/self') {

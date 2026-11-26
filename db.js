@@ -25,6 +25,7 @@ export function setup() {
       created_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE accounts ADD COLUMN IF NOT EXISTS self_id text;
+    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS look jsonb;
     CREATE TABLE IF NOT EXISTS devices (
       token_hash text PRIMARY KEY,
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -89,9 +90,10 @@ async function mergeRooms(accountId, rooms) {
 
 // self is the creating device's private person id; every linked device takes it,
 // so they all share one personal link.
-export async function createAccount(name, rooms, self) {
+export async function createAccount(name, rooms, self, look) {
   const id = randomUUID();
-  await query('INSERT INTO accounts (id, name, self_id) VALUES ($1, $2, $3)', [id, name, self]);
+  await query('INSERT INTO accounts (id, name, self_id, look) VALUES ($1, $2, $3, $4)',
+    [id, name, self, look ? JSON.stringify(look) : null]);
   await mergeRooms(id, rooms);
   return addDevice(id);
 }
@@ -107,14 +109,20 @@ export async function accountFor(token) {
 
 export async function profile(accountId) {
   const [account, rooms] = await Promise.all([
-    query('SELECT name, self_id FROM accounts WHERE id = $1', [accountId]),
+    query('SELECT name, self_id, look FROM accounts WHERE id = $1', [accountId]),
     query('SELECT code, name, last, person_id FROM account_rooms WHERE account_id = $1 ORDER BY last DESC', [accountId]),
   ]);
   return {
     name: account.rows[0]?.name ?? '',
     self: account.rows[0]?.self_id ?? null,
+    look: account.rows[0]?.look ?? null,
     rooms: rooms.rows.map(row => ({ code: row.code, name: row.name, last: Number(row.last), id: row.person_id })),
   };
+}
+
+// look is already checked by the server: { hair: 'short' | 'long', shirt: 0-3 }.
+export async function setLook(accountId, look) {
+  await query('UPDATE accounts SET look = $2 WHERE id = $1', [accountId, JSON.stringify(look)]);
 }
 
 export async function setName(accountId, name) {
