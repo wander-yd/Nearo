@@ -1,0 +1,97 @@
+// Two people in a room: looks reach the friend, and rooms take the friend's name.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { launch, mySeat, newUser, roomPath, seatLook, setMyName, startServer, until } from './helpers.js';
+
+let server, browser;
+const users = [];
+const user = async () => { const page = await newUser(browser); users.push(page); return page; };
+const friendHere = page => until(page, 'friend online', () => document.querySelectorAll('.seat.wavable').length === 1);
+const roomName = page => page.inputValue('#room-name');
+const nameBecomes = (page, name) => until(page, 'room name ' + name, n => document.getElementById('room-name').value === n, name);
+const stored = (page, path) => page.evaluate(p => JSON.parse(localStorage.getItem('body-doubling:rooms')).find(r => r.path === p), path);
+
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+
+after(async () => {
+  await browser?.close();
+  await server?.stop();
+});
+
+test('a picked look shows on both screens and survives a reload', async () => {
+  const room = server.url + roomPath();
+  const a = await user(), b = await user();
+  await a.goto(room);
+  await b.goto(room);
+  await friendHere(a);
+  const seat = await mySeat(a);
+  assert.deepEqual([await seatLook(a, 0), await seatLook(a, 1)], ['short #8fb06a', 'long #b48aa8'], 'default looks');
+
+  await a.click('#look');
+  await a.click('[data-hair=long]');
+  await a.click('[data-shirt="2"]');
+  assert.equal(await seatLook(a, seat), 'long #7fa6c9');
+  assert.equal(await a.getAttribute('[data-hair=long]', 'aria-pressed'), 'true');
+  await until(b, 'B sees A\'s look', i => document.getElementById('seat' + i + '-scene').dataset.hair === 'long', seat);
+  assert.equal(await seatLook(b, seat), 'long #7fa6c9');
+
+  await b.click('#look');
+  await b.click('[data-shirt="3"]');
+  await until(a, 'A sees B\'s colour', i => document.getElementById('seat' + i + '-scene').style.getPropertyValue('--shirt') === '#e0a066', 1 - seat);
+
+  await a.reload();
+  await friendHere(a);
+  assert.equal(await seatLook(a, seat), 'long #7fa6c9');
+});
+
+test('a room takes the friend\'s name until it is renamed by hand', async () => {
+  const path = roomPath();
+  const a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  assert.match(await roomName(a), /^房间 \d+$/, 'a friend with no name leaves it alone');
+
+  await setMyName(b, '小明');
+  await nameBecomes(a, '小明');
+  assert.equal((await stored(a, path)).auto, true);
+  await setMyName(b, '阿明');
+  await nameBecomes(a, '阿明');
+
+  await a.fill('#room-name', '读书会');
+  await a.press('#room-name', 'Enter');
+  await setMyName(b, '明明');
+  await until(a, 'friend name shown', () => document.querySelector('.seat.wavable strong').textContent === '明明');
+  assert.equal(await roomName(a), '读书会');
+  assert.equal((await stored(a, path)).auto, false);
+});
+
+test('rooms saved before the auto flag follow the "房间 N" pattern', async () => {
+  const old = roomPath(), custom = roomPath();
+  const c = await user(), friend = await user();
+  await c.goto(server.url + '/?list');
+  await c.evaluate(([old, custom]) => localStorage.setItem('body-doubling:rooms', JSON.stringify([
+    { path: old, name: '房间 3', last: 1 }, { path: custom, name: '我的读书角', last: 2 },
+  ])), [old, custom]);
+  await setMyNameIn(friend, server.url + old, '小红');
+  await c.goto(server.url + old);
+  await nameBecomes(c, '小红');
+
+  await friend.goto(server.url + custom);
+  await c.goto(server.url + custom);
+  await friendHere(c);
+  await until(c, 'friend name shown', () => document.querySelector('.seat.wavable strong').textContent === '小红');
+  assert.equal(await roomName(c), '我的读书角');
+});
+
+async function setMyNameIn(page, url, name) {
+  await page.goto(url);
+  await setMyName(page, name);
+}
+
+test('no console errors', () => {
+  for (const page of users) assert.deepEqual(page.errors, []);
+});

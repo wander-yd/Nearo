@@ -1,0 +1,112 @@
+// Shared test helpers: a real server per test file and isolated browser users.
+import { spawn } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+export const root = fileURLToPath(new URL('..', import.meta.url));
+export const output = join(root, 'test-output');
+mkdirSync(output, { recursive: true });
+
+export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// A room code nobody else in this test run uses.
+let rooms = 0;
+export const roomPath = () => '/r/' + (process.pid.toString(16) + (++rooms).toString(16)).padStart(24, '0').slice(-24);
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.unref();
+    probe.on('error', reject);
+    probe.listen(0, () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+// Starts server.js from `dir` (the repo by default). Accounts are off unless
+// env sets DATABASE_URL.
+export async function startServer({ env = {}, dir = root, port } = {}) {
+  port ??= await freePort();
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: dir,
+    env: { ...process.env, PORT: String(port), ROOM_SECRET: 'test-room-secret', DATABASE_URL: '', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('server did not start:\n' + log)), 10_000);
+    child.stdout.on('data', chunk => {
+      log += chunk;
+      if (log.includes('running on port')) { clearTimeout(timer); resolve(); }
+    });
+    child.stderr.on('data', chunk => { log += chunk; });
+    child.on('exit', code => { clearTimeout(timer); reject(new Error('server exited ' + code + ':\n' + log)); });
+  });
+  child.removeAllListeners('exit');
+  return {
+    port,
+    url: 'http://localhost:' + port,
+    async stop() {
+      if (child.exitCode !== null) return;
+      const exited = new Promise(resolve => child.once('exit', resolve));
+      child.kill();
+      await exited;
+    },
+  };
+}
+
+// A throwaway copy of the app, for tests that change front-end files.
+export function copyApp() {
+  const dir = mkdtempSync(join(tmpdir(), 'nearo-test-'));
+  for (const name of ['server.js', 'db.js', 'package.json', 'public']) cpSync(join(root, name), join(dir, name), { recursive: true });
+  symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
+  return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+export const launch = () => chromium.launch();
+
+// A separate browser profile: its own localStorage, so its own person.
+// Console errors and page errors are collected in page.errors.
+export async function newUser(browser, options = {}) {
+  const context = await browser.newContext({ locale: 'zh-CN', ...options });
+  const page = await context.newPage();
+  page.errors = [];
+  page.on('pageerror', error => page.errors.push(error.message));
+  page.on('console', message => {
+    // A restarting server briefly refuses connections; that is expected in some tests.
+    if (message.type() === 'error' && !/WebSocket|ERR_CONNECTION_REFUSED|Failed to load resource/.test(message.text())) {
+      page.errors.push(message.text());
+    }
+  });
+  return page;
+}
+
+// Which seat (0 or 1) this page's own person sits in.
+export const mySeat = page => page.evaluate(() => (document.querySelector('.seat.wavable')?.classList.contains('seat-0') ? 1 : 0));
+
+// hairstyle and shirt colour shown on a seat, e.g. "long #7fa6c9".
+export const seatLook = (page, index) => page.evaluate(i => {
+  const el = document.getElementById('seat' + i + '-scene');
+  return el.dataset.hair + ' ' + el.style.getPropertyValue('--shirt');
+}, index);
+
+// Resolves once the condition holds in the page, or fails with the label.
+export async function until(page, label, fn, arg, timeout = 8000) {
+  try {
+    await page.waitForFunction(fn, arg, { timeout });
+  } catch {
+    throw new Error('timed out waiting for: ' + label);
+  }
+}
+
+// Sets the name a person shows to their friend.
+export async function setMyName(page, name) {
+  await page.fill('#my-name', name);
+  await page.press('#my-name', 'Enter');
+}
