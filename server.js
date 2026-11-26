@@ -339,5 +339,5 @@ setInterval(() => {
 db.setup().catch(error => console.error('Database setup failed:', error.message));
 
 server.listen(Number(process.env.PORT || 3000), '0.0.0.0', () => {
-  console.log('Body Doubling is running on port ' + server.address().port);
+  console.log('Nearo is running on port ' + server.address().port);
 });
