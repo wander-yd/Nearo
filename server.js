@@ -46,6 +46,13 @@ function cleanName(value) {
 }
 const personId = /^[a-f0-9]{32}$/;
 
+// A picked look: hairstyle and one of four shirt colours. Anything else means "not picked".
+function cleanLook(look) {
+  if (look?.hair !== 'short' && look?.hair !== 'long') return null;
+  if (!Number.isInteger(look.shirt) || look.shirt < 0 || look.shirt > 3) return null;
+  return { hair: look.hair, shirt: look.shirt };
+}
+
 // Who else is in each of the asker's rooms, for the room list.
 function roomStatus(query) {
   const result = {};
@@ -303,7 +310,7 @@ function broadcast(room) {
       type: 'presence',
       seat: person.seat,
       friend: friend
-        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '' }
+        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null }
         : null,
     });
   }
@@ -350,12 +357,13 @@ function join(ws, code, id, phone) {
       }
       return;
     }
-    const { end, away = false, name } = message ?? {};
+    const { end, away = false, name, look } = message ?? {};
     if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
     if (typeof away !== 'boolean') return;
     person.end = end;
     person.away = away;
     person.name = cleanName(name);
+    person.look = cleanLook(look);
     broadcast(room);
   });
   ws.on('close', () => {

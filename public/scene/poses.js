@@ -17,10 +17,10 @@ const atHead = (tilt, inner) => `<g transform="translate(0,${body.headY}) rotate
 // frontArms go over the torso but still under the head.
 function upper(p, look, arms = waveArm(p), frontArms = '') {
   const tilt = look.tilt * p.dir;
-  return atHead(tilt, backHair(p.hair, p.long)) + arms + torso(p.shirt) + frontArms + face(p, look);
+  return atHead(tilt, backHair(p.hair)) + arms + torso(p.shirt) + frontArms + face(p, look);
 }
 
-const face = (p, look) => atHead(look.tilt * p.dir, head(eyes[look.eyes], mouths[look.mouth], p.hair, p.long));
+const face = (p, look) => atHead(look.tilt * p.dir, head(eyes[look.eyes], mouths[look.mouth], p.hair));
 const looks = {
   idle: { tilt: 0, eyes: 'open', mouth: 'smile' },
   focus: { tilt: 6, eyes: 'down', mouth: 'smile' },
