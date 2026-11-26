@@ -99,25 +99,54 @@ test('an offline friend keeps their name', async () => {
   const caption = page => page.evaluate(i => [document.getElementById('seat' + i + '-name').textContent, document.getElementById('seat' + i + '-status').textContent], friendSeat);
 
   await b.close();
-  await until(a, 'friend offline', i => document.getElementById('seat' + i + '-status').textContent === '离线', friendSeat, 15_000);
-  assert.deepEqual(await caption(a), ['小明', '离线']);
+  await until(a, 'friend offline', i => document.getElementById('seat' + i + '-status').textContent.endsWith('小明离线'), friendSeat, 15_000);
+  assert.deepEqual(await caption(a), ['小猫', '陪着你 · 小明离线']);
   await a.reload();
   await until(a, 'status shown', i => document.getElementById('seat' + i + '-status').textContent !== '', friendSeat);
-  assert.equal((await caption(a))[0], '小明', 'after a reload');
+  assert.match((await caption(a))[1], /小明离线$/, 'after a reload');
 
   // A device that only has the synced room name (automatic, named after the friend).
   const other = await user();
   await other.goto(server.url + '/?list');
   await other.evaluate(p => localStorage.setItem('body-doubling:rooms', JSON.stringify([{ path: p, name: '小明', auto: true, last: 1 }])), path);
   await other.goto(server.url + path);
-  await until(other, 'name shown', () => [...document.querySelectorAll('.seat strong')].some(el => el.textContent === '小明'));
+  await until(other, 'name shown', () => [...document.querySelectorAll('.seat .status')].some(el => el.textContent.includes('小明离线')));
 
-  // A friend who never set a name is still "朋友".
+  // Alone with no friend yet: the cat, without a friend's name.
   const lonely = await user();
   await lonely.goto(server.url + roomPath());
-  await until(lonely, 'caption', () => document.querySelectorAll('.seat strong')[1].textContent !== '');
-  const names = await lonely.$$eval('.seat strong', els => els.map(el => el.textContent));
-  assert.ok(names.includes('朋友'), 'default name: ' + names);
+  await until(lonely, 'caption', () => [...document.querySelectorAll('.seat strong')].some(el => el.textContent === '小猫'));
+  const statuses = await lonely.$$eval('.seat .status', els => els.map(el => el.textContent));
+  assert.ok(statuses.includes('陪着你'), 'status: ' + statuses);
+});
+
+test('a cat keeps you company while the friend is away, and follows your state', async () => {
+  const path = roomPath();
+  const a = await user();
+  await a.goto(server.url + path);
+  await a.waitForSelector('#room-view:not([hidden])');
+  const seat = await a.evaluate(() => (document.querySelector('#seat0-name').textContent.match(/^(你|You)/) ? 0 : 1));
+  const petOn = (i, state) => until(a, 'cat ' + state, ([i, state]) => document.getElementById('seat' + i + '-scene').dataset.pet === state, [i, state]);
+  await petOn(1 - seat, 'idle');
+  const visible = await a.evaluate(i => {
+    const scene = document.getElementById('seat' + i + '-scene');
+    return [scene.querySelector('.pet-idle').getBoundingClientRect().height, scene.querySelector('.bubble-spot').getBoundingClientRect().height];
+  }, 1 - seat);
+  assert.ok(visible[0] > 20 && visible[1] === 0, 'cat shown, bubble hidden: ' + visible);
+
+  await a.click('#start');
+  await petOn(1 - seat, 'focus');
+  assert.equal(await a.textContent('#seat' + (1 - seat) + '-status'), '在你旁边睡觉');
+  await a.click('#start');
+  await petOn(1 - seat, 'break');
+  assert.equal(await a.evaluate(i => document.getElementById('seat' + i + '-scene').dataset.pet, seat), undefined, 'no cat on my seat');
+
+  const b = await user();
+  await b.goto(server.url + path);
+  await until(a, 'cat leaves', i => !('pet' in document.getElementById('seat' + i + '-scene').dataset), 1 - seat);
+  assert.ok(await a.isHidden('#seat' + (1 - seat) + '-scene .pet'));
+  await b.close();
+  await petOn(1 - seat, 'break');
 });
 
 async function setMyNameIn(page, url, name) {

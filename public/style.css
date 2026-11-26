@@ -139,3 +139,18 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
 
 #react-menu button:disabled { opacity: .35; cursor: not-allowed; }
 #react-menu:focus { outline: none; }
+
+/* The cat: shown on a seat with data-pet (idle, focus or break) instead of the person. */
+.room-svg .pet, .room-svg .pet > g { display: none; }
+.person[data-pet] .pet, .person[data-pet=idle] .pet-idle, .person[data-pet=focus] .pet-focus, .person[data-pet=break] .pet-break { display: inline; }
+.person[data-pet] .pose, .person[data-pet] .bubble-spot, .person[data-pet] .wave-arm { display: none; }
+.person .pet-tail { animation: tail 3s ease-in-out infinite; transform-box: fill-box; transform-origin: 0% 100%; }
+.person .pet-eyes { animation: blink 4.5s infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+.person .pet-z { animation: steam 3s ease-in-out infinite; }
+.person .pet-focus { animation: breathe 4s ease-in-out infinite; }
+.person .pet-paw { animation: bat .6s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+.person .pet-yarn { animation: roll 1.2s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes tail { 50% { transform: rotate(-14deg); } }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes bat { from { transform: translateY(0) rotate(0); } to { transform: translateY(-5px) rotate(-12deg); } }
+@keyframes roll { from { transform: translateX(-2px) rotate(-20deg); } to { transform: translateX(3px) rotate(25deg); } }

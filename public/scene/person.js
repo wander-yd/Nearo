@@ -2,6 +2,7 @@
 import { body, seats, shirts } from './layout.js';
 import { poses, tableHands } from './poses.js';
 import { cushion, bubble, heart } from './props.js';
+import { pet } from './pet.js';
 
 // Every part uses var(--shirt), and CSS picks the hairstyle from data-hair, so
 // the app changes a look by setting these two on #seatN-scene and #seatN-hands.
@@ -17,6 +18,7 @@ export function person(index) {
   const [x, y] = seat.spot;
   return `<g id="seat${index}-scene" class="person" data-state="idle" ${lookAttrs(seat)} transform="translate(${x},${y})">
     ${cushion()}
+    ${pet(seat.dir)}
     ${poseGroups(poses, drawn(seat))}
     ${bubble()}
     ${heart(seat.dir)}
