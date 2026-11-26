@@ -11,19 +11,19 @@
   <main>
     <header><h1>一起专注</h1><div class="actions"><button id="new-room" class="subtle">新房间</button><button id="invite" class="subtle">复制邀请链接</button></div></header>
     <section class="room" aria-label="双人房间">
-      <article class="seat">
-        <div class="scene" id="self-scene" data-state="idle" aria-hidden="true">
+      <article class="seat seat-0">
+        <div class="scene" id="seat0-scene" data-state="idle" aria-hidden="true">
           <div class="halo"></div><div class="avatar"><i class="head"></i><i class="body"></i><i class="arm"></i></div>
           <div class="desk"><i class="book"></i><i class="cup"></i></div>
         </div>
-        <div class="caption"><strong>你</strong><span id="self-status">待机</span></div>
+        <div class="caption"><strong id="seat0-name">你</strong><span id="seat0-status" aria-live="polite">待机</span></div>
       </article>
-      <article class="seat friend">
-        <div class="scene" id="friend-scene" data-state="idle" aria-hidden="true">
+      <article class="seat seat-1">
+        <div class="scene" id="seat1-scene" data-state="idle" aria-hidden="true">
           <div class="halo"></div><div class="avatar"><i class="head"></i><i class="body"></i><i class="arm"></i></div>
           <div class="desk"><i class="book"></i><i class="cup"></i></div>
         </div>
-        <div class="caption"><strong>朋友</strong><span id="friend-status" aria-live="polite">离线</span></div>
+        <div class="caption"><strong id="seat1-name">朋友</strong><span id="seat1-status" aria-live="polite">离线</span></div>
       </article>
     </section>
     <section class="controls" aria-label="专注计时器">

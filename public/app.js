@@ -29,6 +29,7 @@ try { saved = JSON.parse(localStorage.getItem(roomKey)); } catch {}
 const id = saved?.id ?? hex(16);
 let end = saved?.end ?? 0;
 let friend = null;
+let seat = 0;
 let ws;
 let retry = 1000;
 
@@ -37,9 +38,11 @@ function stateFor(deadline, now) {
   return deadline > now ? 'focus' : 'break';
 }
 
-function updateSeat(name, state, online = true) {
-  byId(name + '-scene').dataset.state = state;
-  const status = byId(name + '-status');
+function updateSeat(index, name, state, online = true) {
+  byId('seat' + index + '-scene').dataset.state = state;
+  const nameEl = byId('seat' + index + '-name');
+  if (nameEl.textContent !== name) nameEl.textContent = name;
+  const status = byId('seat' + index + '-status');
   const label = online ? labels[state] : '离线';
   if (status.textContent !== label) status.textContent = label;
 }
@@ -52,8 +55,8 @@ function render() {
     .map(part => String(part).padStart(2, '0')).join(':');
   if (timer.textContent !== display) timer.textContent = display;
   start.textContent = state === 'focus' ? '结束专注' : '开始专注';
-  updateSeat('self', state);
-  updateSeat('friend', stateFor(friend?.end, now), Boolean(friend));
+  updateSeat(seat, '你', state);
+  updateSeat(1 - seat, '朋友', stateFor(friend?.end, now), Boolean(friend));
 }
 
 function publish() {
@@ -73,6 +76,7 @@ function connect() {
   ws.addEventListener('message', event => {
     const message = JSON.parse(event.data);
     if (message.type === 'presence') {
+      if (message.seat === 0 || message.seat === 1) seat = message.seat;
       friend = message.friend;
       render();
     }

@@ -12,7 +12,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 .room { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(8px, 2vw, 16px); }
 .seat { overflow: hidden; border: 1px solid #49392e; border-radius: 18px; background: #25211d; }
 .scene { height: clamp(153px, 31vw, 260px); position: relative; isolation: isolate; overflow: hidden; background: linear-gradient(#242520, #3a3025); --shirt: #97a27d; }
-.friend .scene { --shirt: #a67e92; background: linear-gradient(#26232a, #3b2b2e); }
+.seat-1 .scene { --shirt: #a67e92; background: linear-gradient(#26232a, #3b2b2e); }
 .halo { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 65%, #d695553e, transparent 66%); }
 .avatar { position: absolute; left: calc(50% - 30px); bottom: 32px; width: 60px; height: 91px; transform-origin: 50% 90%; animation: breathe 3.6s ease-in-out infinite; }
 .head { position: absolute; left: 12px; width: 39px; height: 42px; top: 5px; border-radius: 48% 48% 47% 47%; background: #dba988; box-shadow: inset 0 8px #4d322b; z-index: 1; }
