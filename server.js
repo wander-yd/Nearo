@@ -42,7 +42,11 @@ function broadcast(room) {
   const online = [...room.values()].filter(person => person.ws);
   for (const person of online) {
     const friend = online.find(other => other !== person);
-    send(person.ws, { type: 'presence', friend: friend ? { end: friend.end } : null });
+    send(person.ws, {
+      type: 'presence',
+      seat: person.seat,
+      friend: friend ? { end: friend.end, seat: friend.seat } : null,
+    });
   }
 }
 
@@ -61,7 +65,8 @@ function join(ws, code, id) {
     ws.close(4003, 'Room full');
     return;
   }
-  const person = room.get(id) ?? { end: 0 };
+  const taken = new Set([...room.values()].map(other => other.seat));
+  const person = room.get(id) ?? { end: 0, seat: taken.has(0) ? 1 : 0 };
   const previous = person.ws;
   person.ws = ws;
   room.set(id, person);
