@@ -24,12 +24,15 @@ function box(a0, a1, b0, b1, h0, h1, top, left, right) {
     + poly([F(a0, b0, h1), F(a1, b0, h1), F(a1, b1, h1), F(a0, b1, h1)], top, line);
 }
 
+// Long hair hangs behind the body, so it is drawn before the torso.
+const backHair = (hair, long) => long
+  ? `<path d="M -38 -6 q -4 46 4 64 l 68 0 q 8 -18 4 -64 z" fill="${hair}" ${line}/>` : '';
+
 function head(dir, eyes, mouth, hair, long) {
-  const backHair = long ? `<path d="M -40 -6 q -6 50 6 72 l 68 0 q 12 -22 6 -72 z" fill="${hair}" ${line}/>` : '';
   const fringe = long
     ? `<path d="M -40 2 q 2 -46 40 -46 q 38 0 40 46 q -14 -22 -30 -24 q -6 10 -14 10 q 2 -6 0 -10 q -22 2 -36 24 z" fill="${hair}" ${line}/>`
     : `<path d="M -39 4 q -2 -48 39 -48 q 41 0 39 48 q -10 -16 -20 -20 q -2 8 -10 12 q 0 -8 -4 -14 q -14 10 -30 8 q -6 6 -14 14 z" fill="${hair}" ${line}/>`;
-  return `${backHair}<circle cx="0" cy="0" r="38" fill="${skin}" ${line}/>
+  return `<circle cx="0" cy="0" r="38" fill="${skin}" ${line}/>
     <ellipse cx="-20" cy="14" rx="6" ry="4" fill="#f2a7a0" opacity=".7"/>
     <ellipse cx="20" cy="14" rx="6" ry="4" fill="#f2a7a0" opacity=".7"/>${eyes}${mouth}${fringe}`;
 }
@@ -47,20 +50,37 @@ function pose(state, dir, shirt, hair, long) {
   const sleeve = (d, w = 12) => `<path d="${d}" fill="none" stroke="${shirt}" stroke-width="${w}" stroke-linecap="round"/>`;
   const hand = (x, y) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${skin}" ${line}/>`;
   const at = (tilt, inner) => `<g transform="translate(0,-62) rotate(${tilt})">${inner}</g>`;
+  const back = tilt => at(tilt, backHair(hair, long));
   if (state === 'break') {
     return sleeve('M -20 -10 q -26 -24 -30 -62') + sleeve('M 20 -10 q 26 -24 30 -62')
-      + hand(-48, -74) + hand(48, -74) + torso + at(-dir * 4, head(dir, happyEyes, yawn, hair, long));
+      + hand(-48, -74) + hand(48, -74) + back(-dir * 4) + torso + at(-dir * 4, head(dir, happyEyes, yawn, hair, long));
   }
   if (state === 'phone') {
-    return torso + at(dir * 10, head(dir, downEyes, smile, hair, long))
+    return back(dir * 10) + torso + at(dir * 10, head(dir, downEyes, smile, hair, long))
       + sleeve(`M ${-dir * 18} -26 q ${-dir * 4} 24 ${dir * 22} 30`)
       + `<rect x="${dir * 14 - 7}" y="-14" width="14" height="22" rx="3" fill="#2d2d38" ${line}/>
          <rect x="${dir * 14 - 4}" y="-11" width="8" height="15" rx="1.5" fill="#a8dcff"/>` + hand(dir * 14, 6);
   }
   const writing = state === 'focus';
-  return torso + at(writing ? dir * 6 : 0, head(dir, writing ? downEyes : openEyes, smile, hair, long))
-    + `<g class="${writing ? 'writing' : ''}">${sleeve(`M ${dir * 18} -26 q ${dir * 14} 10 ${dir * 30} 40`)}${hand(dir * 50, 20)}
-       ${writing ? `<path d="M ${dir * 50} 20 l ${dir * 10} -14" stroke="#e7b14c" stroke-width="4" stroke-linecap="round"/>` : ''}</g>`;
+  const tilt = writing ? dir * 6 : 0;
+  return back(tilt) + torso + at(tilt, head(dir, writing ? downEyes : openEyes, smile, hair, long));
+}
+
+// The arm and hand resting on the table, drawn after the table so they sit on top of it.
+function hands(state, dir, shirt) {
+  const writing = state === 'focus';
+  return `<g class="${writing ? 'writing' : ''}">
+    <path d="M ${dir * 18} -26 q ${dir * 14} 10 ${dir * 30} 40" fill="none" stroke="${shirt}" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="${dir * 50}" cy="20" r="6.5" fill="${skin}" ${line}/>
+    ${writing ? `<path d="M ${dir * 50} 20 l ${dir * 10} -14" stroke="#e7b14c" stroke-width="4" stroke-linecap="round"/>` : ''}</g>`;
+}
+
+function personHands(index, shirt) {
+  const [x, y] = seatSpots[index];
+  const dir = index === 0 ? 1 : -1;
+  const poses = ['idle', 'focus'].map(state =>
+    `<g class="pose pose-${state}"><g transform="translate(0,-6)">${hands(state, dir, shirt)}</g></g>`).join('');
+  return `<g id="seat${index}-hands" class="person person-hands" data-state="idle" transform="translate(${x},${y})">${poses}</g>`;
 }
 
 function person(index, shirt, hair, long) {
@@ -149,6 +169,8 @@ ${poly([RW(.35, .35), RW(.81, .35), RW(.81, .38), RW(.35, .38)], '#c98f5c', line
 ${person(0, '#8fb06a', '#5b3b2e', false)}
 ${person(1, '#b48aa8', '#4a2f28', true)}
 ${box(.48, .74, .48, .74, 0, 30, '#c78e5b', '#a8703f', '#b67d4b')}
+${personHands(0, '#8fb06a')}
+${personHands(1, '#b48aa8')}
 <g transform="translate(${lampX},${lampY})">
   <circle class="glow" cx="0" cy="-26" r="56" fill="${glow}"/>
   <path d="M -4 0 l 8 0 l 0 -24 l -8 0 z" fill="#7a5236" ${line}/>
