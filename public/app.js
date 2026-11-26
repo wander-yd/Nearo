@@ -1,3 +1,20 @@
+const lastRoomKey = 'body-doubling:last-room';
+const hex = bytes => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), byte =>
+  byte.toString(16).padStart(2, '0')).join('');
+
+function goToNewRoom() {
+  location.replace('/r/' + hex(12));
+}
+
+if (location.pathname === '/') {
+  let lastRoom;
+  try { lastRoom = localStorage.getItem(lastRoomKey); } catch {}
+  if (/^\/r\/[a-f0-9]{24}$/.test(lastRoom ?? '')) location.replace(lastRoom);
+  else goToNewRoom();
+  await new Promise(() => {});
+}
+try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
+
 const duration = 25 * 60_000;
 const labels = { idle: '待机', focus: '专注中', break: '休息中' };
 const byId = id => document.getElementById(id);
@@ -9,8 +26,7 @@ const roomKey = 'body-doubling:' + location.pathname;
 
 let saved;
 try { saved = JSON.parse(localStorage.getItem(roomKey)); } catch {}
-const id = saved?.id ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
-  byte.toString(16).padStart(2, '0')).join('');
+const id = saved?.id ?? hex(16);
 let end = saved?.end ?? 0;
 let friend = null;
 let ws;
@@ -97,6 +113,8 @@ byId('invite').addEventListener('click', async () => {
     link.select();
   }
 });
+
+byId('new-room').addEventListener('click', goToNewRoom);
 
 document.addEventListener('visibilitychange', render);
 render();

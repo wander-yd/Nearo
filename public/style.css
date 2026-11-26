@@ -4,6 +4,7 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding
 main { width: min(100%, 760px); }
 header, .caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 header { margin-bottom: 22px; }
+.actions { display: flex; gap: 8px; }
 h1 { font-size: clamp(1.4rem, 5vw, 2.3rem); margin: 0; letter-spacing: .08em; }
 button { font: inherit; border: 0; border-radius: 12px; padding: 12px 19px; cursor: pointer; min-height: 44px; }
 button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-offset: 4px; }

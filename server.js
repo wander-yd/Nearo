@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 
@@ -17,10 +16,6 @@ const files = new Map(Object.entries({
 
 const server = createServer((request, response) => {
   const path = request.url.split('?')[0];
-  if (path === '/') {
-    response.writeHead(302, { Location: '/r/' + randomBytes(12).toString('hex'), 'Cache-Control': 'no-store' });
-    return response.end();
-  }
   const file = files.get(roomPattern.test(path) ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   response.writeHead(200, { 'Content-Type': file[1] + '; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
