@@ -8,8 +8,13 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <main>
-    <header><h1>一起专注</h1><div class="actions"><button id="pip" class="subtle" hidden>小窗</button><button id="new-room" class="subtle">新房间</button><button id="invite" class="subtle">复制邀请链接</button></div></header>
+  <main id="rooms-view" hidden>
+    <header><h1>我的房间</h1></header>
+    <ul id="room-list"></ul>
+    <div class="clock"><button id="list-new-room">新房间</button></div>
+  </main>
+  <main id="room-view">
+    <header><div class="title"><h1>一起专注</h1><input id="room-name" aria-label="房间名字" maxlength="30" autocomplete="off"></div><div class="actions"><button id="my-rooms" class="subtle">我的房间</button><button id="pip" class="subtle" hidden>小窗</button><button id="new-room" class="subtle">新房间</button><button id="invite" class="subtle">复制邀请链接</button></div></header>
     <div id="stage">
     <section class="room" aria-label="双人房间">
       <article class="seat seat-0">
