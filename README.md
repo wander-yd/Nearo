@@ -22,3 +22,17 @@ npm start
 ## 账号（可选）
 
 设置环境变量 `DATABASE_URL`（例如 Neon 的 Postgres 连接字符串）后，「我的房间」页面会出现「连接其他设备」。它会建立账号并显示二维码和 8 位配对码，另一台设备扫描或在 `/pair` 输入配对码即可同步名字、房间列表和房间身份（同一个人在多台设备上只占一个座位）。服务启动时会自动建立所需的表。不设置 `DATABASE_URL` 时，这个功能会隐藏，其他功能不受影响。连接字符串含密码，只放在托管平台的环境变量里，不要提交到仓库。
+
+## 测试
+
+```sh
+npm ci
+npx playwright install chromium
+npm test
+```
+
+测试会自己启动服务器，用无界面的 Chromium 模拟多个用户，检查画面、个人链接、形象、房间名字、挥手和爱心、缓存和自动更新。画面截图会存到 `test-output/`，只是方便你人工查看，测试不会拿截图做比对。
+
+账号相关的测试需要 Postgres。设置 `TEST_DATABASE_URL`（例如 `postgres://postgres@localhost:5432/postgres`）才会执行；没有设置时会显示为已跳过。测试会在这个数据库里建表并写入测试资料，请不要使用正式环境的数据库。
+
+GitHub Actions 会在每次 push 到 main 和每个 PR 上运行全部测试，并附带一个临时的 Postgres。

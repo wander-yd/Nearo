@@ -24,9 +24,6 @@ export function setup() {
       name text NOT NULL DEFAULT '',
       created_at timestamptz NOT NULL DEFAULT now()
     );
-    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS self_id text;
-    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS look jsonb;
-    ALTER TABLE account_rooms ADD COLUMN IF NOT EXISTS auto boolean;
     CREATE TABLE IF NOT EXISTS devices (
       token_hash text PRIMARY KEY,
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -46,6 +43,10 @@ export function setup() {
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       expires_at timestamptz NOT NULL
     );
+    -- Columns added later; after every CREATE so a new database works too.
+    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS self_id text;
+    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS look jsonb;
+    ALTER TABLE account_rooms ADD COLUMN IF NOT EXISTS auto boolean;
   `).catch(error => {
     ready = null;
     throw error;
