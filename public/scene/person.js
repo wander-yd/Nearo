@@ -1,6 +1,6 @@
 // One seat: the cushion, every pose (CSS shows one), the bubble and reactions.
 import { body, seats } from './layout.js';
-import { poses, tableHands, waveArm } from './poses.js';
+import { poses, tableHands } from './poses.js';
 import { cushion, bubble, heart } from './props.js';
 
 const lifted = inner => `<g transform="translate(0,${body.lift})">${inner}</g>`;
@@ -13,7 +13,6 @@ export function person(index) {
   return `<g id="seat${index}-scene" class="person" data-state="idle" transform="translate(${x},${y})">
     ${cushion()}
     ${poseGroups(poses, seat)}
-    ${waveArm(seat)}
     ${bubble()}
     ${heart(seat.dir)}
     <rect class="hit" x="-50" y="-170" width="100" height="190" fill="transparent"/>
