@@ -21,4 +21,4 @@ export const bubble = () => `<g class="bubble-spot" transform="translate(0,${bod
       <text class="bubble-emoji" x="0" y="5" font-size="22" text-anchor="middle" dominant-baseline="middle">🙂</text>
     </g></g>`;
 
-export const heart = dir => `<g class="heart" transform="translate(${dir * 30},${body.bubbleY})"><text font-size="26" text-anchor="middle">❤️</text></g>`;
+export const heart = dir => `<g class="heart" transform="translate(${dir * body.heart.x},${body.heart.y})"><text font-size="26" text-anchor="middle">❤️</text></g>`;

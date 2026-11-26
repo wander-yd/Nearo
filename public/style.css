@@ -62,7 +62,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 .person[data-wave] .wave-arm { display: inline; }
 .person .wave-hand { animation: wave .35s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
 .person[data-heart] .heart { display: inline; }
-.person .heart text { animation: float 2s ease-out forwards; transform-box: fill-box; }
+/* Only while shown: an SVG animation keeps running while hidden, so it would
+   finish on page load and a later heart would stay invisible. */
+.person[data-heart] .heart text { animation: float 2s ease-out forwards; transform-box: fill-box; }
 .person .bubble { transition: transform .4s ease; transform-box: fill-box; transform-origin: 50% 100%; }
 .person[data-state=away] .bubble { opacity: .8; transform: translateY(var(--away-drop)) scale(.75); }
 .person .hit { cursor: default; }
