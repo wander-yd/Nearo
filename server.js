@@ -32,6 +32,7 @@ const sources = Object.entries({
   '/scene/poses.js': ['scene/poses.js', 'text/javascript'],
   '/scene/props.js': ['scene/props.js', 'text/javascript'],
   '/scene/person.js': ['scene/person.js', 'text/javascript'],
+  '/scene/pet.js': ['scene/pet.js', 'text/javascript'],
 }).map(([path, [file, type]]) => [path, readFileSync(new URL('./public/' + file, import.meta.url)), type]);
 
 // One version for the whole front end. index.html carries it, and open pages

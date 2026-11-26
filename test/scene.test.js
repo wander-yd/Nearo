@@ -82,6 +82,35 @@ test('every arm takes the shirt colour', async () => {
   for (const stroke of strokes) assert.equal(stroke, 'rgb(224, 160, 102)');
 });
 
+for (const state of ['idle', 'focus', 'break']) {
+  test(`the cat (${state}) replaces the person on either seat`, async () => {
+    await show('idle', [{ hair: 'short', shirt: shirts[0] }, { hair: 'long', shirt: shirts[1] }]);
+    for (const i of [0, 1]) {
+      const seen = await page.evaluate(([i, state]) => {
+        for (const j of [0, 1]) for (const el of [document.getElementById('seat' + j + '-scene'), document.getElementById('seat' + j + '-hands')]) {
+          if (j === i) el.dataset.pet = state; else delete el.dataset.pet;
+        }
+        const scene = document.getElementById('seat' + i + '-scene');
+        const height = sel => scene.querySelector(sel).getBoundingClientRect().height;
+        return {
+          cat: height('.pet-' + state),
+          others: ['idle', 'focus', 'break'].filter(s => s !== state).map(s => height('.pet-' + s)),
+          person: height('.pose-idle'),
+          hands: document.getElementById('seat' + i + '-hands').getBoundingClientRect().height,
+          otherSeatCat: document.querySelector('#seat' + (1 - i) + '-scene .pet').getBoundingClientRect().height,
+        };
+      }, [i, state]);
+      assert.ok(seen.cat > 20, `seat ${i}: cat drawn (${seen.cat})`);
+      assert.deepEqual(seen.others, [0, 0], `seat ${i}: only one cat pose`);
+      assert.equal(seen.person, 0, `seat ${i}: person hidden`);
+      assert.equal(seen.hands, 0, `seat ${i}: hands on the table hidden`);
+      assert.equal(seen.otherSeatCat, 0, `seat ${i}: no cat on the other seat`);
+    }
+    await page.locator('svg').screenshot({ path: join(output, `scene-cat-${state}.png`) });
+    await page.evaluate(() => document.querySelectorAll('[data-pet]').forEach(el => delete el.dataset.pet));
+  });
+}
+
 test('drawing the scene logs no errors', () => {
   assert.deepEqual(page.errors, []);
 });

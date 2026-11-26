@@ -9,6 +9,7 @@ const strings = {
     wave: '挥手', heart: '送爱心', you: '你', friend: '朋友', myName: '你的名字',
     youNamed: name => name + '（你）', namedHere: name => name + ' 在线',
     idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面', offline: '离线',
+    pet: '小猫', petIdle: '陪着你', petFocus: '在你旁边睡觉', petBreak: '陪你玩', friendOffline: name => name + '离线',
     timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
     together: '🔗 一起专注中', pipNote: '正在小窗中显示', pipBack: '收回',
     join: '加入朋友的番茄钟', hint: '专注时保持这个页面开着', linkLabel: '你的链接',
@@ -39,6 +40,7 @@ const strings = {
     wave: 'Wave', heart: 'Send a heart', you: 'You', friend: 'Friend', myName: 'Your name',
     youNamed: name => name + ' (you)', namedHere: name => name + ' is here',
     idle: 'Around', focus: 'Focusing', break: 'On a break', phone: 'Stepped away', offline: 'Offline',
+    pet: 'Kitty', petIdle: 'Keeping you company', petFocus: 'Napping beside you', petBreak: 'Playing with you', friendOffline: name => name + ' is offline',
     timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
     together: '🔗 Focusing together', pipNote: 'Showing in the mini window', pipBack: 'Bring back',
     join: 'Join their timer', hint: 'Keep this page open while you focus', linkLabel: 'Your link',
@@ -792,6 +794,17 @@ function updateSeat(index, name, state, online = true, remaining = '') {
   setText(left, shown);
 }
 
+// While the friend is away, a cat sits on their cushion and follows your state.
+// The friend's name, if known, stays in the status so you know who is away.
+function updatePet(index, state, friendName) {
+  const { scene, hands, name, status, left } = seats[index];
+  for (const el of [scene, hands]) if (el.dataset.pet !== state) el.dataset.pet = state;
+  setText(name, t('pet'));
+  const doing = t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]);
+  setText(status, friendName ? doing + ' · ' + t('friendOffline', friendName) : doing);
+  left.hidden = true;
+}
+
 // In the room a new version waits while you focus or use the mini window.
 let waitingVersion = null;
 onNewVersion = version => { waitingVersion = version; };
@@ -812,7 +825,11 @@ function render() {
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
-  updateSeat(1 - seat, cleanName(friend?.name) || lastFriendName() || t('friend'), friendState, friendHere, friendLeft);
+  if (friendHere) updateSeat(1 - seat, cleanName(friend?.name) || lastFriendName() || t('friend'), friendState, true, friendLeft);
+  else updatePet(1 - seat, state, cleanName(friend?.name) || lastFriendName());
+  for (const index of friendHere ? [0, 1] : [seat]) {
+    for (const el of [seats[index].scene, seats[index].hands]) delete el.dataset.pet;
+  }
   if (friend) nameFromFriend(cleanName(friend.name));
   applyLook(seat, myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
