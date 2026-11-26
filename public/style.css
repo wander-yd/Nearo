@@ -10,6 +10,10 @@ header { margin-bottom: 22px; }
 #room-name:hover, #room-name:focus { border-color: #49392e; background: #25211d; }
 #room-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 10px; }
 #room-list li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #49392e; border-radius: 14px; background: #25211d; }
+#room-list .room-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#room-list .presence { font-size: .8rem; color: #c9b8a7; }
+#room-list .presence[hidden] { display: none; }
+#room-list li.online .room-title::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #8fcf7a; margin-right: 8px; vertical-align: middle; }
 #room-list .room-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #room-list .enter { background: #ebc28b; color: #251b15; font-weight: 700; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
