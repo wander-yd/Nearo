@@ -216,6 +216,8 @@ async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } =
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
+    // Saves to the account must survive the page closing right after a change.
+    keepalive: method !== 'GET',
   });
 }
 

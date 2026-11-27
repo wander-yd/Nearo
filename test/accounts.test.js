@@ -67,10 +67,15 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   const page = await open(two, roomPath());
   await page.waitForSelector('#room-view:not([hidden])');
   assert.equal(await seatLook(page, await ownSeat(page)), 'long #7fa6c9');
+  // The page closes right after the change: the save has to outlive it (keepalive).
   await page.click('#look');
   await page.click('[data-hair=short]');
   await page.click('[data-shirt="3"]');
   await page.close();
+  const token = await (await open(one, '/?list')).evaluate(() => localStorage.getItem('body-doubling:token'));
+  const saved = async () => (await (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json()).look;
+  for (let i = 0; i < 40 && (await saved())?.shirt !== 3; i++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(await saved(), { hair: 'short', shirt: 3 }, 'the account has the new look');
 
   const back = await open(one, roomPath());
   await back.waitForSelector('#room-view:not([hidden])');
