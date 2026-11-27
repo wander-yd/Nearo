@@ -9,7 +9,8 @@ const strings = {
     wave: '挥手', heart: '送爱心', you: '你', friend: '朋友', myName: '你的名字',
     youNamed: name => name + '（你）', namedHere: name => name + ' 在线',
     idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面', offline: '离线',
-    pet: '小猫', petIdle: '陪着你', petFocus: '在你旁边睡觉', petBreak: '陪你玩', friendOffline: name => name + '离线',
+    youTag: '（你）', startEarly: '提早开始专注',
+    pet: '小猫', petIdle: '陪着你', petFocus: '在你旁边睡觉', petBreak: '陪你玩', friendOffline: name => name + ' 离线',
     timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
     together: '🔗 一起专注中', pipNote: '正在小窗中显示', pipBack: '收回',
     join: '加入朋友的番茄钟', hint: '专注时保持这个页面开着', linkLabel: '你的链接',
@@ -40,6 +41,7 @@ const strings = {
     wave: 'Wave', heart: 'Send a heart', you: 'You', friend: 'Friend', myName: 'Your name',
     youNamed: name => name + ' (you)', namedHere: name => name + ' is here',
     idle: 'Around', focus: 'Focusing', break: 'On a break', phone: 'Stepped away', offline: 'Offline',
+    youTag: '(you)', startEarly: 'Start focus now',
     pet: 'Kitty', petIdle: 'Keeping you company', petFocus: 'Napping beside you', petBreak: 'Playing with you', friendOffline: name => name + ' is offline',
     timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
     together: '🔗 Focusing together', pipNote: 'Showing in the mini window', pipBack: 'Bring back',
@@ -214,6 +216,8 @@ async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } =
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
+    // Saves to the account must survive the page closing right after a change.
+    keepalive: method !== 'GET',
   });
 }
 
@@ -761,7 +765,18 @@ const seats = [0, 1].map(index => ({
   left: byId('seat' + index + '-left'),
   bubble: byId('seat' + index + '-scene').querySelector('.bubble-emoji'),
   hands: byId('seat' + index + '-hands'),
+  sub: byId('seat' + index + '-sub'),
+  who: document.querySelector('.seat-' + index + ' .who'),
 }));
+const myNameLabel = document.querySelector('.my-name');
+
+// Your name is edited in place in your own caption, whichever seat that is.
+function placeMyName() {
+  const { who, name } = seats[seat];
+  if (myNameLabel.parentNode !== who) who.append(myNameLabel);
+  name.hidden = true;
+  seats[1 - seat].name.hidden = false;
+}
 
 function timeOfDay(date = new Date()) {
   const hour = date.getHours();
@@ -789,6 +804,8 @@ function updateSeat(index, name, state, online = true, remaining = '') {
   setText(bubble, bubbleFor[pose]);
   setText(nameEl, name);
   setText(status, online ? t(state) : t('offline'));
+  seats[index].sub.hidden = true;
+  seats[index].seat.classList.remove('is-pet');
   const shown = online ? remaining : '';
   left.hidden = !shown;
   setText(left, shown);
@@ -797,11 +814,13 @@ function updateSeat(index, name, state, online = true, remaining = '') {
 // While the friend is away, a cat sits on their cushion and follows your state.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, hands, name, status, left } = seats[index];
+  const { scene, hands, name, status, left, sub, seat: card } = seats[index];
   for (const el of [scene, hands]) if (el.dataset.pet !== state) el.dataset.pet = state;
+  card.classList.add('is-pet');
   setText(name, t('pet'));
-  const doing = t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]);
-  setText(status, friendName ? doing + ' · ' + t('friendOffline', friendName) : doing);
+  setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
+  sub.hidden = !friendName;
+  if (friendName) setText(sub, t('friendOffline', friendName));
   left.hidden = true;
 }
 
@@ -816,9 +835,12 @@ function render() {
     if (state !== 'focus' && !pipWindow) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
-  const display = clock(state === 'focus' ? end - now : duration);
+  // The timer counts down the focus, then the break, then rests at 25:00.
+  const display = clock(state === 'focus' ? end - now : state === 'break' ? end + breakLength - now : duration);
   setText(timer, display);
-  setText(start, state === 'focus' ? t('stop') : t('start'));
+  setText(byId('phase'), state === 'idle' ? '' : t(state));
+  setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
+  placeMyName();
   updateSeat(seat, myName ? t('youNamed', myName) : t('you'), state);
   hint.hidden = !(isPhone && state === 'focus');
   syncWakeLock(state === 'focus');
@@ -1005,6 +1027,7 @@ function applyLook(index, look) {
     if (el.dataset.hair !== hair) el.dataset.hair = hair;
     if (el.style.getPropertyValue('--shirt') !== shirts[shirt]) el.style.setProperty('--shirt', shirts[shirt]);
   }
+  seats[index].seat.style.setProperty('--dot', shirts[shirt]);
 }
 
 const lookPanel = byId('look-panel');

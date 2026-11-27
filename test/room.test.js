@@ -96,21 +96,22 @@ test('an offline friend keeps their name', async () => {
   await setMyName(b, '小明');
   await until(a, 'friend named', () => document.querySelector('.seat.wavable strong')?.textContent === '小明');
   const friendSeat = 1 - await mySeat(a);
-  const caption = page => page.evaluate(i => [document.getElementById('seat' + i + '-name').textContent, document.getElementById('seat' + i + '-status').textContent], friendSeat);
+  const caption = page => page.evaluate(i => ['name', 'status', 'sub'].map(part => document.getElementById('seat' + i + '-' + part).textContent), friendSeat);
 
   await b.close();
-  await until(a, 'friend offline', i => document.getElementById('seat' + i + '-status').textContent.endsWith('小明离线'), friendSeat, 15_000);
-  assert.deepEqual(await caption(a), ['小猫', '陪着你 · 小明离线']);
+  await until(a, 'friend offline', i => document.getElementById('seat' + i + '-sub').textContent === '小明 离线', friendSeat, 15_000);
+  assert.deepEqual(await caption(a), ['小猫', '陪着你', '小明 离线']);
+  assert.ok(await a.isVisible('#seat' + friendSeat + '-sub'));
   await a.reload();
   await until(a, 'status shown', i => document.getElementById('seat' + i + '-status').textContent !== '', friendSeat);
-  assert.match((await caption(a))[1], /小明离线$/, 'after a reload');
+  await until(a, 'sub after reload', i => document.getElementById('seat' + i + '-sub').textContent === '小明 离线', friendSeat);
 
   // A device that only has the synced room name (automatic, named after the friend).
   const other = await user();
   await other.goto(server.url + '/?list');
   await other.evaluate(p => localStorage.setItem('body-doubling:rooms', JSON.stringify([{ path: p, name: '小明', auto: true, last: 1 }])), path);
   await other.goto(server.url + path);
-  await until(other, 'name shown', () => [...document.querySelectorAll('.seat .status')].some(el => el.textContent.includes('小明离线')));
+  await until(other, 'name shown', () => [...document.querySelectorAll('.seat .sub')].some(el => el.textContent === '小明 离线' && !el.hidden));
 
   // Alone with no friend yet: the cat, without a friend's name.
   const lonely = await user();
