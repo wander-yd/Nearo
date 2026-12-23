@@ -76,6 +76,8 @@ export const launch = () => chromium.launch();
 export async function newUser(browser, options = {}) {
   const context = await browser.newContext({ locale: 'zh-CN', ...options });
   const page = await context.newPage();
+  // Pictures of the room keep the tests quick; scene.test.js covers the 3D room.
+  await page.addInitScript(() => { window.roomForce ??= 'pictures'; });
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
   page.on('console', message => {

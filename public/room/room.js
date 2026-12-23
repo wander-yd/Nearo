@@ -1,0 +1,220 @@
+// Runs the room on the page: turning, when to draw, and the bubbles over people's
+// heads. Draws in live 3D where the device manages it, else shows stored pictures.
+import { camera, overHead, project, spotFor, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
+
+const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
+const BEAT = 250; // fire and breathing
+const TOO_SLOW = 250; // milliseconds for one picture
+const QUARTER = TAU / 4;
+export const modes = ['step', 'smooth', 'four'];
+
+// settings: { mode, near, saving }. saving draws only when something changes.
+export function createRoom(wrap, settings) {
+  const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
+  const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let live = null, pictures = false; // neither: still loading
+  let now = null; // what app.js last told us: { time, lampOn, seats }
+  let angle = DIAGONAL, spin = 0, ease = null, drag = null, dragged = false;
+  let frame = 0, timer = 0, last = 0, nextBeat = 0, beat = 0, shownAngle = null, changed = true, rough = false, slow = false, turnTimes = [];
+
+  // The room can sit in the mini window, whose clock keeps running while this page is hidden.
+  const view = () => wrap.ownerDocument.defaultView ?? window;
+  const hidden = () => wrap.ownerDocument.hidden || !wrap.clientWidth;
+  const inMini = () => view() !== window;
+  const near = () => !pictures && (settings.near || inMini());
+  const stepped = () => settings.mode === 'step' || pictures;
+  const stop = () => stepped() ? Math.round((angle - DIAGONAL) / STEP) * STEP + DIAGONAL : angle;
+  const moving = () => Boolean(drag || ease) || Math.abs(spin) > .0004;
+  const idles = () => live && !pictures && !settings.saving && !still.matches;
+
+  // ---- drawing
+  const sheets = new Map();
+  function sheet(name) {
+    if (!sheets.has(name)) {
+      const image = Object.assign(new Image(), { onload: refresh, src: '/room/pictures/' + name + '.webp' });
+      sheets.set(name, image);
+    }
+    return sheets.get(name);
+  }
+  // Pictures come in layers: the empty room, then whoever sits in each chair.
+  function drawPictures(a, enlarge) {
+    const names = [now.time, ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat ? 'cat' : s.look.hair}`)];
+    const images = names.map(sheet);
+    if (!images.every(image => image.complete && image.naturalWidth)) return false;
+    const i = ((Math.round((a - DIAGONAL) / STEP) % SHEET.angles) + SHEET.angles) % SHEET.angles, { width: w, height: h } = SHEET;
+    fit(w, h, enlarge);
+    ink.clearRect(0, 0, picture.width, picture.height);
+    for (const image of images) ink.drawImage(image, i % SHEET.across * w, Math.floor(i / SHEET.across) * h, w, h, 0, 0, picture.width, picture.height);
+    return true;
+  }
+  // The canvas holds whole enlarged pixels; the browser only shrinks them the last bit.
+  function fit(w, h, enlarge) {
+    const whole = Math.ceil(enlarge), dpr = view().devicePixelRatio || 1;
+    if (picture.width !== w * whole || picture.height !== h * whole) { picture.width = w * whole; picture.height = h * whole; }
+    picture.style.width = w * enlarge / dpr + 'px';
+    picture.style.height = h * enlarge / dpr + 'px';
+    ink.imageSmoothingEnabled = false;
+  }
+  function draw(a, shadows) {
+    const dpr = view().devicePixelRatio || 1, W = wrap.clientWidth * dpr, H = wrap.clientHeight * dpr;
+    let enlarge = Math.max(.5, Math.min(W / FULL.width, H / FULL.height));
+    if (enlarge > 1 && enlarge % 1 < .12) enlarge = Math.floor(enlarge);
+    if (pictures) { if (!drawPictures(a, enlarge)) return false; } else {
+      live.draw({ angle: a, near: near(), width: W / enlarge, height: H / enlarge, rough, shadows });
+      fit(live.canvas.width, live.canvas.height, enlarge);
+      ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);
+    }
+    const size = enlarge / dpr, looking = camera(a, near());
+    tops.forEach((top, i) => {
+      const [x, y] = project(looking, overHead(spotFor(i, pictures ? null : now.seats[i]), now.seats[i].cat)); // stored pictures only show the usual spot;
+      top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
+      top.style.setProperty('--pixel', size * looking.zoom + 'px');
+    });
+    wrap.dataset.drawn = Number(wrap.dataset.drawn || 0) + 1;
+    return true;
+  }
+
+  // ---- only draw when something changes
+  function wake() {
+    if (frame || hidden() || !now || !(live || pictures)) return;
+    view().clearTimeout(timer);
+    const from = view();
+    frame = from.requestAnimationFrame(t => { frame = 0; tick(t); });
+    wake.cancel = () => { from.cancelAnimationFrame(frame); from.clearTimeout(timer); frame = 0; };
+  }
+  function refresh() { changed = true; wake(); }
+  function tick(t) {
+    if (hidden()) return;
+    if (moving() && t - last < FRAME - 4) return wake();
+    const passed = Math.min(50, t - (last || t - 16));
+    if (ease) {
+      const k = Math.min(1, (t - ease.start) / 480);
+      angle = ease.from + (ease.to - ease.from) * (1 - (1 - k) ** 3);
+      if (k === 1) ease = null;
+    } else if (!drag && spin) {
+      angle += spin * passed;
+      spin *= Math.exp(-passed / 160);
+      if (Math.abs(spin) <= .0004) spin = 0;
+    }
+    const turning = moving(), a = stop(), beats = idles() && t >= nextBeat - 4;
+    if (beats) { nextBeat = t + BEAT; live.breathe(++beat); }
+    else if (live && changed && !idles()) live.breathe(0); // rest with open eyes, not halfway through a blink
+    if (turning && last) {
+      turnTimes = [...turnTimes.slice(-39), t - last];
+      if (turnTimes.length > 24 && turnTimes.reduce((x, y) => x + y) / turnTimes.length > 46) slow = true;
+    }
+    if (beats || changed || a !== shownAngle || (rough && !turning)) {
+      rough = turning && slow; // a rough picture is drawn again in full once the turning stops
+      if (draw(a, changed)) { changed = false; shownAngle = a; }
+    }
+    last = turning ? t : 0;
+    if (turning) wake();
+    else if (idles()) timer = view().setTimeout(wake, Math.max(0, nextBeat - view().performance.now() - 6));
+  }
+
+  // ---- turning
+  function quarter(direction) {
+    const from = ease ? ease.to : angle, corner = Math.round((from - DIAGONAL) / QUARTER) * QUARTER + DIAGONAL;
+    let to = corner + direction * QUARTER;
+    if (Math.abs(from - corner) > .1) to = (direction > 0 ? Math.ceil : Math.floor)((from - DIAGONAL) / QUARTER) * QUARTER + DIAGONAL;
+    spin = 0;
+    ease = { from: angle, to, start: view().performance.now() };
+    wake();
+  }
+  wrap.addEventListener('pointerdown', event => {
+    if (event.button || event.target.closest('.room-tools')) return;
+    drag = { x: event.clientX, start: event.clientX, t: event.timeStamp, id: event.pointerId };
+    dragged = false; spin = 0; ease = null;
+  });
+  wrap.addEventListener('pointermove', event => {
+    if (event.pointerId !== drag?.id) return;
+    // A tap that slips a little is still a tap on the person under it.
+    if (!dragged && Math.abs(event.clientX - drag.start) < 6) return;
+    if (!dragged) { dragged = true; wrap.setPointerCapture(event.pointerId); }
+    const dx = event.clientX - drag.x, dt = Math.max(1, event.timeStamp - drag.t);
+    drag.x = event.clientX; drag.t = event.timeStamp;
+    if (settings.mode === 'four') return;
+    angle += dx * .0085;
+    spin = spin * .6 + dx * .0085 / dt * .4;
+    wake();
+  });
+  const drop = event => {
+    if (event.pointerId !== drag?.id) return;
+    const moved = drag.x - drag.start;
+    if (event.timeStamp - drag.t > 80) spin = 0;
+    drag = null;
+    if (settings.mode === 'four' && Math.abs(moved) > 30) quarter(Math.sign(moved));
+    wake();
+  };
+  wrap.addEventListener('pointerup', drop);
+  wrap.addEventListener('pointercancel', drop);
+  wrap.addEventListener('click', event => { if (dragged) { dragged = false; event.stopPropagation(); } }, true);
+
+  // ---- starting
+  function usePictures() {
+    pictures = true; live = null; slow = rough = false;
+    wrap.dataset.kind = 'pictures';
+    refresh();
+  }
+  function apply() { // tells the 3D room what app.js told us
+    live.setLight(now.time, now.lampOn);
+    now.seats.forEach((s, i) => live.seat(i, s.cat ? { cat: true, asleep: s.asleep } : { look: s.look, pose: s.pose }));
+  }
+  async function begin() {
+    try {
+      if (window.roomForce === 'pictures') return usePictures(); // for tests
+      const next = await import('./view.js');
+      live = next; apply(); live = null;
+      if (!next.start()) return usePictures();
+      // Drawing without a graphics chip works but would keep the processor busy.
+      if (window.roomForce !== 'live' && next.measure() > TOO_SLOW) return usePictures();
+      live = next;
+      const useLive = () => { live = next; pictures = false; wrap.dataset.kind = 'live'; apply(); refresh(); };
+      // Phones, iPhones above all, take the graphics chip away from a page in the background and may give it back.
+      next.canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); usePictures(); });
+      next.canvas.addEventListener('webglcontextrestored', () => setTimeout(useLive)); // after three.js has set itself up again
+      useLive();
+    } catch (error) {
+      console.warn('Showing stored pictures of the room:', error.message);
+      usePictures();
+    }
+  }
+
+  new ResizeObserver(refresh).observe(wrap);
+  document.addEventListener('visibilitychange', refresh);
+  still.addEventListener('change', refresh);
+
+  let key = '';
+  return {
+    quarter,
+    // state: { time: 'day' | 'evening' | 'night', lampOn, seats: [{ look, pose } or { cat: true, asleep }] }
+    show(state) {
+      const next = JSON.stringify(state);
+      if (next === key) return;
+      const first = !key;
+      key = next;
+      now = state;
+      wrap.dataset.time = state.time;
+      if (first) begin();
+      else if (live) { apply(); refresh(); } else if (pictures) refresh();
+    },
+    changeSettings(next) {
+      Object.assign(settings, next);
+      if (next.mode) { turnTimes = []; slow = false; }
+      if (settings.mode === 'four') ease = { from: angle, to: Math.round((angle - DIAGONAL) / QUARTER) * QUARTER + DIAGONAL, start: view().performance.now() };
+      nextBeat = 0;
+      refresh();
+    },
+    // After the room has moved to another window or back.
+    moved() {
+      wake.cancel?.();
+      if (ease) angle = ease.to;
+      nextBeat = last = spin = 0; ease = drag = null; // each window has its own clock
+      view().document.addEventListener('visibilitychange', refresh);
+      refresh();
+    },
+  };
+}
+
+export { seats, shirts } from './places.js';

@@ -1,0 +1,175 @@
+// Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
+import { T, scene, material, group, discard } from './shapes.js';
+import { flicker, front, light } from './furniture.js';
+import { person, cat } from './people.js';
+import { Pixels, patch, FACE } from './pixels.js';
+import { atDesk, camera, cushion, seats, spotFor, spots, FULL, SHEET } from './places.js';
+
+// Drawn on a canvas off the page and copied to the ordinary one people see, so
+// showing it never depends on how a phone combines 3D canvases with the page.
+export const canvas = document.createElement('canvas');
+const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: false });
+renderer.outputColorSpace = T.LinearSRGBColorSpace;
+renderer.setPixelRatio(1);
+renderer.setClearColor(0, 0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+let shaderError = '';
+renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+  shaderError = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment)].filter(Boolean).join(' ').slice(0, 200) || 'link';
+};
+const walls = { value: new T.Vector4(1, 1, 0, 0) }, detail = { value: 4 };
+const shared = { uShow: walls, uK: detail };
+patch(material, shared);
+const plain = { colour: material.clone(), info: material.clone() };
+patch(plain.colour, shared, 1);
+patch(plain.info, shared, 2);
+const pixels = new Pixels(renderer);
+const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, -1, .1, 80);
+
+// ---- who sits where
+const FORWARD = .35; // people sit a little towards the front of the cushion
+const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
+
+// who: { look, pose } for a person, { cat: true, asleep } for the cat, or null for an empty chair.
+export function seat(index, who) {
+  const place = sitting[index], key = JSON.stringify(who);
+  if (place.key === key) return false;
+  if (place.who) discard(place.who.root);
+  place.key = key;
+  const name = spotFor(index, who);
+  place.at = spots[name].at;
+  place.spot.rotation.y = spots[name].turn;
+  place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, seats[index].hair, who.pose, atDesk(name));
+  if (place.who) {
+    place.who.root.position.set(0, who.cat ? .1 : cushion - .92 + .12, FORWARD);
+    place.spot.add(place.who.root);
+    if (place.who.hair) paint.uHair.value[index].setFromColor(new T.Color(place.who.hair));
+  }
+  return true;
+}
+
+export function breathe(beat) {
+  sitting.forEach(({ who }, i) => who?.move((beat + i * 9) % 24 / 24));
+  flicker(beat);
+}
+
+// ---- face pixels: small stamps placed where the 3D head is
+const point = new T.Vector3(), middle = new T.Vector3(), facing = new T.Vector3(), toward = new T.Vector3(), right = new T.Vector3(), up = new T.Vector3();
+const SHINE = [[-4, 1], [-3, 0], [-2, 0], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [-3, 1], [-2, 1], [0, 0], [1, 0]];
+const INK = 0x2e1a20, LIP = 0xa5423c, BLUSH = 0xf0907e;
+function stampFace(slot, w, h, size) {
+  const data = pixels.face, { who } = sitting[slot], at = { eye: [], cheek: [] };
+  for (let y = 0; y < FACE; y++) data.fill(0, (y * FACE * 2 + slot * FACE) * 4, (y * FACE * 2 + slot * FACE + FACE) * 4);
+  if (!who?.marks) { paint.uFace.value.set([0, 0, 0, 0], slot * 4); return; }
+  middle.set(...who.headAt).applyMatrix4(who.head.matrixWorld);
+  for (const [kind, o] of who.marks) {
+    o.getWorldPosition(point);
+    const seen = facing.copy(point).sub(middle).normalize().dot(toward); // 1 faces us, below 0 is turned away
+    point.project(view3);
+    const p = { x: Math.floor((point.x + 1) / 2 * w), y: Math.floor((point.y + 1) / 2 * h), seen };
+    if (Array.isArray(at[kind])) at[kind].push(p); else at[kind] = p;
+  }
+  const { mouth, shine } = at, ox = mouth.x - FACE / 2, oy = mouth.y - FACE / 2;
+  paint.uOrg.value.set([ox, oy], slot * 2);
+  const [e0, e1] = at.eye;
+  if (Math.min(e0.seen, e1.seen) > .18 && Math.abs(e0.y - e1.y) < 3 * size) e0.y = e1.y = Math.round((e0.y + e1.y) / 2);
+  const eyes = at.eye.filter(e => e.seen > .12);
+  paint.uFace.value.set([mouth.x, mouth.y, Math.max(...(eyes.length ? eyes : at.eye).map(e => e.y)), mouth.seen > -.12 ? 1 : 0], slot * 4);
+  // One pixel at (i, j) from p, larger in the close view. j counts downwards.
+  const dot = (p, i, j, colour, strength) => {
+    for (let b = Math.round(j * size); b < Math.round((j + 1) * size); b++) for (let a = Math.round(i * size); a < Math.round((i + 1) * size); a++) {
+      const x = p.x + a - ox, y = p.y - b - oy;
+      if (x < 0 || y < 0 || x >= FACE || y >= FACE) continue;
+      data.set([colour >> 16, colour >> 8 & 255, colour & 255, strength], (y * FACE * 2 + slot * FACE + x) * 4);
+    }
+  };
+  if (shine.seen > .2) for (const [i, j] of SHINE) dot(shine, i, j, parseInt(who.highlight.slice(1), 16), 200);
+  for (const cheek of at.cheek) if (cheek.seen > .18) {
+    for (const i of [-1, 0, 1]) dot(cheek, i, 0, BLUSH, 70);
+    for (const i of [-1, 0]) dot(cheek, i, 1, BLUSH, 45);
+  }
+  if (mouth.seen > .1) dot(mouth, 0, 0, LIP, 75);
+  if (mouth.seen > .4) dot(mouth, -1, 0, LIP, 75);
+  for (const e of eyes) {
+    const thin = e.seen < .42, columns = thin ? [0] : [-1, 0];
+    if (who.eyes.shut) for (const [i, j] of thin ? [[-1, 0], [0, 1]] : [[-2, 0], [-1, 1], [0, 1], [1, 0]]) dot(e, i, j, INK, 100);
+    else for (const i of columns) for (const j of who.eyes.low ? [1, 2] : [-1, 0, 1, 2]) dot(e, i, j, INK, 100);
+    if (!who.eyes.shut && !who.eyes.low && !thin) dot(e, -1, -1, 0xfff6e4, 100);
+  }
+}
+
+// Whole-pixel positions, so a person keeps a clean shape at every angle.
+function snap(place, unit) {
+  const { spot } = place;
+  spot.position.set(...place.at);
+  const x = point.copy(spot.position).dot(right) * unit, y = point.dot(up) * unit;
+  spot.position.addScaledVector(right, (Math.round(x) - x) / unit).addScaledVector(up, (Math.round(y) - y) / unit);
+}
+
+// ---- one picture. width and height are the space in room pixels.
+let level = 0;
+export function draw({ angle, near, width, height, rough = false, shadows = true }) {
+  const most = near ? [420, 320] : [SHEET.width, SHEET.height]; // no more than the room needs: every pixel costs work and memory
+  const w = Math.max(2, Math.min(most[0], Math.floor(width))), h = Math.max(2, Math.min(most[1], Math.floor(height)));
+  pixels.resize(w, h);
+  const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near);
+  toward.set(...t); right.set(...r); up.set(...u);
+  view3.position.set(...target).addScaledVector(toward, 34.6);
+  view3.lookAt(...target);
+  const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
+  Object.assign(view3, { left: -cx / unit, right: (w - cx) / unit, bottom: -cy / unit, top: (h - cy) / unit });
+  view3.updateProjectionMatrix();
+  view3.updateMatrixWorld(true);
+  const shown = v => Math.min(1, Math.max(0, (v + .02) / .16)), c = Math.cos(angle), s = Math.sin(angle);
+  walls.value.set(shown(c), shown(s), shown(-c), shown(-s));
+  front.position.set(5 + 7.6 * Math.cos(angle + .2), 5.5, 5 + 7.6 * Math.sin(angle + .2));
+  sitting.forEach(place => snap(place, unit));
+  scene.updateMatrixWorld(true);
+  for (const i of [0, 1]) stampFace(i, w, h, zoom);
+  pixels.tFace.needsUpdate = true;
+  paint.uS.value = zoom;
+  if (shadows) renderer.shadowMap.needsUpdate = true;
+  detail.value = level === 2 || rough ? 2 : 4;
+  pixels.draw(scene, view3, detail.value, level === 2 && plain);
+}
+
+const SKY = { day: '#cfe3ee', evening: '#7a4f66', night: '#0d1230' };
+export const skyColour = time => SKY[time];
+export function setLight(time, lampOn) {
+  light(time, lampOn);
+  paint.time.value = ['night', 'evening', 'day'].indexOf(time);
+  paint.lampOn.value = lampOn;
+  pixels.show.uniforms.bg.value.setFromColor(new T.Color(SKY[time]));
+}
+
+// ---- finds a way of drawing that really shows a picture on this device:
+// 0 everything, 1 without cast shadows, 2 plain passes. False when none does.
+export const report = [];
+export function start(from = 0) {
+  const gl = renderer.getContext();
+  for (level = from; level < 3; level++) {
+    renderer.shadowMap.enabled = level === 0;
+    for (const m of [material, plain.colour, plain.info]) m.needsUpdate = true;
+    while (gl.getError()) { /* clear old errors */ }
+    shaderError = '';
+    draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height });
+    const { code } = pixels.check(), error = gl.getError();
+    // The copy on an ordinary canvas is what counts, so look at that.
+    const copy = document.createElement('canvas').getContext('2d');
+    copy.drawImage(canvas, (canvas.width >> 1) - 12, (canvas.height >> 1) - 12, 24, 24, 0, 0, 24, 24);
+    const seen = new Set(new Uint32Array(copy.getImageData(0, 0, 24, 24).data.buffer));
+    report.push(level + ':' + code + (seen.size > 3 ? 1 : 0) + (error ? ' e' + error.toString(16) : '') + (shaderError ? ' ' + shaderError : ''));
+    if (seen.size > 3) return true;
+  }
+  return false;
+}
+
+// Milliseconds one full picture really takes, reading a pixel back so the graphics chip has to finish.
+export function measure() {
+  const before = performance.now();
+  draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height });
+  pixels.check();
+  return performance.now() - before;
+}
