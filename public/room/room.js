@@ -1,6 +1,6 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
-import { camera, overHead, project, spotFor, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
+import { camera, overHead, project, spotFor, spots, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 250; // fire and breathing
@@ -8,7 +8,8 @@ const TOO_SLOW = 250; // milliseconds for one picture
 const QUARTER = TAU / 4;
 export const modes = ['step', 'smooth', 'four'];
 
-// settings: { mode, near, saving }. saving draws only when something changes.
+// settings: { mode, near, saving, dressing }. saving draws only when something changes.
+// dressing: the seat of the person choosing clothes, shown large in the middle; null for the whole room.
 export function createRoom(wrap, settings) {
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
@@ -23,6 +24,7 @@ export function createRoom(wrap, settings) {
   const hidden = () => wrap.ownerDocument.hidden || !wrap.clientWidth;
   const inMini = () => view() !== window;
   const near = () => !pictures && (settings.near || inMini());
+  const around = () => (pictures || inMini() || settings.dressing == null || !now ? null : spotFor(settings.dressing, now.seats[settings.dressing]));
   const stepped = () => settings.mode === 'step' || pictures;
   const stop = () => stepped() ? Math.round((angle - DIAGONAL) / STEP) * STEP + DIAGONAL : angle;
   const moving = () => Boolean(drag || ease) || Math.abs(spin) > .0004;
@@ -59,15 +61,16 @@ export function createRoom(wrap, settings) {
   function draw(a, shadows) {
     const dpr = view().devicePixelRatio || 1, W = wrap.clientWidth * dpr, H = wrap.clientHeight * dpr;
     let enlarge = Math.max(.5, Math.min(W / FULL.width, H / FULL.height));
+    if (around()) enlarge *= Math.min(2.2, H / 95 / enlarge); // about 95 pixels hold one person
     if (enlarge > 1 && enlarge % 1 < .12) enlarge = Math.floor(enlarge);
     if (pictures) { if (!drawPictures(a, enlarge)) return false; } else {
-      live.draw({ angle: a, near: near(), width: W / enlarge, height: H / enlarge, rough, shadows });
+      live.draw({ angle: a, near: near(), around: around(), width: W / enlarge, height: H / enlarge, rough, shadows });
       fit(live.canvas.width, live.canvas.height, enlarge);
       ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);
     }
-    const size = enlarge / dpr, looking = camera(a, near());
+    const size = enlarge / dpr, looking = camera(a, near(), around());
     tops.forEach((top, i) => {
-      const [x, y] = project(looking, overHead(spotFor(i, pictures ? null : now.seats[i]), now.seats[i].cat)); // stored pictures only show the usual spot;
+      const [x, y] = project(looking, overHead(spotFor(i, pictures ? null : now.seats[i]), now.seats[i])); // stored pictures only show the usual spot;
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
       top.style.setProperty('--pixel', size * looking.zoom + 'px');
     });
@@ -201,6 +204,12 @@ export function createRoom(wrap, settings) {
     },
     changeSettings(next) {
       Object.assign(settings, next);
+      if ('dressing' in next) { // turn to see their face, and back afterwards
+        const spot = around();
+        const to = spot ? QUARTER - spots[spot].turn + (spots[spot].turn ? 2 : -2) * STEP : DIAGONAL;
+        spin = 0;
+        ease = { from: angle, to: to + Math.round((angle - to) / TAU) * TAU, start: view().performance.now() };
+      }
       if (next.mode) { turnTimes = []; slow = false; }
       if (settings.mode === 'four') ease = { from: angle, to: Math.round((angle - DIAGONAL) / QUARTER) * QUARTER + DIAGONAL, start: view().performance.now() };
       nextBeat = 0;
@@ -217,4 +226,4 @@ export function createRoom(wrap, settings) {
   };
 }
 
-export { seats, shirts } from './places.js';
+export { seats } from './places.js';

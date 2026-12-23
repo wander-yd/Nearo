@@ -61,17 +61,21 @@ test('every look, pose and cat draws, at every time of day', { timeout: 120_000 
     view.setLight('night', true);
     view.seat(0, null); view.seat(1, null); view.breathe(1);
     seen.empty = shot();
-    for (const hair of ['short', 'long']) for (const pose of ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop']) add(hair + ' ' + pose, { look: { hair, shirt: 0 }, pose });
+    const { cleanLook, extras, hairColours, hairs, presets, shirts, tops } = await import('/looks.js');
+    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop']) add(name + ' ' + pose, { look, pose });
+    for (const hair of hairs) for (const top of tops) for (const hood of [false, true]) add([hair, top, hood].join(' '), { look: cleanLook({ hair, top, hood, shirt: 0 }), pose: 'sit' });
+    for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: extra === 'ears', extras: [extra] }), pose: 'sit' });
+    hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
     const { spotFor } = await import('/room/places.js');
     const shared = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop'].flatMap(a => ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop'].filter(b => spotFor(0, { pose: a }) === spotFor(1, { pose: b })));
-    for (const shirt of [1, 2, 3]) add('shirt ' + shirt, { look: { hair: 'short', shirt }, pose: 'sit' });
+    for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
     for (const asleep of [false, true]) add('cat ' + asleep, { cat: true, asleep });
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
-    return { shared, report: view.report, names: Object.keys(seen), different: new Set(Object.values(seen)).size, objects: objectCount() };
+    return { shared, report: view.report, same: Object.keys(seen).filter((name, i, all) => all.findIndex(other => seen[other] === seen[name]) !== i), objects: objectCount() };
   });
   assert.match(result.report.at(-1), /^0:1{7}$/, 'the full 3D version works: ' + result.report);
   assert.deepEqual(result.shared, [], 'two people never share a spot');
-  assert.equal(result.different, result.names.length, 'all of these look different: ' + result.names);
+  assert.deepEqual(result.same, [], 'each of these looks different from the ones before it');
   assert.deepEqual(page.errors, []);
 });
 

@@ -1,5 +1,5 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
-import { T, scene, material, group, discard } from './shapes.js';
+import { T, scene, material, group, discard, giveBack } from './shapes.js';
 import { flicker, front, light } from './furniture.js';
 import { person, cat } from './people.js';
 import { Pixels, patch, FACE } from './pixels.js';
@@ -36,16 +36,17 @@ const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key
 export function seat(index, who) {
   const place = sitting[index], key = JSON.stringify(who);
   if (place.key === key) return false;
-  if (place.who) discard(place.who.root);
+  if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
   const name = spotFor(index, who);
   place.at = spots[name].at;
   place.spot.rotation.y = spots[name].turn;
-  place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, seats[index].hair, who.pose, atDesk(name));
+  place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, who.pose, atDesk(name));
   if (place.who) {
     place.who.root.position.set(0, who.cat ? .1 : cushion - .92 + .12, FORWARD);
     place.spot.add(place.who.root);
     if (place.who.hair) paint.uHair.value[index].setFromColor(new T.Color(place.who.hair));
+    paint.uFringe.value.setComponent(index, place.who.fringe === false ? 0 : 1);
   }
   return true;
 }
@@ -58,7 +59,7 @@ export function breathe(beat) {
 // ---- face pixels: small stamps placed where the 3D head is
 const point = new T.Vector3(), middle = new T.Vector3(), facing = new T.Vector3(), toward = new T.Vector3(), right = new T.Vector3(), up = new T.Vector3();
 const SHINE = [[-4, 1], [-3, 0], [-2, 0], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [-3, 1], [-2, 1], [0, 0], [1, 0]];
-const INK = 0x2e1a20, LIP = 0xa5423c, BLUSH = 0xf0907e;
+const INK = 0x2e1a20, IRIS = 0x6b4038, LIP = 0xa5423c, BLUSH = 0xf0907e;
 function stampFace(slot, w, h, size) {
   const data = pixels.face, { who } = sitting[slot], at = { eye: [], cheek: [] };
   for (let y = 0; y < FACE; y++) data.fill(0, (y * FACE * 2 + slot * FACE) * 4, (y * FACE * 2 + slot * FACE + FACE) * 4);
@@ -85,7 +86,7 @@ function stampFace(slot, w, h, size) {
       data.set([colour >> 16, colour >> 8 & 255, colour & 255, strength], (y * FACE * 2 + slot * FACE + x) * 4);
     }
   };
-  if (shine.seen > .2) for (const [i, j] of SHINE) dot(shine, i, j, parseInt(who.highlight.slice(1), 16), 200);
+  if (shine?.seen > .2) for (const [i, j] of SHINE) dot(shine, i, j, parseInt(who.highlight.slice(1), 16), 200);
   for (const cheek of at.cheek) if (cheek.seen > .18) {
     for (const i of [-1, 0, 1]) dot(cheek, i, 0, BLUSH, 70);
     for (const i of [-1, 0]) dot(cheek, i, 1, BLUSH, 45);
@@ -93,10 +94,10 @@ function stampFace(slot, w, h, size) {
   if (mouth.seen > .1) dot(mouth, 0, 0, LIP, 75);
   if (mouth.seen > .4) dot(mouth, -1, 0, LIP, 75);
   for (const e of eyes) {
-    const thin = e.seen < .42, columns = thin ? [0] : [-1, 0];
-    if (who.eyes.shut) for (const [i, j] of thin ? [[-1, 0], [0, 1]] : [[-2, 0], [-1, 1], [0, 1], [1, 0]]) dot(e, i, j, INK, 100);
-    else for (const i of columns) for (const j of who.eyes.low ? [1, 2] : [-1, 0, 1, 2]) dot(e, i, j, INK, 100);
-    if (!who.eyes.shut && !who.eyes.low && !thin) dot(e, -1, -1, 0xfff6e4, 100);
+    const thin = e.seen < .42;
+    if (who.eyes.shut) { for (const [i, j] of [[-2, 0], [-1, 1], [0, 1], [1, 1], [2, 0]]) dot(e, i, j, INK, 100); continue; }
+    for (const i of thin ? [0, 1] : [-1, 0, 1]) for (let j = who.eyes.low ? 0 : -2; j < 3; j++) dot(e, i, j, j === 2 ? IRIS : INK, 100);
+    if (!who.eyes.low) for (const j of [-2, -1]) dot(e, thin ? 0 : -1, j, 0xfff6e4, 100);
   }
 }
 
@@ -110,11 +111,11 @@ function snap(place, unit) {
 
 // ---- one picture. width and height are the space in room pixels.
 let level = 0;
-export function draw({ angle, near, width, height, rough = false, shadows = true }) {
-  const most = near ? [420, 320] : [SHEET.width, SHEET.height]; // no more than the room needs: every pixel costs work and memory
+export function draw({ angle, near, around, width, height, rough = false, shadows = true }) {
+  const most = near || around ? [420, 320] : [SHEET.width, SHEET.height]; // no more than the room needs: every pixel costs work and memory
   const w = Math.max(2, Math.min(most[0], Math.floor(width))), h = Math.max(2, Math.min(most[1], Math.floor(height)));
   pixels.resize(w, h);
-  const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near);
+  const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around);
   toward.set(...t); right.set(...r); up.set(...u);
   view3.position.set(...target).addScaledVector(toward, 34.6);
   view3.lookAt(...target);

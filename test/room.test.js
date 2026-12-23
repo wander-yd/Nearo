@@ -28,13 +28,13 @@ test('a picked look shows on both screens and survives a reload', async () => {
   await b.goto(room);
   await friendHere(a);
   const seat = await mySeat(a);
-  assert.deepEqual([await seatLook(a, 0), await seatLook(a, 1)], ['short #8fb06a', 'long #b48aa8'], 'default looks');
+  assert.deepEqual([await seatLook(a, 0), await seatLook(a, 1)], ['buzz #34323d', 'long #f1ece2'], 'default looks');
 
   await a.click('#look');
-  await a.click('[data-hair=long]');
+  await a.click('#look-panel [data-hair=long]');
   await a.click('[data-shirt="2"]');
   assert.equal(await seatLook(a, seat), 'long #7fa6c9');
-  assert.equal(await a.getAttribute('[data-hair=long]', 'aria-pressed'), 'true');
+  assert.equal(await a.getAttribute('#look-panel [data-hair=long]', 'aria-pressed'), 'true');
   await until(b, 'B sees A\'s look', i => document.getElementById('seat' + i + '-scene').dataset.hair === 'long', seat);
   assert.equal(await seatLook(b, seat), 'long #7fa6c9');
 
@@ -45,6 +45,30 @@ test('a picked look shows on both screens and survives a reload', async () => {
   await a.reload();
   await friendHere(a);
   assert.equal(await seatLook(a, seat), 'long #7fa6c9');
+});
+
+test('two looks are kept side by side, and a look from the first version still works', async () => {
+  const page = await user();
+  await page.addInitScript(() => { if (!localStorage.getItem('body-doubling:look')) localStorage.setItem('body-doubling:look', '{"hair":"long","shirt":3}'); });
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  const worn = () => seatLook(page, 0);
+  assert.equal(await worn(), 'long #e0a066', 'the old look');
+  await page.click('#look');
+  await page.click('[data-preset=black]');
+  await page.click('[data-extras=headphones]');
+  assert.equal(await worn(), 'buzz #34323d');
+  await page.click('[data-slot="1"]');
+  assert.equal(await worn(), 'messy #40373b', 'the second look starts as Wander');
+  await page.click('[data-hair-colour="5"]');
+  await page.click('[data-slot="0"]');
+  assert.equal(await worn(), 'buzz #34323d');
+  assert.equal(await page.getAttribute('[data-extras=headphones]', 'aria-pressed'), 'true');
+  await page.click('[data-slot="1"]');
+  assert.equal(await page.getAttribute('[data-hair-colour="5"]', 'aria-pressed'), 'true');
+  await page.reload();
+  await roomReady(page);
+  assert.equal(await worn(), 'messy #40373b', 'kept after a reload');
 });
 
 test('a room takes the friend\'s name until it is renamed by hand', async () => {

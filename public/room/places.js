@@ -1,5 +1,7 @@
 // Where people sit, and how the camera looks at the room. Plain numbers with no
 // 3D library, so the picture version can use them too.
+import { presets } from '../looks.js';
+
 export const TAU = Math.PI * 2;
 export const DIAGONAL = Math.PI / 4;
 export const STEP = TAU / 40; // 9 degrees: the first view and all four corners are stops
@@ -35,26 +37,22 @@ const goes = [
 export const spotFor = (index, who) => goes[index][who?.pose] ?? goes[index].sit; // cats and empty seats: the usual spot
 export const atDesk = spot => spot.startsWith('desk');
 
-export const seats = [
-  { hair: ['#6b4030', '#87563c'], look: { hair: 'short', shirt: 0 } },
-  { hair: ['#4a2f38', '#66444d'], look: { hair: 'long', shirt: 1 } },
-];
+// What people wear until they pick something themselves.
+export const seats = [{ look: presets.black }, { look: presets.white }];
 export const cushion = .92; // height of every seat
-
-// Shirt colours a person can pick: green, purple, blue, orange.
-export const shirts = ['#8fb06a', '#b48aa8', '#7fa6c9', '#e0a066'];
 
 // Pixels per unit of length, before the picture is enlarged.
 const UNIT = 12.4 * Math.sqrt(1.5);
 export const FULL = { width: 232, height: 226 }; // the whole room at any angle fits in this
 export const SHEET = { width: 244, height: 236, across: 8, angles: 40 }; // one stored picture
 
-export function camera(angle, near) {
+// near: closer to the two people. around: closer, with this spot in the middle.
+export function camera(angle, near, around) {
   const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5);
   return {
-    target: near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
-    zoom: near ? 1.6 : 1,
-    unit: UNIT * (near ? 1.6 : 1),
+    target: around ? [spots[around].at[0], 2.05, spots[around].at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
+    zoom: near || around ? 1.6 : 1,
+    unit: UNIT * (near || around ? 1.6 : 1),
     toward: [c / l, Math.SQRT1_2 / l, s / l],
     right: [s, 0, -c],
     up: [-c * Math.SQRT1_2 / l, 1 / l, -s * Math.SQRT1_2 / l],
@@ -69,7 +67,7 @@ export function project(view, point) {
 }
 
 // The point just above the head of whoever sits on this spot, for the bubble.
-export function overHead(spot, cat) {
+export function overHead(spot, who) {
   const { at, turn } = spots[spot], forward = .35;
-  return [at[0] + Math.sin(turn) * forward, cat ? 2.3 : 3.75, at[2] + Math.cos(turn) * forward];
+  return [at[0] + Math.sin(turn) * forward, who.cat ? 2.3 : who.look?.hood ? 4 : 3.75, at[2] + Math.cos(turn) * forward];
 }
