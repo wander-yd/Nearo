@@ -63,6 +63,11 @@ function cleanLook(look) {
   return { hair: look.hair, shirt: look.shirt };
 }
 
+// What a person says they are doing while no timer runs. Only the kind is ever
+// received or passed on; how long it has lasted stays in their own browser.
+const statuses = ['here', 'rest', 'eat', 'phone', 'laptop'];
+const cleanStatus = value => (statuses.includes(value) ? value : 'here');
+
 // Who else is in each of the asker's rooms, for the room list.
 function roomStatus(query) {
   const result = {};
@@ -77,7 +82,7 @@ function roomStatus(query) {
       if (id === self) continue;
       if (!person.ws && !(person.away && person.end > now)) continue;
       if (!found || (person.ws && !found.online)) {
-        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws), name: person.name ?? '' };
+        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws), name: person.name ?? '', status: cleanStatus(person.status) };
       }
     }
     result[code] = found;
@@ -359,7 +364,7 @@ function broadcast(room) {
       version,
       seat: person.seat,
       friend: friend
-        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null }
+        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, status: cleanStatus(friend.status) }
         : null,
     });
   }
@@ -406,13 +411,14 @@ function join(ws, code, id, phone) {
       }
       return;
     }
-    const { end, away = false, name, look } = message ?? {};
+    const { end, away = false, name, look, status } = message ?? {};
     if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
     if (typeof away !== 'boolean') return;
     person.end = end;
     person.away = away;
     person.name = cleanName(name);
     person.look = cleanLook(look);
+    person.status = cleanStatus(status);
     broadcast(room);
   });
   ws.on('close', () => {
