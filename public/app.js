@@ -1,4 +1,4 @@
-import { sceneMarkup, views, shirts, seatDefaults } from '/scene.js';
+import { createRoom, modes, seats as seatDefaults, shirts } from '/room/room.js';
 
 const strings = {
   zh: {
@@ -30,6 +30,9 @@ const strings = {
     welcomeHint: '把你的链接发给朋友，朋友打开后你们就会在同一个房间。也可以先自己专注。',
     myLook: '我的形象', lookAria: '选择你的形象', hairShort: '短发', hairLong: '长发',
     shirt0: '绿色衣服', shirt1: '紫色衣服', shirt2: '蓝色衣服', shirt3: '橘色衣服',
+    view: '画面', viewAria: '画面设置', turnAria: '怎么转', turnLeft: '向左转', turnRight: '向右转', near: '近看',
+    turnStep: '一格一格转', turnSmooth: '顺滑地转', turnFour: '四个方向',
+    saving: '省电模式', savingHint: '省电模式：房间平时静止，有变化才更新。',
     ownHint: '把这个链接发给朋友。朋友打开后，你们会进入只属于你们俩的房间，以后每次都是同一个。',
     opening: '正在打开房间…',
     copyBelow: '复制下方链接发给朋友', pipFail: '无法打开小窗。',
@@ -64,6 +67,9 @@ const strings = {
     welcomeHint: 'Send your link to a friend. When they open it, you two share a room. You can also start focusing on your own.',
     myLook: 'My look', lookAria: 'Choose your look', hairShort: 'Short hair', hairLong: 'Long hair',
     shirt0: 'Green shirt', shirt1: 'Purple shirt', shirt2: 'Blue shirt', shirt3: 'Orange shirt',
+    view: 'View', viewAria: 'View settings', turnAria: 'How the room turns', turnLeft: 'Turn left', turnRight: 'Turn right', near: 'Closer',
+    turnStep: 'Step by step', turnSmooth: 'Smooth', turnFour: 'Four directions',
+    saving: 'Save power', savingHint: 'Save power: the room stays still and updates only when something changes.',
     ownHint: 'Send this link to a friend. When they open it, you two get a room of your own, and it is the same room every time.',
     opening: 'Opening the room…',
     copyBelow: 'Copy the link below and send it to your friend', pipFail: 'Couldn\'t open the mini window.',
@@ -758,6 +764,7 @@ let lastFriendName = () => '';
 const isPhone = matchMedia('(pointer: coarse)').matches;
 const byId = id => document.getElementById(id);
 const timer = byId('timer');
+const phase = byId('phase'); // kept: byId cannot find it while the stage is in the mini window
 const start = byId('start');
 const notice = byId('notice');
 const hint = byId('hint');
@@ -776,8 +783,41 @@ let ws;
 let retry = 1000;
 
 
-byId('scene').innerHTML = sceneMarkup();
-const roomSvg = byId('scene').querySelector('svg');
+// ---- How the room looks and turns on this device.
+const viewKey = 'body-doubling:view';
+const viewSettings = { mode: 'step', near: false, saving: false };
+try {
+  const kept = JSON.parse(localStorage.getItem(viewKey));
+  if (modes.includes(kept?.mode)) viewSettings.mode = kept.mode;
+  for (const key of ['near', 'saving']) if (typeof kept?.[key] === 'boolean') viewSettings[key] = kept[key];
+} catch {}
+const room = createRoom(byId('scene'), viewSettings);
+function showViewSettings() {
+  for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
+  byId('saving').setAttribute('aria-pressed', String(viewSettings.saving));
+  nearButton.setAttribute('aria-pressed', String(viewSettings.near));
+}
+function changeView(next) {
+  room.changeSettings(next);
+  try { localStorage.setItem(viewKey, JSON.stringify(viewSettings)); } catch {}
+  showViewSettings();
+}
+const nearButton = byId('near');
+nearButton.addEventListener('click', () => changeView({ near: !viewSettings.near }));
+byId('turn-left').addEventListener('click', () => room.quarter(1));
+byId('turn-right').addEventListener('click', () => room.quarter(-1));
+byId('saving').addEventListener('click', () => changeView({ saving: !viewSettings.saving }));
+byId('view-panel').addEventListener('click', event => {
+  const mode = event.target.closest('[data-turn]')?.dataset.turn;
+  if (mode) changeView({ mode });
+});
+byId('view').addEventListener('click', () => {
+  const panel = byId('view-panel');
+  panel.hidden = !panel.hidden;
+  byId('view').setAttribute('aria-expanded', String(!panel.hidden));
+});
+showViewSettings();
+
 const bubbleFor = { focus: '📖', break: '☕', phone: '📱', away: '🚶' };
 const statusBubbles = { here: '🙂', rest: '🛋️', eat: '🍜', phone: '📱', laptop: '💻' };
 
@@ -789,7 +829,6 @@ const seats = [0, 1].map(index => ({
   status: byId('seat' + index + '-status'),
   left: byId('seat' + index + '-left'),
   bubble: byId('seat' + index + '-scene').querySelector('.bubble-emoji'),
-  hands: byId('seat' + index + '-hands'),
   sub: byId('seat' + index + '-sub'),
   who: document.querySelector('.seat-' + index + ' .who'),
 }));
@@ -810,24 +849,22 @@ function timeOfDay(date = new Date()) {
   return 'night';
 }
 
-// Whole room when there is room for it; close on the table in small spaces.
+// What each person is seen doing. A status shows only while no timer runs.
+const poses = { here: 'sit', rest: 'rest', eat: 'eat', phone: 'phone', laptop: 'laptop' };
+const shown = [null, null]; // per seat, for the room
+
 function updateScene(lampOn) {
   const time = timeOfDay();
-  if (roomSvg.dataset.time !== time) roomSvg.dataset.time = time;
-  const lamp = lampOn || time !== 'day' ? 'on' : 'off';
-  if (roomSvg.dataset.lamp !== lamp) roomSvg.dataset.lamp = lamp;
-  const width = roomSvg.parentNode.clientWidth;
-  const view = (width && width < 520 ? views.close : views.full).join(' ');
-  if (roomSvg.getAttribute('viewBox') !== view) roomSvg.setAttribute('viewBox', view);
+  room.show({ time, lampOn: lampOn || time !== 'day', seats: shown });
 }
 
 // status matters only while idle: a running timer or break shows instead.
 function updateSeat(index, name, state, status, time = '') {
-  const { scene, name: nameEl, status: statusEl, left, bubble, hands } = seats[index];
+  const { scene, name: nameEl, status: statusEl, left, bubble } = seats[index];
   const idle = state === 'idle';
   const pose = idle && status === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  if (hands.dataset.state !== pose) hands.dataset.state = pose;
+  shown[index] = { pose: idle ? poses[status] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : 'sit' };
   setText(bubble, idle ? statusBubbles[status] : bubbleFor[state]);
   setText(nameEl, name);
   setText(statusEl, t(idle ? statusLabels[status] : state));
@@ -837,11 +874,12 @@ function updateSeat(index, name, state, status, time = '') {
   setText(left, time);
 }
 
-// While the friend is away, a cat sits on their cushion and follows your state.
+// While the friend is away, a cat sits in their chair and follows your state.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, hands, name, status, left, sub, seat: card } = seats[index];
-  for (const el of [scene, hands]) if (el.dataset.pet !== state) el.dataset.pet = state;
+  const { scene, name, status, left, sub, seat: card } = seats[index];
+  if (scene.dataset.pet !== state) scene.dataset.pet = state;
+  shown[index] = { cat: true, asleep: state === 'focus' };
   card.classList.add('is-pet');
   setText(name, t('pet'));
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
@@ -869,7 +907,7 @@ function render() {
     const pressed = String(state === 'idle' && button.dataset.status === myStatus.kind);
     if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
   }
-  setText(byId('phase'), state === 'idle' ? '' : t(state));
+  setText(phase, state === 'idle' ? '' : t(state));
   setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
   placeMyName();
   // Only you see how long. Time spent in a focus and its break does not count.
@@ -883,9 +921,7 @@ function render() {
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
   if (friendHere) updateSeat(1 - seat, cleanName(friend?.name) || lastFriendName() || t('friend'), friendState, cleanStatus(friend.status), friendLeft);
   else updatePet(1 - seat, state, cleanName(friend?.name) || lastFriendName());
-  for (const index of friendHere ? [0, 1] : [seat]) {
-    for (const el of [seats[index].scene, seats[index].hands]) delete el.dataset.pet;
-  }
+  for (const index of friendHere ? [0, 1] : [seat]) delete seats[index].scene.dataset.pet;
   if (friend) nameFromFriend(cleanName(friend.name));
   applyLook(seat, myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
@@ -1079,10 +1115,10 @@ try { myLook = cleanLook(JSON.parse(localStorage.getItem(lookKey))); } catch {}
 
 function applyLook(index, look) {
   const { hair, shirt } = look ?? seatDefaults[index].look;
-  for (const el of [seats[index].scene, seats[index].hands]) {
-    if (el.dataset.hair !== hair) el.dataset.hair = hair;
-    if (el.style.getPropertyValue('--shirt') !== shirts[shirt]) el.style.setProperty('--shirt', shirts[shirt]);
-  }
+  const { scene } = seats[index];
+  if (scene.dataset.hair !== hair) scene.dataset.hair = hair;
+  if (scene.style.getPropertyValue('--shirt') !== shirts[shirt]) scene.style.setProperty('--shirt', shirts[shirt]);
+  if (!shown[index].cat) shown[index].look = { hair, shirt };
   seats[index].seat.style.setProperty('--dot', shirts[shirt]);
 }
 
@@ -1180,6 +1216,7 @@ function restoreStage() {
   pipNote.hidden = true;
   pipButton.hidden = false;
   pipWindow = null;
+  room.moved();
 }
 
 async function openPip() {
@@ -1196,6 +1233,7 @@ async function openPip() {
   closeMenu(false);
   win.document.body.append(stage);
   pipWindow = win;
+  room.moved();
   applyStatic(win.document);
   pipNote.hidden = false;
   pipButton.hidden = true;

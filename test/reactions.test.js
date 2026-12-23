@@ -20,7 +20,7 @@ before(async () => {
     window.reactions = 0;
     new MutationObserver(changes => {
       for (const change of changes) if (change.target.hasAttribute(change.attributeName)) window.reactions++;
-    }).observe(document.querySelector('svg'), { attributes: true, subtree: true, attributeFilter: ['data-heart', 'data-wave'] });
+    }).observe(document.getElementById('scene'), { attributes: true, subtree: true, attributeFilter: ['data-heart', 'data-wave'] });
   });
 });
 
@@ -34,7 +34,7 @@ const heartPeak = (page, i) => page.evaluate(i => new Promise(resolve => {
   let peak = 0;
   const start = performance.now();
   (function frame() {
-    peak = Math.max(peak, Number(getComputedStyle(document.querySelector('#seat' + i + '-scene .heart text')).opacity));
+    peak = Math.max(peak, Number(getComputedStyle(document.querySelector('#seat' + i + '-scene .heart')).opacity));
     if (performance.now() - start < 1500) requestAnimationFrame(frame); else resolve(peak);
   })();
 }), i);
@@ -45,7 +45,7 @@ async function sendHeart() {
 }
 
 test('a heart is visible on both screens, beside the bubble', async () => {
-  // Wait past the 2 s animation: a hidden SVG animation used to run out on page
+  // Wait past the 2 s animation: a hidden animation used to run out on page
   // load, so a heart sent later stayed invisible.
   await sleep(3000);
   await sendHeart();
@@ -53,8 +53,8 @@ test('a heart is visible on both screens, beside the bubble', async () => {
   assert.ok(mine > 0.8, 'sender sees it, peak ' + mine);
   assert.ok(theirs > 0.8, 'friend sees it, peak ' + theirs);
   const overlap = await a.evaluate(i => {
-    const heart = document.querySelector('#seat' + i + '-scene .heart text').getBoundingClientRect();
-    const bubble = document.querySelector('#seat' + i + '-scene .bubble rect').getBoundingClientRect();
+    const heart = document.querySelector('#seat' + i + '-scene .heart').getBoundingClientRect();
+    const bubble = document.querySelector('#seat' + i + '-scene .bubble').getBoundingClientRect();
     return heart.left < bubble.right && heart.right > bubble.left && heart.top < bubble.bottom && heart.bottom > bubble.top;
   }, seat);
   assert.equal(overlap, false, 'the heart does not cover the bubble');

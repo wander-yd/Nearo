@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import * as db from './db.js';
@@ -25,14 +26,14 @@ const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
-  '/scene.js': ['scene.js', 'text/javascript'],
-  '/scene/geometry.js': ['scene/geometry.js', 'text/javascript'],
-  '/scene/layout.js': ['scene/layout.js', 'text/javascript'],
-  '/scene/parts.js': ['scene/parts.js', 'text/javascript'],
-  '/scene/poses.js': ['scene/poses.js', 'text/javascript'],
-  '/scene/props.js': ['scene/props.js', 'text/javascript'],
-  '/scene/person.js': ['scene/person.js', 'text/javascript'],
-  '/scene/pet.js': ['scene/pet.js', 'text/javascript'],
+  ...Object.fromEntries(['shapes', 'places', 'furniture', 'people', 'pixels', 'view', 'room']
+    .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
+  // Stored pictures of the room, for devices that cannot draw it in 3D.
+  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['short', 'long', 'cat'].map(who => `${time}-${seat}-${who}`))])
+    .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
+  // The 3D library, straight from its package.
+  '/vendor/three.module.js': ['../node_modules/three/build/three.module.js', 'text/javascript'],
+  '/vendor/three.core.js': ['../node_modules/three/build/three.core.js', 'text/javascript'],
 }).map(([path, [file, type]]) => [path, readFileSync(new URL('./public/' + file, import.meta.url)), type]);
 
 // One version for the whole front end. index.html carries it, and open pages
@@ -43,7 +44,8 @@ const files = new Map(sources.map(([path, raw, type]) => {
   const body = path === '/' ? Buffer.from(raw.toString().replace('__NEARO_VERSION__', version)) : raw;
   // The ETag changes with the content, so a deploy is picked up on the next load.
   const etag = '"' + createHash('sha256').update(body).digest('base64url').slice(0, 22) + '"';
-  return [path, [body, type, etag]];
+  // Text is also kept compressed: the 3D library is 2 MB without it.
+  return [path, [body, type.startsWith('text/') ? type + '; charset=utf-8' : type, etag, type.startsWith('text/') ? gzipSync(body) : null]];
 }));
 
 const roomCode = /^[a-f0-9]{24}$/;
@@ -328,10 +330,11 @@ const server = createServer((request, response) => {
   if (!file) return response.writeHead(404).end('Not found');
   // no-cache: the browser may keep a copy but must check it with the server each
   // time, and gets a 304 with no body when nothing changed.
-  const headers = { 'Cache-Control': 'no-cache', ETag: file[2], 'Referrer-Policy': 'no-referrer' };
+  const headers = { 'Cache-Control': 'no-cache', ETag: file[2], 'Referrer-Policy': 'no-referrer', Vary: 'Accept-Encoding' };
   if (request.headers['if-none-match'] === file[2]) return response.writeHead(304, headers).end();
-  response.writeHead(200, { ...headers, 'Content-Type': file[1] + '; charset=utf-8' });
-  response.end(file[0]);
+  const zipped = file[3] && /\bgzip\b/.test(request.headers['accept-encoding'] ?? '');
+  response.writeHead(200, { ...headers, 'Content-Type': file[1], ...(zipped && { 'Content-Encoding': 'gzip' }) });
+  response.end(zipped ? file[3] : file[0]);
 });
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });

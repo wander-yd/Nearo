@@ -30,7 +30,7 @@ async function user(options) {
 const overflowing = page => page.evaluate(() => {
   const width = document.documentElement.clientWidth;
   return [...document.querySelectorAll('#room-view *')].filter(el => {
-    if (!el.getClientRects().length || el.closest('svg')) return false; // the room drawing is clipped by its frame
+    if (!el.getClientRects().length || el.closest('#scene')) return false; // the room drawing is clipped by its frame
     const box = el.getBoundingClientRect();
     return box.right > width + 1 || (el.matches('.caption, .caption *') && el.scrollWidth > el.clientWidth + 1);
   }).map(el => el.id || String(el.className) || el.tagName);

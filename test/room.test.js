@@ -129,11 +129,11 @@ test('a cat keeps you company while the friend is away, and follows your state',
   const seat = await a.evaluate(() => (document.querySelector('#seat0-name').textContent.match(/^(你|You)/) ? 0 : 1));
   const petOn = (i, state) => until(a, 'cat ' + state, ([i, state]) => document.getElementById('seat' + i + '-scene').dataset.pet === state, [i, state]);
   await petOn(1 - seat, 'idle');
-  const visible = await a.evaluate(i => {
+  const bubble = await a.evaluate(i => {
     const scene = document.getElementById('seat' + i + '-scene');
-    return [scene.querySelector('.pet-idle').getBoundingClientRect().height, scene.querySelector('.bubble-spot').getBoundingClientRect().height];
+    return [getComputedStyle(scene.querySelector('.bubble')).display];
   }, 1 - seat);
-  assert.ok(visible[0] > 20 && visible[1] === 0, 'cat shown, bubble hidden: ' + visible);
+  assert.deepEqual(bubble, ['none'], 'the cat has no bubble');
 
   await a.click('#start');
   await petOn(1 - seat, 'focus');
@@ -145,7 +145,7 @@ test('a cat keeps you company while the friend is away, and follows your state',
   const b = await user();
   await b.goto(server.url + path);
   await until(a, 'cat leaves', i => !('pet' in document.getElementById('seat' + i + '-scene').dataset), 1 - seat);
-  assert.ok(await a.isHidden('#seat' + (1 - seat) + '-scene .pet'));
+  assert.ok(await a.isVisible('#seat' + (1 - seat) + '-scene .bubble'));
   await b.close();
   await petOn(1 - seat, 'break');
 });

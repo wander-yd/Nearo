@@ -1,116 +1,125 @@
-// The drawing itself: every pose, both hairstyles and every shirt colour.
+// The room: live 3D where a device manages it, stored pictures where it does not.
 // Screenshots go to test-output/ for a person to look at; they are not compared.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { launch, newUser, output, startServer } from './helpers.js';
+import { chromium } from 'playwright';
+import { launch, newUser, output, roomPath, sleep, startServer, until } from './helpers.js';
 
-const shirts = ['#8fb06a', '#b48aa8', '#7fa6c9', '#e0a066'];
-const states = ['idle', 'focus', 'break', 'phone', 'wave'];
-let server, browser, page;
+let server, plain, withGl;
 
 before(async () => {
   server = await startServer();
-  browser = await launch();
-  page = await newUser(browser, { viewport: { width: 700, height: 640 }, deviceScaleFactor: 2 });
-  // A bare page with only the scene, so the app does not reset the poses.
-  await page.route(server.url + '/__scene', route => route.fulfill({
-    contentType: 'text/html',
-    body: `<link rel=stylesheet href=/style.css><style>*{animation:none!important;transition:none!important}</style>
-      <div id=scene class=scene-wrap></div>
-      <script type=module>import { sceneMarkup } from '/scene.js'; scene.innerHTML = sceneMarkup(); window.ready = true;</script>`,
-  }));
-  await page.goto(server.url + '/__scene');
-  await page.waitForFunction(() => window.ready);
+  plain = await launch();
+  withGl = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 });
 
 after(async () => {
-  await browser?.close();
+  await plain?.close();
+  await withGl?.close();
   await server?.stop();
 });
 
-// Puts both seats in a state (wave = idle with the waving arm) with the given looks.
-const show = (state, looks) => page.evaluate(([state, looks]) => {
-  for (const i of [0, 1]) {
-    const pose = state === 'wave' ? 'idle' : state;
-    for (const el of [document.getElementById('seat' + i + '-scene'), document.getElementById('seat' + i + '-hands')]) {
-      el.dataset.state = pose;
-      el.dataset.hair = looks[i].hair;
-      el.style.setProperty('--shirt', looks[i].shirt);
-    }
-    const scene = document.getElementById('seat' + i + '-scene');
-    if (state === 'wave') scene.dataset.wave = ''; else delete scene.dataset.wave;
-  }
-}, [state, looks]);
-
-for (const state of states) {
-  test(`pose ${state} draws in both seats with both hairstyles`, async () => {
-    for (const [name, looks] of [
-      ['default', [{ hair: 'short', shirt: shirts[0] }, { hair: 'long', shirt: shirts[1] }]],
-      ['swapped', [{ hair: 'long', shirt: shirts[2] }, { hair: 'short', shirt: shirts[3] }]],
-    ]) {
-      await show(state, looks);
-      const seats = await page.evaluate(() => [0, 1].map(i => {
-        const scene = document.getElementById('seat' + i + '-scene');
-        const pose = scene.querySelector('.pose-' + (scene.dataset.state));
-        const visible = sel => [...scene.querySelectorAll(sel)].filter(el => el.getBoundingClientRect().width > 0).length;
-        return {
-          poseHeight: pose.getBoundingClientRect().height,
-          long: visible('.hair-long'),
-          short: visible('.hair-short'),
-          torso: getComputedStyle(pose.querySelector('path[style*="fill"]')).fill,
-          wave: getComputedStyle(scene.querySelector('.wave-arm') ?? scene).display,
-        };
-      }));
-      for (const [i, seat] of seats.entries()) {
-        assert.ok(seat.poseHeight > 30, `${state}/${name}: seat ${i} pose is drawn (height ${seat.poseHeight})`);
-        if (looks[i].hair === 'long') assert.ok(seat.long > 0 && seat.short === 0, `${state}/${name}: seat ${i} shows only long hair`);
-        else assert.ok(seat.short > 0 && seat.long === 0, `${state}/${name}: seat ${i} shows only short hair`);
-        const [r, g, b] = looks[i].shirt.slice(1).match(/../g).map(hex => parseInt(hex, 16));
-        assert.equal(seat.torso, `rgb(${r}, ${g}, ${b})`, `${state}/${name}: seat ${i} shirt colour`);
-      }
-      await page.locator('svg').screenshot({ path: join(output, `scene-${state}-${name}.png`) });
-    }
-  });
+const drawn = page => page.evaluate(() => Number(document.getElementById('scene').dataset.drawn ?? 0));
+// How many different colours the room shows: an empty canvas has one.
+const colours = page => page.evaluate(() => {
+  const canvas = document.querySelector('#scene canvas');
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  return new Set(new Uint32Array(data.buffer)).size;
+});
+async function open(browser, kind) {
+  const page = await newUser(browser, { viewport: { width: 420, height: 800 } });
+  if (kind) await page.addInitScript(kind => { window.roomForce = kind; }, kind);
+  await page.goto(server.url + roomPath());
+  await until(page, 'the room to be drawn', () => document.getElementById('scene').dataset.drawn, undefined, 60_000);
+  return page;
 }
+const drag = async (page, dx) => {
+  const box = await page.locator('#scene').boundingBox(), x = box.x + box.width / 2, y = box.y + 40;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 2, y, { steps: 4 });
+  await page.mouse.move(x + dx, y, { steps: 4 });
+  await sleep(120); // held still before letting go, so it does not keep spinning
+  await page.mouse.up();
+};
+const look = page => page.evaluate(() => document.querySelector('#scene canvas').toDataURL());
 
-test('every arm takes the shirt colour', async () => {
-  await show('break', [{ hair: 'short', shirt: shirts[3] }, { hair: 'long', shirt: shirts[2] }]);
-  const strokes = await page.evaluate(() => [...document.querySelectorAll('#seat0-scene .pose-break path[stroke-width="12"]')]
-    .map(path => getComputedStyle(path).stroke));
-  assert.ok(strokes.length >= 2, 'break pose has two arms');
-  for (const stroke of strokes) assert.equal(stroke, 'rgb(224, 160, 102)');
+test('every look, pose and cat draws, at every time of day', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.route('**/__room', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__room');
+  const result = await page.evaluate(async () => {
+    const view = await import('/room/view.js'), { objectCount } = await import('/room/shapes.js');
+    if (!view.start()) return { report: view.report };
+    const shot = () => {
+      view.draw({ angle: Math.PI / 4, near: false, width: 244, height: 236 });
+      return view.canvas.toDataURL();
+    };
+    const seen = {};
+    const add = (name, who) => { for (const i of [0, 1]) { view.seat(i, who); view.seat(1 - i, null); view.breathe(1); seen[name + ' in seat ' + i] = shot(); } };
+    view.setLight('night', true);
+    view.seat(0, null); view.seat(1, null); view.breathe(1);
+    seen.empty = shot();
+    for (const hair of ['short', 'long']) for (const pose of ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop']) add(hair + ' ' + pose, { look: { hair, shirt: 0 }, pose });
+    for (const shirt of [1, 2, 3]) add('shirt ' + shirt, { look: { hair: 'short', shirt }, pose: 'sit' });
+    for (const asleep of [false, true]) add('cat ' + asleep, { cat: true, asleep });
+    for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
+    return { report: view.report, names: Object.keys(seen), different: new Set(Object.values(seen)).size, objects: objectCount() };
+  });
+  assert.match(result.report.at(-1), /^0:1{7}$/, 'the full 3D version works: ' + result.report);
+  assert.equal(result.different, result.names.length, 'all of these look different: ' + result.names);
+  assert.deepEqual(page.errors, []);
 });
 
-for (const state of ['idle', 'focus', 'break']) {
-  test(`the cat (${state}) replaces the person on either seat`, async () => {
-    await show('idle', [{ hair: 'short', shirt: shirts[0] }, { hair: 'long', shirt: shirts[1] }]);
-    for (const i of [0, 1]) {
-      const seen = await page.evaluate(([i, state]) => {
-        for (const j of [0, 1]) for (const el of [document.getElementById('seat' + j + '-scene'), document.getElementById('seat' + j + '-hands')]) {
-          if (j === i) el.dataset.pet = state; else delete el.dataset.pet;
-        }
-        const scene = document.getElementById('seat' + i + '-scene');
-        const height = sel => scene.querySelector(sel).getBoundingClientRect().height;
-        return {
-          cat: height('.pet-' + state),
-          others: ['idle', 'focus', 'break'].filter(s => s !== state).map(s => height('.pet-' + s)),
-          person: height('.pose-idle'),
-          hands: document.getElementById('seat' + i + '-hands').getBoundingClientRect().height,
-          otherSeatCat: document.querySelector('#seat' + (1 - i) + '-scene .pet').getBoundingClientRect().height,
-        };
-      }, [i, state]);
-      assert.ok(seen.cat > 20, `seat ${i}: cat drawn (${seen.cat})`);
-      assert.deepEqual(seen.others, [0, 0], `seat ${i}: only one cat pose`);
-      assert.equal(seen.person, 0, `seat ${i}: person hidden`);
-      assert.equal(seen.hands, 0, `seat ${i}: hands on the table hidden`);
-      assert.equal(seen.otherSeatCat, 0, `seat ${i}: no cat on the other seat`);
-    }
-    await page.locator('svg').screenshot({ path: join(output, `scene-cat-${state}.png`) });
-    await page.evaluate(() => document.querySelectorAll('[data-pet]').forEach(el => delete el.dataset.pet));
-  });
-}
-
-test('drawing the scene logs no errors', () => {
+test('the live room turns, comes closer, and rests in power saving', { timeout: 120_000 }, async () => {
+  const page = await open(withGl, 'live');
+  assert.equal(await page.getAttribute('#scene', 'data-kind'), 'live');
+  assert.ok(await colours(page) > 30);
+  await page.click('#view');
+  await page.click('#saving');
+  await sleep(1500);
+  const before = await drawn(page), first = await look(page);
+  await sleep(1500);
+  assert.equal(await drawn(page), before, 'nothing changes, so nothing is drawn');
+  await drag(page, 90);
+  await sleep(1500);
+  const turned = await look(page);
+  assert.notEqual(turned, first, 'dragging turns the room');
+  await page.click('#near');
+  await sleep(1000);
+  assert.notEqual(await look(page), turned, 'closer');
+  await page.screenshot({ path: join(output, 'room-live-near.png') });
+  await page.click('[data-turn=four]');
+  await page.reload();
+  await until(page, 'settings kept', () => document.querySelector('[data-turn=four]').getAttribute('aria-pressed') === 'true'
+    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-pressed') === 'true');
   assert.deepEqual(page.errors, []);
+});
+
+test('without 3D the room shows stored pictures, which still turn', async () => {
+  const page = await open(plain, 'pictures');
+  assert.equal(await page.getAttribute('#scene', 'data-kind'), 'pictures');
+  assert.ok(await colours(page) > 30);
+  const first = await look(page);
+  await page.click('#turn-right');
+  await sleep(900);
+  assert.notEqual(await look(page), first);
+  const before = await drawn(page);
+  await sleep(1000);
+  assert.equal(await drawn(page), before, 'pictures rest when nothing happens');
+  await page.screenshot({ path: join(output, 'room-pictures.png') });
+  assert.deepEqual(page.errors, []);
+});
+
+test('a device where 3D fails falls back to pictures by itself', async () => {
+  const page = await newUser(plain);
+  await page.addInitScript(() => {
+    window.roomForce = 'auto';
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : original.call(this, kind, ...rest); };
+  });
+  await page.goto(server.url + roomPath());
+  await until(page, 'pictures', () => document.getElementById('scene').dataset.kind === 'pictures' && document.getElementById('scene').dataset.drawn, undefined, 20_000);
+  assert.ok(await colours(page) > 30);
 });

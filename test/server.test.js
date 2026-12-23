@@ -18,7 +18,7 @@ after(async () => {
 });
 
 test('files are revalidated with an ETag and a 304', async () => {
-  for (const path of ['/', '/app.js', '/style.css', '/scene/poses.js', roomPath(), '/f/0123456789abcdef', '/pair']) {
+  for (const path of ['/', '/app.js', '/style.css', '/room/room.js', '/vendor/three.core.js', '/room/pictures/night.webp', roomPath(), '/f/0123456789abcdef', '/pair']) {
     const response = await fetch(server.url + path);
     assert.equal(response.status, 200, path);
     assert.equal(response.headers.get('cache-control'), 'no-cache', path);
