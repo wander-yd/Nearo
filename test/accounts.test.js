@@ -118,6 +118,64 @@ test('whether a room name is automatic follows the account', { skip }, async () 
   assert.equal(room.name, '读书会');
 });
 
+test('when saves arrive out of order, the last change wins', { skip }, async () => {
+  const one = await device(), two = await device();
+  await link(one, two);
+  const path = roomPath();
+  const page = await open(one, path);
+  await page.waitForSelector('#room-view:not([hidden])');
+  const token = await page.evaluate(() => localStorage.getItem('body-doubling:token'));
+  const account = async () => (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json();
+
+  // Holds the first save of each kind until the second one has been answered.
+  const holdFirst = async (url, change) => {
+    let release, count = 0;
+    const second = new Promise(resolve => { release = resolve; });
+    const done = [];
+    await page.route('**' + url, async route => {
+      const first = ++count === 1;
+      if (first) await second;
+      const response = await route.fetch();
+      await route.fulfill({ response });
+      done.push(first ? 'first' : 'second');
+      if (!first) release();
+    });
+    await change();
+    for (let i = 0; i < 80 && done.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(done, ['second', 'first'], url + ' saves were reordered');
+    await page.unroute('**' + url);
+  };
+
+  await page.click('#look');
+  await holdFirst('/api/me/look', async () => {
+    await page.click('[data-shirt="1"]');
+    await page.click('[data-shirt="3"]');
+  });
+  assert.equal((await account()).look.shirt, 3);
+
+  await holdFirst('/api/me/name', async () => {
+    await setMyName(page, '旧名字');
+    await setMyName(page, '新名字');
+  });
+  assert.equal((await account()).name, '新名字');
+
+  await holdFirst('/api/me/rooms', async () => {
+    for (const name of ['旧房间', '新房间']) {
+      await page.fill('#room-name', name);
+      await page.press('#room-name', 'Enter');
+    }
+  });
+  assert.equal((await account()).rooms.find(room => '/r/' + room.code === path).name, '新房间');
+
+  // Another page starts its own count, so its changes are not mistaken for old ones.
+  const other = await open(two, path);
+  await other.waitForSelector('#room-view:not([hidden])');
+  await other.click('#look');
+  await other.click('[data-shirt="0"]');
+  for (let i = 0; i < 40 && (await account()).look.shirt !== 0; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal((await account()).look.shirt, 0);
+});
+
 test('no console errors', { skip }, () => {
   for (const page of users) assert.deepEqual(page.errors, []);
 });

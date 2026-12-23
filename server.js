@@ -171,6 +171,25 @@ async function signedIn(request, response) {
   return account;
 }
 
+// Quick changes are separate requests and can arrive in any order. Each page
+// numbers its saves (X-Save: "<page id>.<number>"); saves to one thing run one
+// at a time, and one older than the last from the same page is skipped.
+const saves = new Map();
+function saveInOrder(request, account, thing, write) {
+  const [, page, number] = /^([a-f0-9]{16})\.(\d{1,15})$/.exec(request.headers['x-save'] ?? '') ?? [];
+  const key = account + ' ' + thing;
+  const entry = saves.get(key) ?? { last: new Map(), queue: Promise.resolve() };
+  saves.set(key, entry);
+  entry.used = Date.now();
+  const run = entry.queue.then(async () => {
+    if (page && Number(number) < (entry.last.get(page) ?? 0)) return;
+    await write();
+    if (page) entry.last.set(page, Number(number));
+  });
+  entry.queue = run.catch(() => {});
+  return run;
+}
+
 async function handleApi(request, response, path) {
   if (!sameOrigin(request)) return reply(response, 403);
   const method = request.method;
@@ -247,7 +266,7 @@ async function handleApi(request, response, path) {
     if (method !== 'PUT') return reply(response, 405);
     const data = await readJson(request, response);
     if (data === undefined) return;
-    await db.setName(account, cleanName(data?.name));
+    await saveInOrder(request, account, 'name', () => db.setName(account, cleanName(data?.name)));
     return reply(response, 204);
   }
   if (path === '/api/me/rooms') {
@@ -256,7 +275,7 @@ async function handleApi(request, response, path) {
     if (data === undefined) return;
     const room = cleanRoom(data);
     if (!room) return reply(response, 400);
-    await db.saveRoom(account, room);
+    await saveInOrder(request, account, 'room ' + room.code, () => db.saveRoom(account, room));
     return reply(response, 204);
   }
   if (path === '/api/me/look') {
@@ -265,7 +284,7 @@ async function handleApi(request, response, path) {
     if (data === undefined) return;
     const look = cleanLook(data);
     if (!look) return reply(response, 400);
-    await db.setLook(account, look);
+    await saveInOrder(request, account, 'look', () => db.setLook(account, look));
     return reply(response, 204);
   }
   if (path === '/api/me/self') {
@@ -279,7 +298,7 @@ async function handleApi(request, response, path) {
   const removing = /^\/api\/me\/rooms\/([a-f0-9]{24})$/.exec(path);
   if (removing) {
     if (method !== 'DELETE') return reply(response, 405);
-    await db.removeRoom(account, removing[1]);
+    await saveInOrder(request, account, 'room ' + removing[1], () => db.removeRoom(account, removing[1]));
     return reply(response, 204);
   }
   if (path === '/api/pair') {
@@ -426,6 +445,7 @@ setInterval(() => {
 setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of hits) if (now > entry.reset) hits.delete(key);
+  for (const [key, entry] of saves) if (now - entry.used > 10 * 60_000) saves.delete(key);
 }, 60_000).unref();
 
 db.setup().catch(error => console.error('Database setup failed:', error.message));

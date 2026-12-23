@@ -207,10 +207,15 @@ async function copyMyLink(say, input) {
 
 const roomPayload = room => ({ code: room.path.slice(3), name: room.name, last: room.last ?? 0, id: roomIdentity(room.path), auto: room.auto ?? null });
 
+// Numbers this page's saves, so the server can tell which of two is newer.
+const pageId = hex(8);
+let saveNumber = 0;
+
 async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (auth && token) headers.Authorization = 'Bearer ' + token;
+  if (method === 'PUT' || method === 'DELETE') headers['X-Save'] = pageId + '.' + ++saveNumber;
   return fetch(path, {
     method,
     headers,
