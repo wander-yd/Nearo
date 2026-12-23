@@ -1,6 +1,6 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
-import { camera, overHead, project, seats, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
+import { camera, overHead, project, spotFor, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 250; // fire and breathing
@@ -67,7 +67,7 @@ export function createRoom(wrap, settings) {
     }
     const size = enlarge / dpr, looking = camera(a, near());
     tops.forEach((top, i) => {
-      const [x, y] = project(looking, overHead(i, now.seats[i].cat));
+      const [x, y] = project(looking, overHead(spotFor(i, pictures ? null : now.seats[i]), now.seats[i].cat)); // stored pictures only show the usual spot;
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
       top.style.setProperty('--pixel', size * looking.zoom + 'px');
     });
@@ -170,10 +170,11 @@ export function createRoom(wrap, settings) {
       // Drawing without a graphics chip works but would keep the processor busy.
       if (window.roomForce !== 'live' && next.measure() > TOO_SLOW) return usePictures();
       live = next;
+      const useLive = () => { live = next; pictures = false; wrap.dataset.kind = 'live'; apply(); refresh(); };
+      // Phones, iPhones above all, take the graphics chip away from a page in the background and may give it back.
       next.canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); usePictures(); });
-      wrap.dataset.kind = 'live';
-      apply();
-      refresh();
+      next.canvas.addEventListener('webglcontextrestored', () => setTimeout(useLive)); // after three.js has set itself up again
+      useLive();
     } catch (error) {
       console.warn('Showing stored pictures of the room:', error.message);
       usePictures();

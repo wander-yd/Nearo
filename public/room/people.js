@@ -30,7 +30,7 @@ function hairCap(short, roll) {
 
 // slot is the seat (0 or 1). look: { hair: 'short' | 'long', shirt: 0-3 }, hairColours: [base, highlight].
 // pose: sit, focus, rest, eat, phone or laptop.
-export function person(slot, look, hairColours, pose) {
+export function person(slot, look, hairColours, pose, atDesk = false) {
   const [hair, highlight] = hairColours, top = shirts[look.shirt], trim = lighter(top, .22);
   const pants = look.hair === 'short' ? '#4a628c' : '#e9d9b8', shoes = '#8a5238';
   const roll = dice(11 + slot), root = new T.Group();
@@ -110,6 +110,7 @@ export function person(slot, look, hairColours, pose) {
   // what they hold
   const held = group(body), prop = (geometry, colour, at, name, options) => shape(geometry, colour, at, { to: held, id: 'p' + slot + name, ...options });
   let spoon;
+  if (atDesk) held.position.set(0, .2, .12); // on the desk instead of on their lap
   if (pose === 'sit') reach(-.35, .12, -.75, -.75);
   if (pose === 'rest') {
     reach(-.75, .22, -.75, -.75);
@@ -118,7 +119,7 @@ export function person(slot, look, hairColours, pose) {
     p.position.set(0, .4, .62);
   }
   if (pose === 'laptop') {
-    reach(-.55, .15, -.75, -.12);
+    reach(atDesk ? -.8 : -.55, .15, -.75, -.12);
     prop(new T.BoxGeometry(.98, .07, .6), '#a9bac8', [0, .3, .72], 'laptop');
     const lid = group(held, [0, .33, 1.02]);
     lid.rotation.x = .28;
@@ -126,7 +127,7 @@ export function person(slot, look, hairColours, pose) {
     shape(new T.BoxGeometry(.14, .14, .03), '#fff6e4', [0, .35, .035], { to: lid, id: 'detail' });
   }
   if (pose === 'focus') {
-    reach(-.55, .12, -.85, -.3);
+    reach(atDesk ? -.75 : -.55, .12, -.85, -.3);
     for (const s of [-1, 1]) {
       prop(new T.BoxGeometry(.52, .07, .74), '#a8483f', [s * .25, .36, .78], 'cover').rotation.set(.35, 0, s * .22);
       prop(new T.BoxGeometry(.46, .07, .66), '#fff6e4', [s * .24, .42, .78], 'page' + s).rotation.set(.35, 0, s * .22);

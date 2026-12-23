@@ -38,8 +38,18 @@ export function onWall(number, build) {
   wall = 0;
 }
 
+// Moves everything built inside so that the point `from` lands on `to`, then turns and scales it around there.
+let holder = null;
+export function moved(from, to, { turn = 0, size = [1, 1, 1] } = {}, build) {
+  const outer = group(scene, [to[0], 0, to[1]], turn);
+  holder = group(outer, [-from[0] * size[0], 0, -from[1] * size[2]]);
+  holder.scale.set(...size);
+  build();
+  holder = null;
+}
+
 // Options: id (object name), to (parent), flat (casts no shadow), own (moves by itself, so it is never merged).
-export function shape(geometry, colour, at, { id = 'n' + next, to = scene, flat = false, own = false, keepNormals = false } = {}) {
+export function shape(geometry, colour, at, { id = 'n' + next, to = holder ?? scene, flat = false, own = false, keepNormals = false } = {}) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry;
   if (!keepNormals) g.computeVertexNormals();
   const n = g.attributes.position.count, c = new T.Color(colour), number = numberFor(id);

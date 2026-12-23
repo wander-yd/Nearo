@@ -3,7 +3,7 @@ import { T, scene, material, group, discard } from './shapes.js';
 import { flicker, front, light } from './furniture.js';
 import { person, cat } from './people.js';
 import { Pixels, patch, FACE } from './pixels.js';
-import { camera, cushion, seats, FULL, SHEET } from './places.js';
+import { atDesk, camera, cushion, seats, spotFor, spots, FULL, SHEET } from './places.js';
 
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
@@ -30,7 +30,7 @@ const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, 
 
 // ---- who sits where
 const FORWARD = .35; // people sit a little towards the front of the cushion
-const sitting = seats.map(seat => ({ spot: group(scene, seat.at, seat.turn), key: '', who: null }));
+const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
 // who: { look, pose } for a person, { cat: true, asleep } for the cat, or null for an empty chair.
 export function seat(index, who) {
@@ -38,7 +38,10 @@ export function seat(index, who) {
   if (place.key === key) return false;
   if (place.who) discard(place.who.root);
   place.key = key;
-  place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, seats[index].hair, who.pose);
+  const name = spotFor(index, who);
+  place.at = spots[name].at;
+  place.spot.rotation.y = spots[name].turn;
+  place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, seats[index].hair, who.pose, atDesk(name));
   if (place.who) {
     place.who.root.position.set(0, who.cat ? .1 : cushion - .92 + .12, FORWARD);
     place.spot.add(place.who.root);
@@ -98,9 +101,9 @@ function stampFace(slot, w, h, size) {
 }
 
 // Whole-pixel positions, so a person keeps a clean shape at every angle.
-function snap(place, index, unit) {
+function snap(place, unit) {
   const { spot } = place;
-  spot.position.set(...seats[index].at);
+  spot.position.set(...place.at);
   const x = point.copy(spot.position).dot(right) * unit, y = point.dot(up) * unit;
   spot.position.addScaledVector(right, (Math.round(x) - x) / unit).addScaledVector(up, (Math.round(y) - y) / unit);
 }
@@ -122,7 +125,7 @@ export function draw({ angle, near, width, height, rough = false, shadows = true
   const shown = v => Math.min(1, Math.max(0, (v + .02) / .16)), c = Math.cos(angle), s = Math.sin(angle);
   walls.value.set(shown(c), shown(s), shown(-c), shown(-s));
   front.position.set(5 + 7.6 * Math.cos(angle + .2), 5.5, 5 + 7.6 * Math.sin(angle + .2));
-  sitting.forEach((place, i) => snap(place, i, unit));
+  sitting.forEach(place => snap(place, unit));
   scene.updateMatrixWorld(true);
   for (const i of [0, 1]) stampFace(i, w, h, zoom);
   pixels.tFace.needsUpdate = true;

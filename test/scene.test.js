@@ -62,12 +62,15 @@ test('every look, pose and cat draws, at every time of day', { timeout: 120_000 
     view.seat(0, null); view.seat(1, null); view.breathe(1);
     seen.empty = shot();
     for (const hair of ['short', 'long']) for (const pose of ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop']) add(hair + ' ' + pose, { look: { hair, shirt: 0 }, pose });
+    const { spotFor } = await import('/room/places.js');
+    const shared = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop'].flatMap(a => ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop'].filter(b => spotFor(0, { pose: a }) === spotFor(1, { pose: b })));
     for (const shirt of [1, 2, 3]) add('shirt ' + shirt, { look: { hair: 'short', shirt }, pose: 'sit' });
     for (const asleep of [false, true]) add('cat ' + asleep, { cat: true, asleep });
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
-    return { report: view.report, names: Object.keys(seen), different: new Set(Object.values(seen)).size, objects: objectCount() };
+    return { shared, report: view.report, names: Object.keys(seen), different: new Set(Object.values(seen)).size, objects: objectCount() };
   });
   assert.match(result.report.at(-1), /^0:1{7}$/, 'the full 3D version works: ' + result.report);
+  assert.deepEqual(result.shared, [], 'two people never share a spot');
   assert.equal(result.different, result.names.length, 'all of these look different: ' + result.names);
   assert.deepEqual(page.errors, []);
 });
@@ -95,6 +98,30 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await until(page, 'settings kept', () => document.querySelector('[data-turn=four]').getAttribute('aria-pressed') === 'true'
     && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-pressed') === 'true');
   assert.deepEqual(page.errors, []);
+});
+
+test('losing the graphics chip shows pictures, and getting it back returns to 3D', { timeout: 60_000 }, async () => {
+  const page = await newUser(withGl, { viewport: { width: 420, height: 800 } });
+  await page.addInitScript(() => {
+    window.roomForce = 'live';
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+      const context = original.call(this, kind, ...rest);
+      if (/webgl/.test(kind) && context) window.chip = context.getExtension('WEBGL_lose_context');
+      return context;
+    };
+  });
+  await page.goto(server.url + roomPath());
+  const kind = name => until(page, name, name => document.getElementById('scene').dataset.kind === name, name, 40_000);
+  await kind('live');
+  await page.evaluate(() => window.chip.loseContext());
+  await kind('pictures');
+  await sleep(500);
+  assert.ok(await colours(page) > 30);
+  await page.evaluate(() => window.chip.restoreContext());
+  await kind('live');
+  await sleep(1000);
+  assert.ok(await colours(page) > 30, 'the 3D room draws again');
 });
 
 test('without 3D the room shows stored pictures, which still turn', async () => {

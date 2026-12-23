@@ -1,6 +1,8 @@
 // Everything in the cabin that stays put, plus the fire and the lights.
-import { T, scene, shape, box, soft, drum, group, onWall, joinStill, dice } from './shapes.js';
-import { seats } from './places.js';
+import { T, scene, moved, shape, box, soft, drum, group, onWall, joinStill, dice } from './shapes.js';
+import { plan } from './places.js';
+const even = (n, tall = 1) => [n, tall, n]; // smaller, but as tall as before
+const byFire = build => moved([0, 2.6], [0, plan.fire], {}, build);
 
 const W = 10, H = 6.2; // size of the floor and height of the walls
 const wood = '#8a5a40', darkWood = '#6a4030', paleWood = '#a5734e', cream = '#efe4c8', brass = '#efb552';
@@ -36,7 +38,7 @@ onWall(1, () => {
   for (const h of [4.4, 3.0]) box(0, 6.3, h, .62, 2.9, .16, darkWood);
   for (const [i, [y, w, tall, colour]] of [[8.9, .24, .8, '#c85a4a'], [8.64, .2, .7, '#e0b050'], [8.34, .28, .85, '#4f7f9a'], [8.1, .2, .65, '#7a9a55'], [7.15, .5, .45, '#e8dcc0'], [6.6, .32, .7, '#5f8f6a']].entries()) box(.08, y, 4.56, .42, w, tall, colour, { id: 'book' + i % 3 });
   for (const [i, [y, w, tall, colour]] of [[8.5, .5, .6, '#6fa0b8'], [7.6, .6, .5, '#c98a4a'], [6.95, .25, .7, '#c85a4a'], [6.68, .25, .75, '#e8dcc0']].entries()) box(.08, y, 3.16, .42, w, tall, colour, { id: 'book' + i % 3 });
-  box(0, 1.5, 2.6, 1.1, 2.2, 3.5, '#8c7869'); // chimney
+  byFire(() => box(0, 1.5, 2.6, 1.1, 2.2, 3.5, '#8c7869')); // chimney
 });
 onWall(2, () => {
   buildWall(2, 'wallb', ['#9a7455', '#8e694b'], '#949d88', false);
@@ -59,9 +61,9 @@ onWall(3, () => {
   for (const h of [.5, 2.5]) box(W - .24, 7.05, h, .08, 1.5, 1.5, '#99683f', flat);
   box(W - .34, 7, 2.12, .16, .2, .2, brass, flat);
   // two coats on hooks
-  box(W - .16, 2.0, 4.0, .16, 3.2, .25, darkWood, flat);
-  soft(W - .62, 2.3, 2.2, .5, 1, 1.9, '#4a4857', .12, flat);
-  soft(W - .58, 3.75, 2.4, .46, .9, 1.7, '#efe6d6', .12, flat);
+  box(W - .16, 3.15, 4.0, .16, 3.2, .25, darkWood, flat);
+  soft(W - .62, 3.45, 2.2, .5, 1, 1.9, '#4a4857', .12, flat);
+  soft(W - .58, 4.9, 2.4, .46, .9, 1.7, '#efe6d6', .12, flat);
 });
 onWall(4, () => {
   buildWall(4, 'wallb', ['#9a7455', '#8e694b'], '#949d88', true);
@@ -74,25 +76,29 @@ onWall(4, () => {
 });
 
 // ---- fireplace
-box(0, 1, 0, 1.5, .6, 2.6, '#94806f');
-box(0, 3.6, 0, 1.5, .6, 2.6, '#94806f');
-box(0, 1.6, 1.95, 1.5, 2, .65, '#94806f');
-box(0, 1.6, 0, .5, 2, 1.95, '#33201c');
-box(.5, 1.6, 0, 1, 2, .12, '#4a3a36');
-box(-.02, 1, 0, .06, 3.2, 2.6, '#94806f', { flat: true }); // its back, seen once the wall has dissolved
-for (const [y, w] of [[1, .6], [3.6, .6]]) for (let row = 0; row < 7; row++) {
-  box(1.47, y + .03 + (row % 2) * .08, row * .37 + .03, .09, w - .14, .3, pick(['#a88f7e', '#7f6a5e', '#b59b8a'], row + Math.floor(y)), { id: 'stone' + (row + (y > 2 ? 8 : 0)) });
-}
-for (let k = 0; k < 6; k++) box(1.47, 1.55 + k * .35, 2.02, .09, .31, .46, pick(['#a88f7e', '#b59b8a', '#8a7466'], k), { id: 'arch' + k });
-soft(0, .8, 2.6, 1.8, 3.6, .26, wood, .05);
-for (const [y, turn] of [[2.25, .2], [2.75, -.25]]) drum(.13, .13, 1.3, 6, darkWood, [1.05, .25, 2.6]).rotation.set(Math.PI / 2, 0, turn);
-drum(.17, .19, .62, 7, cream, [.9, 3.17, 1.5]);
-shape(new T.ConeGeometry(.09, .28, 5), '#ffd060', [.9, 3.66, 1.5], { id: 'candle', flat: true });
-const flames = [[1, 2.6, 1.25, .42, '#ff7a22'], [1.1, 2.2, .8, .28, '#ff8a2a'], [1.1, 3, .85, .28, '#ff8a2a'], [1.28, 2.6, .75, .24, '#ffd95e']].map(([x, y, tall, r, colour], i) => {
-  const flame = shape(new T.ConeGeometry(r, tall, 6), colour, [x, .25 + tall / 2, y], { id: i === 3 ? 'flame2' : 'flame1', flat: true, own: true });
-  flame.userData.tall = tall;
-  return flame;
+let flames;
+byFire(() => {
+  box(0, 1, 0, 1.5, .6, 2.6, '#94806f');
+  box(0, 3.6, 0, 1.5, .6, 2.6, '#94806f');
+  box(0, 1.6, 1.95, 1.5, 2, .65, '#94806f');
+  box(0, 1.6, 0, .5, 2, 1.95, '#33201c');
+  box(.5, 1.6, 0, 1, 2, .12, '#4a3a36');
+  box(-.02, 1, 0, .06, 3.2, 2.6, '#94806f', { flat: true }); // its back, seen once the wall has dissolved
+  for (const [y, w] of [[1, .6], [3.6, .6]]) for (let row = 0; row < 7; row++) {
+    box(1.47, y + .03 + (row % 2) * .08, row * .37 + .03, .09, w - .14, .3, pick(['#a88f7e', '#7f6a5e', '#b59b8a'], row + Math.floor(y)), { id: 'stone' + (row + (y > 2 ? 8 : 0)) });
+  }
+  for (let k = 0; k < 6; k++) box(1.47, 1.55 + k * .35, 2.02, .09, .31, .46, pick(['#a88f7e', '#b59b8a', '#8a7466'], k), { id: 'arch' + k });
+  soft(0, .8, 2.6, 1.8, 3.6, .26, wood, .05);
+  for (const [y, turn] of [[2.25, .2], [2.75, -.25]]) drum(.13, .13, 1.3, 6, darkWood, [1.05, .25, 2.6]).rotation.set(Math.PI / 2, 0, turn);
+  drum(.17, .19, .62, 7, cream, [.9, 3.17, 1.5]);
+  shape(new T.ConeGeometry(.09, .28, 5), '#ffd060', [.9, 3.66, 1.5], { id: 'candle', flat: true });
+  flames = [[1, 2.6, 1.25, .42, '#ff7a22'], [1.1, 2.2, .8, .28, '#ff8a2a'], [1.1, 3, .85, .28, '#ff8a2a'], [1.28, 2.6, .75, .24, '#ffd95e']].map(([x, y, tall, r, colour], i) => {
+    const flame = shape(new T.ConeGeometry(r, tall, 6), colour, [x, .25 + tall / 2, y], { id: i === 3 ? 'flame2' : 'flame1', flat: true, own: true });
+    flame.userData.tall = tall;
+    return flame;
+  });
 });
+
 export function flicker(t) {
   flames.forEach((flame, i) => {
     const s = 1 + .16 * Math.sin(t * .9 + i * 1.9);
@@ -103,97 +109,121 @@ export function flicker(t) {
 
 // ---- rug: a border, a row of diamonds along it and a medallion under the table
 {
-  const flat = { flat: true, id: 'rug' }, x = 2.2, y = 2.9, dx = 5.9, dy = 5.5;
+  const flat = { flat: true, id: 'rug' }, [x, y, dx, dy] = plan.rug, many = length => Math.round((length - 1.3) / .76);
   const layer = (inset, h, colour) => box(x + inset, y + inset, h, dx - 2 * inset, dy - 2 * inset, .04, colour, flat);
   layer(0, 0, '#7c2c38'); layer(.18, .02, '#e2c08c'); layer(.3, .04, '#a53d3d'); layer(1.0, .06, '#e2c08c'); layer(1.12, .08, '#7c2c38');
   const diamond = (cx, cy, size, h, colour) => { const d = box(-size / 2, -size / 2, 0, size, size, .04, colour, flat); d.position.set(cx, h, cy); d.rotation.y = Math.PI / 4; };
-  for (let k = 0; k < 7; k++) for (const side of [.65, dy - .65]) diamond(x + .65 + k * (dx - 1.3) / 6, y + side, .42, .09, k % 2 ? '#e2c08c' : '#4f7f7a');
-  for (let k = 1; k < 6; k++) for (const side of [.65, dx - .65]) diamond(x + side, y + .65 + k * (dy - 1.3) / 6, .42, .09, k % 2 ? '#e2c08c' : '#4f7f7a');
+  for (let k = 0, n = many(dx); k <= n; k++) for (const side of [.65, dy - .65]) diamond(x + .65 + k * (dx - 1.3) / n, y + side, .42, .09, k % 2 ? '#e2c08c' : '#4f7f7a');
+  for (let k = 1, n = many(dy); k < n; k++) for (const side of [.65, dx - .65]) diamond(x + side, y + .65 + k * (dy - 1.3) / n, .42, .09, k % 2 ? '#e2c08c' : '#4f7f7a');
 }
 
 // ---- side table and lamp
-soft(8.2, .5, 0, 1.2, 1.2, 1.2, '#8f6040', .05);
-box(8.35, 1.68, .62, .9, .06, .4, paleWood);
-drum(.08, .2, .75, 7, darkWood, [8.8, 1.57, 1.1]);
-drum(.34, .58, .8, 9, '#ffeeb0', [8.8, 2.3, 1.1], { id: 'shade', flat: true });
+moved([8.8, 1.1], plan.lamp.at, { size: even(plan.lamp.size) }, () => {
+  soft(8.2, .5, 0, 1.2, 1.2, 1.2, '#8f6040', .05);
+  box(8.35, 1.68, .62, .9, .06, .4, paleWood);
+  drum(.08, .2, .75, 7, darkWood, [8.8, 1.57, 1.1]);
+  drum(.34, .58, .8, 9, '#ffeeb0', [8.8, 2.3, 1.1], { id: 'shade', flat: true });
+});
 
 // ---- cabinet with a tape radio
-soft(.2, 5.2, 0, 1.2, 3, 1.35, '#8f6040', .05);
-for (const y of [5.35, 6.75]) box(1.37, y, .2, .06, 1.25, .95, paleWood);
-soft(.4, 5.7, 1.35, .8, 2.1, 1.15, '#d8c8a0', .08);
-for (const [y, colour] of [[6.2, '#b5473f'], [7.3, '#3a2624']]) {
-  drum(.34, .34, .08, 10, colour, [1.22, 2.05, y]).rotation.z = Math.PI / 2;
-  drum(.12, .12, .1, 8, '#fff6e4', [1.24, 2.05, y]).rotation.z = Math.PI / 2;
-}
-box(1.18, 5.95, 1.5, .05, 1.6, .1, '#3a2624');
+moved([.8, 6.7], plan.radio.at, { size: [1, 1, plan.radio.size] }, () => {
+  soft(.2, 5.2, 0, 1.2, 3, 1.35, '#8f6040', .05);
+  for (const y of [5.35, 6.75]) box(1.37, y, .2, .06, 1.25, .95, paleWood);
+  soft(.4, 5.7, 1.35, .8, 2.1, 1.15, '#d8c8a0', .08);
+  for (const [y, colour] of [[6.2, '#b5473f'], [7.3, '#3a2624']]) {
+    drum(.34, .34, .08, 10, colour, [1.22, 2.05, y]).rotation.z = Math.PI / 2;
+    drum(.12, .12, .1, 8, '#fff6e4', [1.24, 2.05, y]).rotation.z = Math.PI / 2;
+  }
+  box(1.18, 5.95, 1.5, .05, 1.6, .1, '#3a2624');
+});
 
 // ---- sofa, with a checked blanket over the armrest
 const pillow = (at, turn) => { const p = soft(-.4, -.12, -.4, .8, .24, .8, brass, .1, { id: 'pillow' }); p.position.set(...at); p.rotation.set(...turn); };
-soft(2.3, .3, 0, 5, .75, 2.15, '#8a5a9a', .18);
-for (const x of [2.5, 4.75]) soft(x, .8, .2, 2.35, 1.7, .72, '#9a69ab');
-for (const x of [2.05, 6.95]) soft(x, .3, 0, .6, 2.25, 1.35, '#8a5a9a', .16);
-pillow([3.1, 1.0, 1.25], [-.35, .3, -.2]);
-{
-  const check = (i, k) => (i % 2 && k % 2 ? '#a8483f' : i % 2 || k % 2 ? '#d58a70' : '#f3e3c3'), blanket = { id: 'blanket' };
-  for (let i = 0; i < 5; i++) {
-    const y = 1.0 + i * .24;
-    for (let k = 0; k < 3; k++) box(6.9 + k * .24, y, 1.34, .24, .24, .07, check(i, k), blanket);
-    for (let k = 0; k < 4; k++) { // hanging down both sides
-      box(7.55, y, 1.17 - k * .24, .07, .24, .24, check(i, k + 1), blanket);
-      if (k < 2) box(6.86, y, 1.17 - k * .24, .07, .24, .24, check(i, k + 1), blanket);
+moved([4.8, 1.375], plan.sofa.at, { size: [4.6 / 5.5, 1, 1] }, () => {
+  soft(2.3, .3, 0, 5, .75, 2.15, '#8a5a9a', .18);
+  for (const x of [2.5, 4.75]) soft(x, .8, .2, 2.35, 1.7, .72, '#9a69ab');
+  for (const x of [2.05, 6.95]) soft(x, .3, 0, .6, 2.25, 1.35, '#8a5a9a', .16);
+  pillow([3.1, 1.0, 1.25], [-.35, .3, -.2]);
+  {
+    const check = (i, k) => (i % 2 && k % 2 ? '#a8483f' : i % 2 || k % 2 ? '#d58a70' : '#f3e3c3'), blanket = { id: 'blanket' };
+    for (let i = 0; i < 5; i++) {
+      const y = 1.0 + i * .24;
+      for (let k = 0; k < 3; k++) box(6.9 + k * .24, y, 1.34, .24, .24, .07, check(i, k), blanket);
+      for (let k = 0; k < 4; k++) { // hanging down both sides
+        box(7.55, y, 1.17 - k * .24, .07, .24, .24, check(i, k + 1), blanket);
+        if (k < 2) box(6.86, y, 1.17 - k * .24, .07, .24, .24, check(i, k + 1), blanket);
+      }
     }
   }
-}
+});
 
-// ---- an armchair for each person
-for (const { at, turn, chair: [frame, cushion] } of seats) {
-  const to = group(scene, at, turn);
+// ---- an armchair by the fire
+{
+  const to = group(scene, [plan.chair.at[0], 0, plan.chair.at[1]], plan.chair.turn), frame = '#56748c';
   soft(-1.075, -1.1, 0, 2.2, .6, 1.95, frame, .16, { to });
-  soft(-.875, -.7, .15, 1.8, 1.7, .65, cushion, .13, { to });
+  soft(-.875, -.7, .15, 1.8, 1.7, .65, '#6b8ca4', .13, { to });
   for (const x of [-1.325, .825]) soft(x, -1.1, 0, .5, 2.2, 1.2, frame, .14, { to });
 }
 
-// ---- coffee table with a laptop, hot cocoa and snacks
-for (const [x, y] of [[3.65, 4.15], [6.3, 4.15], [3.65, 5.7], [6.3, 5.7]]) box(x, y, 0, .25, .25, .85, '#5e3b2a', { id: 'tableleg' });
-soft(3.5, 4, .85, 3.2, 2.1, .2, '#a87650', .05);
-const TOP = 1.05;
-for (const [x, y, colour] of [[5.85, 5.45, '#c85a4a'], [4.35, 5.6, '#5f8fa8']]) { // a mug each
-  drum(.25, .21, .44, 8, colour, [x, TOP + .22, y]);
-  drum(.2, .2, .02, 8, darkWood, [x, TOP + .44, y], { flat: true });
-  shape(new T.TorusGeometry(.13, .05, 4, 7), colour, [x + .26, TOP + .22, y - .05]);
-  for (const [a, b] of [[-.05, .02], [.07, -.06]]) box(x + a - .06, y + b - .06, TOP + .43, .12, .12, .1, '#fff6e4', { id: 'detail', flat: true });
-}
-drum(.62, .5, .1, 10, '#f3ead6', [5.1, TOP + .05, 4.75]); // a plate of cookies
-for (const [x, y, h] of [[4.85, 4.65, .13], [5.3, 4.6, .13], [5.12, 4.98, .13], [5.08, 4.74, .24]]) drum(.21, .21, .11, 8, '#c98a4a', [x, TOP + h, y], { id: 'cookie' + h });
-for (const [x, y] of [[5.02, 4.7], [5.2, 4.82], [5.3, 4.56]]) box(x, y, TOP + .27, .07, .07, .05, '#5a3426', { flat: true });
-drum(.36, .24, .28, 9, '#7a9a55', [3.98, TOP + .14, 4.6]); // a bowl of strawberries
-for (const [x, y] of [[3.86, 4.5], [4.1, 4.52], [3.98, 4.74]]) shape(new T.IcosahedronGeometry(.15, 0), '#d8453f', [x, TOP + .3, y]);
+// ---- coffee table with hot cocoa and snacks
+moved([5.1, 5.05], plan.table.at, { size: even(plan.table.size) }, () => {
+  for (const [x, y] of [[3.65, 4.15], [6.3, 4.15], [3.65, 5.7], [6.3, 5.7]]) box(x, y, 0, .25, .25, .85, '#5e3b2a', { id: 'tableleg' });
+  soft(3.5, 4, .85, 3.2, 2.1, .2, '#a87650', .05);
+  const TOP = 1.05;
+  for (const [x, y, colour] of [[5.85, 5.45, '#c85a4a'], [4.35, 5.6, '#5f8fa8']]) { // a mug each
+    drum(.25, .21, .44, 8, colour, [x, TOP + .22, y]);
+    drum(.2, .2, .02, 8, darkWood, [x, TOP + .44, y], { flat: true });
+    shape(new T.TorusGeometry(.13, .05, 4, 7), colour, [x + .26, TOP + .22, y - .05]);
+    for (const [a, b] of [[-.05, .02], [.07, -.06]]) box(x + a - .06, y + b - .06, TOP + .43, .12, .12, .1, '#fff6e4', { id: 'detail', flat: true });
+  }
+  drum(.62, .5, .1, 10, '#f3ead6', [5.1, TOP + .05, 4.75]); // a plate of cookies
+  for (const [x, y, h] of [[4.85, 4.65, .13], [5.3, 4.6, .13], [5.12, 4.98, .13], [5.08, 4.74, .24]]) drum(.21, .21, .11, 8, '#c98a4a', [x, TOP + h, y], { id: 'cookie' + h });
+  for (const [x, y] of [[5.02, 4.7], [5.2, 4.82], [5.3, 4.56]]) box(x, y, TOP + .27, .07, .07, .05, '#5a3426', { flat: true });
+  drum(.36, .24, .28, 9, '#7a9a55', [3.98, TOP + .14, 4.6]); // a bowl of strawberries
+  for (const [x, y] of [[3.86, 4.5], [4.1, 4.52], [3.98, 4.74]]) shape(new T.IcosahedronGeometry(.15, 0), '#d8453f', [x, TOP + .3, y]);
+});
 
 // ---- a small stack of books on the floor
 for (const [i, colour] of ['#4f7f9a', '#e0b050', '#a8483f'].entries()) {
   const b = box(-.45, -.32, 0, .9 - i * .08, .64, .17, colour);
-  b.position.set(3.5 + i * .04, .085 + i * .17, 9.25 - i * .02);
+  b.position.set(plan.books[0] + i * .04, .085 + i * .17, plan.books[1] - i * .02);
   b.rotation.y = .3 - i * .28;
 }
 
-// ---- two pairs of shoes under the coats
-for (const [y, colour, sole] of [[2.1, '#33323c', '#77758a'], [3.05, '#efe6d6', '#c9a27a']]) for (const s of [0, .36]) {
+// ---- two pairs of shoes under the coats, next to the door
+for (const [y, colour, sole] of [[4.05, '#33323c', '#77758a'], [5, '#efe6d6', '#c9a27a']]) for (const s of [0, .36]) {
   box(8.95, y + s, 0, .74, .27, .1, sole, { flat: true });
   soft(8.97, y + s + .01, .08, .7, .25, .2, colour, .05);
   soft(9.35, y + s + .01, .2, .3, .25, .22, colour, .05);
 }
 
 // ---- plant
-drum(.52, .38, .85, 8, '#b5653f', [1.2, .42, 9.1]);
-drum(.6, .6, .2, 8, '#c97a50', [1.2, .88, 9.1]);
-for (let k = 0; k < 11; k++) {
-  const leaf = new T.ConeGeometry(.2, 1.9 + roll() * .7, 4);
-  leaf.scale(1, 1, .35);
-  leaf.translate(0, 1.05, 0);
-  const mesh = shape(leaf, k % 3 ? '#4f8a4a' : '#77b058', [1.2, .85, 9.1], { id: 'leaf' + k % 5 });
-  mesh.rotation.order = 'YXZ';
-  mesh.rotation.set(k < 2 ? .12 : .45 + (k % 3) * .16, k * 2.4, 0);
-}
+moved([1.2, 9.1], plan.plant.at, { size: even(plan.plant.size, plan.plant.size) }, () => {
+  drum(.52, .38, .85, 8, '#b5653f', [1.2, .42, 9.1]);
+  drum(.6, .6, .2, 8, '#c97a50', [1.2, .88, 9.1]);
+  for (let k = 0; k < 11; k++) {
+    const leaf = new T.ConeGeometry(.2, 1.9 + roll() * .7, 4);
+    leaf.scale(1, 1, .35);
+    leaf.translate(0, 1.05, 0);
+    const mesh = shape(leaf, k % 3 ? '#4f8a4a' : '#77b058', [1.2, .85, 9.1], { id: 'leaf' + k % 5 });
+    mesh.rotation.order = 'YXZ';
+    mesh.rotation.set(k < 2 ? .12 : .45 + (k % 3) * .16, k * 2.4, 0);
+  }
+});
+
+// ---- a desk for two, with a stool each
+moved([0, 0], plan.desk.at, {}, () => {
+  soft(-2.2, -.65, 1.3, 4.4, 1.3, .2, '#a87650', .05);
+  for (const x of [-2.05, 1.8]) box(x, -.5, 0, .25, 1, 1.3, '#5e3b2a', { id: 'tableleg' });
+  box(-1.8, .35, .75, 3.6, .1, .5, '#8f6040', { id: 'tableleg' });
+  for (const [x, colour] of [[-1.05, '#74a78e'], [1.05, '#6b8ca4']]) {
+    drum(.42, .5, .72, 8, '#8f6040', [x, .36, -1.35], { id: 'stool' + x });
+    drum(.54, .54, .2, 10, colour, [x, .82, -1.35], { id: 'seat' + x });
+  }
+  drum(.2, .17, .36, 8, '#5f8fa8', [-.05, 1.68, .15], { id: 'pens' }); // pens
+  for (const [x, colour] of [[-.12, '#e0b050'], [.04, '#c85a4a']]) box(x, .1, 1.7, .07, .07, .5, colour, { id: 'detail', flat: true });
+  for (const [k, colour] of ['#a8483f', '#4f7f9a'].entries()) box(1.45 + k * .05, 0, 1.5 + k * .13, .6, .45, .13, colour);
+});
 
 joinStill(scene);
 
@@ -206,12 +236,12 @@ Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, n
 sun.shadow.bias = -.0012;
 sun.shadow.normalBias = .05;
 const fire = new T.PointLight('#ffffff', 26, 0, 1.35), lamp = new T.PointLight('#ffffff', 11, 0, 1.5);
-fire.position.set(2.5, 1.7, 2.8);
+fire.position.set(2.5, 1.7, plan.fire + .2);
 fire.castShadow = true;
 fire.shadow.mapSize.set(256, 256);
 fire.shadow.bias = -.004;
 fire.shadow.normalBias = .05;
-lamp.position.set(8.9, 2.6, 1.75);
+lamp.position.set(plan.lamp.at[0] - .3, 2.6, plan.lamp.at[1] + .65);
 export const front = new T.PointLight('#ffffff', 15, 0, 1.5); // a soft light that turns with the view
 scene.add(sky, sun, sun.target, fire, lamp, front);
 
