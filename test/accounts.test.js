@@ -2,7 +2,7 @@
 // otherwise these tests are skipped. The tables are created by the server.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, newUser, roomPath, seatLook, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run account tests';
@@ -50,7 +50,7 @@ const ownSeat = page => page.evaluate(() => (/^(你|You)/.test(document.querySel
 test('a linked device takes the account\'s look and personal link', { skip }, async () => {
   const one = await device(), two = await device();
   const room = await open(one, roomPath());
-  await room.waitForSelector('#room-view:not([hidden])');
+  await roomReady(room);
   await room.click('#look');
   await room.click('[data-hair=long]');
   await room.click('[data-shirt="2"]');
@@ -65,7 +65,7 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   };
   assert.equal(await self(two), await self(one), 'same person on both devices');
   const page = await open(two, roomPath());
-  await page.waitForSelector('#room-view:not([hidden])');
+  await roomReady(page);
   assert.equal(await seatLook(page, await ownSeat(page)), 'long #7fa6c9');
   // The page closes right after the change: the save has to outlive it (keepalive).
   await page.click('#look');
@@ -78,7 +78,7 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   assert.deepEqual(await saved(), { hair: 'short', shirt: 3 }, 'the account has the new look');
 
   const back = await open(one, roomPath());
-  await back.waitForSelector('#room-view:not([hidden])');
+  await roomReady(back);
   assert.equal(await seatLook(back, await ownSeat(back)), 'short #e0a066');
   await back.close();
 });
@@ -95,8 +95,9 @@ test('whether a room name is automatic follows the account', { skip }, async () 
   await page.close();
 
   const stored = async context => {
+    await new Promise(resolve => setTimeout(resolve, 1000)); // let the last save reach the server
     const list = await open(context, '/?list');
-    await list.waitForTimeout(1000);
+    await list.waitForSelector('#rooms-view:not([hidden])'); // shown once the account has synced
     const room = await list.evaluate(p => JSON.parse(localStorage.getItem('body-doubling:rooms')).find(r => r.path === p), path);
     await list.close();
     return room;
@@ -108,7 +109,7 @@ test('whether a room name is automatic follows the account', { skip }, async () 
   await page.close();
 
   page = await open(one, path);
-  await page.waitForSelector('#room-view:not([hidden])');
+  await roomReady(page);
   await page.fill('#room-name', '读书会');
   await page.press('#room-name', 'Enter');
   await page.waitForTimeout(500);
@@ -123,7 +124,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
   await link(one, two);
   const path = roomPath();
   const page = await open(one, path);
-  await page.waitForSelector('#room-view:not([hidden])');
+  await roomReady(page);
   const token = await page.evaluate(() => localStorage.getItem('body-doubling:token'));
   const account = async () => (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json();
 
@@ -169,7 +170,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
 
   // Another page starts its own count, so its changes are not mistaken for old ones.
   const other = await open(two, path);
-  await other.waitForSelector('#room-view:not([hidden])');
+  await roomReady(other);
   await other.click('#look');
   await other.click('[data-shirt="0"]');
   for (let i = 0; i < 40 && (await account()).look.shirt !== 0; i++) await new Promise(resolve => setTimeout(resolve, 50));

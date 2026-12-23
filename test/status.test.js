@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { launch, mySeat, newUser, output, roomPath, setMyName, startServer, until } from './helpers.js';
+import { launch, mySeat, newUser, output, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -70,7 +70,7 @@ test('the clock shows only for a focus and its break, then the status comes back
   const page = await user({ viewport: { width: 390, height: 844 } });
   const path = roomPath();
   await page.goto(server.url + path);
-  await page.waitForSelector('#start:visible');
+  await roomReady(page);
   assert.ok(await page.isHidden('#timer'), 'no clock before a focus');
   await pick(page, 'rest');
   await page.screenshot({ path: join(output, 'ui-status-phone.png'), fullPage: true });
@@ -99,6 +99,7 @@ test('the clock shows only for a focus and its break, then the status comes back
 test('picking a status during a break ends the break', async () => {
   const page = await user();
   await page.goto(server.url + roomPath());
+  await roomReady(page);
   await page.click('#start');
   await page.click('#start');
   await until(page, 'break', () => document.getElementById('phase').textContent === '休息中');

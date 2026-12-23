@@ -1,7 +1,7 @@
 // Personal links (/f/...), the welcome page and old room links.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, newUser, roomPath, startServer } from './helpers.js';
+import { launch, newUser, roomPath, roomReady, startServer } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -91,7 +91,7 @@ test('old /r/ links still open their room, and the room list copies the link', a
   const page = await user();
   const room = server.url + roomPath();
   await page.goto(room);
-  await page.waitForSelector('#room-view:not([hidden])');
+  await roomReady(page);
   const link = await linkOf(page);
   await page.goto(server.url + '/?list');
   assert.equal(await page.textContent('#list-new-room'), '复制我的链接');
