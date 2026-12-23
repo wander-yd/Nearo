@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { launch, newUser, output, roomPath, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, output, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -59,7 +59,7 @@ test('on a phone, the room fills the width and long captions wrap', async () => 
 test('your name is edited in your own caption', async () => {
   const page = await user(desktop);
   await page.goto(server.url + roomPath());
-  await page.waitForSelector('#room-view:not([hidden])');
+  await roomReady(page);
   const inMine = await page.evaluate(() => {
     const label = document.querySelector('.my-name');
     const seat = label.closest('.seat');
@@ -75,7 +75,7 @@ test('your name is edited in your own caption', async () => {
 test('a break counts down and offers to start focus early', async () => {
   const page = await user(desktop);
   await page.goto(server.url + roomPath());
-  await page.waitForSelector('#room-view:not([hidden])');
+  await roomReady(page);
   await page.click('#start');
   await until(page, 'focusing', () => document.getElementById('phase').textContent === '专注中');
   await page.click('#start');

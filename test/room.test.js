@@ -1,7 +1,7 @@
 // Two people in a room: looks reach the friend, and rooms take the friend's name.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, mySeat, newUser, roomPath, seatLook, setMyName, startServer, until } from './helpers.js';
+import { launch, mySeat, newUser, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -125,7 +125,7 @@ test('a cat keeps you company while the friend is away, and follows your state',
   const path = roomPath();
   const a = await user();
   await a.goto(server.url + path);
-  await a.waitForSelector('#room-view:not([hidden])');
+  await roomReady(a);
   const seat = await a.evaluate(() => (document.querySelector('#seat0-name').textContent.match(/^(你|You)/) ? 0 : 1));
   const petOn = (i, state) => until(a, 'cat ' + state, ([i, state]) => document.getElementById('seat' + i + '-scene').dataset.pet === state, [i, state]);
   await petOn(1 - seat, 'idle');

@@ -105,6 +105,12 @@ export async function until(page, label, fn, arg, timeout = 8000) {
   }
 }
 
+// The room is in the page from the start, but its buttons do nothing until the
+// app has started, which can take a while with an account to sync. The first
+// render comes after every button is wired up and fills in the captions.
+export const roomReady = page => until(page, 'the room to start', () =>
+  !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== '');
+
 // Sets the name a person shows to their friend.
 export async function setMyName(page, name) {
   await page.fill('#my-name', name);
