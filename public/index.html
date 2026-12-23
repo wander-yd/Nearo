@@ -70,9 +70,10 @@
       </div>
       <div id="react-menu" role="menu" tabindex="-1" aria-label="和朋友互动" data-i18n-label="reactMenu" hidden><button role="menuitem" data-kind="wave" aria-label="挥手" data-i18n-label="wave">👋</button><button role="menuitem" data-kind="heart" aria-label="送爱心" data-i18n-label="heart">❤️</button></div>
     </section>
+    <div id="status-row" class="status-row" role="group" aria-label="你在做什么" data-i18n-label="statusAria"><button class="subtle" data-status="here"><span aria-hidden="true">🙂</span> <span class="label" data-i18n="statusHere">在这里</span></button><button class="subtle" data-status="rest"><span aria-hidden="true">🛋️</span> <span class="label" data-i18n="statusRest">休息</span></button><button class="subtle" data-status="eat"><span aria-hidden="true">🍜</span> <span class="label" data-i18n="statusEat">吃东西</span></button><button class="subtle" data-status="phone"><span aria-hidden="true">📱</span> <span class="label" data-i18n="statusPhone">玩手机</span></button><button class="subtle" data-status="laptop"><span aria-hidden="true">💻</span> <span class="label" data-i18n="statusLaptop">用电脑</span></button></div>
     <section class="clock" aria-label="专注计时器" data-i18n-label="timerAria">
       <div id="phase" aria-live="polite"></div>
-      <div id="timer" translate="no" role="timer" aria-label="剩余时间" data-i18n-label="remaining">25:00</div>
+      <div id="timer" translate="no" role="timer" aria-label="剩余时间" data-i18n-label="remaining" hidden></div>
       <button id="start">开始专注</button>
       <span id="together" data-i18n="together" hidden>🔗 一起专注中</span>
     </section>

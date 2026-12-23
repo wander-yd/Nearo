@@ -173,3 +173,12 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
 @keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
 @keyframes bat { from { transform: translateY(0) rotate(0); } to { transform: translateY(-5px) rotate(-12deg); } }
 @keyframes roll { from { transform: translateX(-2px) rotate(-20deg); } to { transform: translateX(3px) rotate(25deg); } }
+
+/* What you are doing while no timer runs. The mini window shows only the icons. */
+.status-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+.status-row[hidden], #timer[hidden] { display: none; }
+.status-row button { padding: 8px 12px; }
+.status-row button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 1px; }
+.mini .status-row { gap: 6px; margin-top: 6px; }
+.mini .status-row button { min-height: 32px; padding: 4px 9px; }
+.mini .status-row .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

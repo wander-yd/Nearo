@@ -8,7 +8,9 @@ const strings = {
     pip: '小窗', invite: '复制我的链接', roomAria: '双人房间', reactMenu: '和朋友互动',
     wave: '挥手', heart: '送爱心', you: '你', friend: '朋友', myName: '你的名字',
     youNamed: name => name + '（你）', namedHere: name => name + ' 在线',
-    idle: '在这里', focus: '专注中', break: '休息中', phone: '离开了页面', offline: '离线',
+    statusAria: '你在做什么', statusHere: '在这里', statusRest: '休息', statusEat: '吃东西', statusPhone: '玩手机', statusLaptop: '用电脑',
+    minutes: n => n + ' 分钟', hours: (h, m) => h + ' 小时' + (m ? ' ' + m + ' 分钟' : ''),
+    focus: '专注中', break: '休息中', phone: '离开了页面',
     youTag: '（你）', startEarly: '提早开始专注',
     pet: '小猫', petIdle: '陪着你', petFocus: '在你旁边睡觉', petBreak: '陪你玩', friendOffline: name => name + ' 离线',
     timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
@@ -40,7 +42,9 @@ const strings = {
     pip: 'Mini window', invite: 'Copy my link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
     wave: 'Wave', heart: 'Send a heart', you: 'You', friend: 'Friend', myName: 'Your name',
     youNamed: name => name + ' (you)', namedHere: name => name + ' is here',
-    idle: 'Around', focus: 'Focusing', break: 'On a break', phone: 'Stepped away', offline: 'Offline',
+    statusAria: 'What you are doing', statusHere: 'Here', statusRest: 'Resting', statusEat: 'Eating', statusPhone: 'On the phone', statusLaptop: 'On the laptop',
+    minutes: n => n + ' min', hours: (h, m) => h + ' h' + (m ? ' ' + m + ' min' : ''),
+    focus: 'Focusing', break: 'On a break', phone: 'Stepped away',
     youTag: '(you)', startEarly: 'Start focus now',
     pet: 'Kitty', petIdle: 'Keeping you company', petFocus: 'Napping beside you', petBreak: 'Playing with you', friendOffline: name => name + ' is offline',
     timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
@@ -481,6 +485,16 @@ function stateFor(deadline, now) {
   return now - deadline < breakLength ? 'break' : 'idle';
 }
 
+// ---- Statuses: what someone is doing while no timer runs.
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', phone: 'statusPhone', laptop: 'statusLaptop' };
+const cleanStatus = value => (Object.hasOwn(statusLabels, value ?? '') ? value : 'here');
+
+function elapsed(ms) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return '';
+  return minutes < 60 ? t('minutes', minutes) : t('hours', Math.floor(minutes / 60), minutes % 60);
+}
+
 // Remember what we last wrote instead of reading the DOM back: browser
 // translation replaces the text, and rewriting it makes labels flicker.
 let written = new WeakMap();
@@ -627,7 +641,12 @@ function showRoomList(rooms) {
       if (other) {
         const state = stateFor(other.end, now);
         if (other.away && state === 'focus') text = t('phone');
-        else text = (other.name ? t('namedHere', other.name) : t('someone')) + ' · ' + t(state);
+        else {
+          text = other.name ? t('namedHere', other.name) : t('someone');
+          const status = cleanStatus(other.status);
+          if (state !== 'idle') text += ' · ' + t(state);
+          else if (status !== 'here') text += ' · ' + t(statusLabels[status]);
+        }
         if (state === 'focus') remaining = clock(other.end - now);
       }
       view.item.classList.toggle('online', Boolean(other));
@@ -759,7 +778,8 @@ let retry = 1000;
 
 byId('scene').innerHTML = sceneMarkup();
 const roomSvg = byId('scene').querySelector('svg');
-const bubbleFor = { idle: '🙂', focus: '📖', break: '☕', phone: '📱', away: '🚶' };
+const bubbleFor = { focus: '📖', break: '☕', phone: '📱', away: '🚶' };
+const statusBubbles = { here: '🙂', rest: '🛋️', eat: '🍜', phone: '📱', laptop: '💻' };
 
 // Cached up front: these nodes move into the floating window and back.
 const seats = [0, 1].map(index => ({
@@ -801,19 +821,20 @@ function updateScene(lampOn) {
   if (roomSvg.getAttribute('viewBox') !== view) roomSvg.setAttribute('viewBox', view);
 }
 
-function updateSeat(index, name, state, online = true, remaining = '') {
-  const { scene, name: nameEl, status, left, bubble, hands } = seats[index];
-  const pose = online ? state : 'away';
+// status matters only while idle: a running timer or break shows instead.
+function updateSeat(index, name, state, status, time = '') {
+  const { scene, name: nameEl, status: statusEl, left, bubble, hands } = seats[index];
+  const idle = state === 'idle';
+  const pose = idle && status === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
   if (hands.dataset.state !== pose) hands.dataset.state = pose;
-  setText(bubble, bubbleFor[pose]);
+  setText(bubble, idle ? statusBubbles[status] : bubbleFor[state]);
   setText(nameEl, name);
-  setText(status, online ? t(state) : t('offline'));
+  setText(statusEl, t(idle ? statusLabels[status] : state));
   seats[index].sub.hidden = true;
   seats[index].seat.classList.remove('is-pet');
-  const shown = online ? remaining : '';
-  left.hidden = !shown;
-  setText(left, shown);
+  left.hidden = !time;
+  setText(left, time);
 }
 
 // While the friend is away, a cat sits on their cushion and follows your state.
@@ -840,19 +861,27 @@ function render() {
     if (state !== 'focus' && !pipWindow) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
-  // The timer counts down the focus, then the break, then rests at 25:00.
-  const display = clock(state === 'focus' ? end - now : state === 'break' ? end + breakLength - now : duration);
-  setText(timer, display);
+  // The clock shows only during a focus and its break; otherwise you are just together.
+  timer.hidden = state === 'idle';
+  if (state !== 'idle') setText(timer, clock(state === 'focus' ? end - now : end + breakLength - now));
+  statusRow.hidden = state === 'focus';
+  for (const button of statusButtons) {
+    const pressed = String(state === 'idle' && button.dataset.status === myStatus.kind);
+    if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+  }
   setText(byId('phase'), state === 'idle' ? '' : t(state));
   setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
   placeMyName();
-  updateSeat(seat, myName ? t('youNamed', myName) : t('you'), state);
+  // Only you see how long. Time spent in a focus and its break does not count.
+  const since = Math.max(myStatus.since, end ? end + breakLength : 0);
+  const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
+  updateSeat(seat, myName ? t('youNamed', myName) : t('you'), state, myStatus.kind, myTime);
   hint.hidden = !(isPhone && state === 'focus');
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
-  if (friendHere) updateSeat(1 - seat, cleanName(friend?.name) || lastFriendName() || t('friend'), friendState, true, friendLeft);
+  if (friendHere) updateSeat(1 - seat, cleanName(friend?.name) || lastFriendName() || t('friend'), friendState, cleanStatus(friend.status), friendLeft);
   else updatePet(1 - seat, state, cleanName(friend?.name) || lastFriendName());
   for (const index of friendHere ? [0, 1] : [seat]) {
     for (const el of [seats[index].scene, seats[index].hands]) delete el.dataset.pet;
@@ -1018,8 +1047,30 @@ function friendStateAt(now) {
 
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook }));
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind }));
 }
+
+// ---- Your own status. It stays until you change it, also after a reload.
+const statusKey = 'body-doubling:status';
+const statusRow = byId('status-row');
+const statusButtons = [...statusRow.querySelectorAll('button')];
+let myStatus = { kind: 'here', since: Date.now() };
+try {
+  const kept = JSON.parse(localStorage.getItem(statusKey));
+  if (Number.isSafeInteger(kept?.since)) myStatus = { kind: cleanStatus(kept.kind), since: Math.min(kept.since, Date.now()) };
+} catch {}
+
+statusRow.addEventListener('click', event => {
+  const kind = event.target.closest('button')?.dataset.status;
+  if (!kind) return;
+  const now = Date.now();
+  if (stateFor(end, now) === 'break') end = 0; // picking a status ends the break
+  else if (kind === myStatus.kind) return;
+  myStatus = { kind, since: now };
+  try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+  publish();
+  render();
+});
 
 // ---- Looks: hairstyle and shirt colour. Kept in this browser and sent to the friend.
 // Until someone picks one, their seat keeps its default look.
