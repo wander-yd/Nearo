@@ -2,7 +2,7 @@
 // Usage: node android/check.mjs <version 1 debug apk> <version 2 debug apk>
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { copyApp, output, roomPath, sleep, startServer } from '../test/helpers.js';
@@ -21,7 +21,7 @@ async function until(label, check, timeout = 60_000) {
   for (const stop = Date.now() + timeout; Date.now() < stop; await sleep(500)) {
     try { const value = await check(); if (value) return value; } catch {}
   }
-  shot('failed');
+  try { shot('failed'); } catch {}
   throw new Error('timed out waiting for: ' + label);
 }
 const onTop = () => /topResumedActivity.*app\.nearo/.test(shell('dumpsys activity activities'));
@@ -64,6 +64,10 @@ async function connect() {
 }
 
 const app = copyApp();
+// The emulator has no graphics chip and dies drawing the 3D room, so the room
+// shows its stored pictures here. The 3D room needs a real phone.
+const index = join(app.dir, 'public/index.html');
+writeFileSync(index, readFileSync(index, 'utf8').replace('<script type="module"', "<script>window.roomForce = 'pictures';</script>\n  $&"));
 const server = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
 let page;
 try {
@@ -106,7 +110,6 @@ try {
   await until('the room', () => page.run(`location.pathname === ${JSON.stringify(path)} && !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== ''`));
   await sleep(6000);
   shot('2-room');
-  console.log('webgl2:', await page.run(`!!document.createElement('canvas').getContext('webgl2')`), '| room drawn as:', await page.run(`document.querySelector('#scene canvas') ? 'canvas' : 'picture'`));
   say('the room opens');
 
   await part('links outside Nearo, target=_blank too, never load in it', async () => {
@@ -184,9 +187,10 @@ try {
   say('and kept its storage');
   assert.deepEqual(failures, []);
 } catch (error) {
-  shot('failed');
+  console.log(error.stack);
+  try { shot('failed'); } catch {}
   try { console.log('page:', await page.run(`location.href + ' | ' + document.body.innerText.slice(0, 600)`)); } catch {}
-  console.log(adb('logcat', '-d', '-t', '300'));
+  try { console.log(adb('logcat', '-d', '-t', '300')); } catch {}
   throw error;
 } finally {
   page?.close();
