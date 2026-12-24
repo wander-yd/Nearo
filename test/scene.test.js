@@ -72,7 +72,7 @@ const parts = {
     hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
     for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
   },
-  'faces, waves, hearts, animals and every time of day': async (add, view, shot, seen) => {
+  'faces, waves, hearts, animals, weather and every time of day': async (add, view, shot, seen) => {
     const { presets } = await import('/looks.js');
     for (const mood of ['happy', 'surprised', 'sleepy']) add(mood, { look: presets.black, pose: 'sit', mood });
     for (const gesture of ['wave', 'heart']) add(gesture, { look: presets.white, pose: 'sit', gesture });
@@ -80,6 +80,9 @@ const parts = {
     view.seat(0, null); view.seat(1, null);
     view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
+    for (const time of ['night', 'evening', 'day']) for (const weather of ['rain', 'snow']) for (const beat of [1, 2]) { // falling outside the window
+      view.setLight(time, true); view.setWeather(weather); view.breathe(beat); seen[[time, weather, beat].join(' ')] = shot();
+    }
   },
 };
 for (const [name, part] of Object.entries(parts)) test(name + ': each draws and looks different', { timeout: 120_000 }, async () => {
@@ -251,6 +254,11 @@ test('without 3D the room shows stored pictures, which still turn', async () => 
   const before = await drawn(page);
   await sleep(1000);
   assert.equal(await drawn(page), before, 'pictures rest when nothing happens');
+  await page.click('#turn-left'); // back to where the window is in view
+  await sleep(900);
+  const clear = await look(page);
+  await page.evaluate(() => document.querySelector('[data-weather=snow]').click());
+  await until(page, 'snow in the window', clear => document.querySelector('#scene canvas').toDataURL() !== clear, clear);
   await page.screenshot({ path: join(output, 'room-pictures.png') });
   assert.deepEqual(page.errors, []);
 });

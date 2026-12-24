@@ -76,9 +76,9 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     }
     return sheets.get(name);
   }
-  // Pictures come in layers: the empty room, then whoever sits in each chair.
+  // Pictures come in layers: the empty room, rain or snow in the window, then whoever sits in each chair.
   function drawPictures(a, enlarge) {
-    const names = [now.time, ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat || s.look.hair}`)];
+    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat || s.look.hair}`)];
     const images = names.map(sheet);
     if (!images.every(image => image.complete && image.naturalWidth)) return false;
     const i = ((Math.round((a - DIAGONAL) / STEP) % SHEET.angles) + SHEET.angles) % SHEET.angles, { width: w, height: h } = SHEET;
@@ -216,6 +216,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   }
   function apply() { // tells the 3D room what app.js told us
     live.setLight(now.time, now.lampOn);
+    live.setWeather(now.weather);
     live.setClock(now.clock ?? 610);
     now.seats.forEach((s, i) => {
       if (s.cat) walkers[i].leaveRoom();
@@ -250,7 +251,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', clock (minutes since midnight), lampOn, seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans }] }
+    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans }] }
     // plans: 'sleep' or 'out', what the friend who is away said they would do.
     // free: just here, so they may get up for a moment.
     show(state) {
