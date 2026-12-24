@@ -96,8 +96,8 @@ function roomStatus(query) {
     let found = null;
     for (const [id, person] of rooms.get(code) ?? []) {
       if (id === self) continue;
-      if (!person.ws && !(person.away && person.end > now)) continue;
-      if (!found || (person.ws && !found.online)) {
+      if (!devices(person).length && !(person.away && person.end > now)) continue;
+      if (!found || (devices(person).length && !found.online)) {
         found = { end: person.end, away: Boolean(person.away), online: devices(person).length > 0, name: person.name ?? '', ...statusOf(person) };
       }
     }

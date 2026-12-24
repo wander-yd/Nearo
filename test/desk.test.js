@@ -81,6 +81,8 @@ test('a page that opens starts with the timer from the desktop, unless something
   assert.equal(first.me.known, false);
   desk.say(state('laptop', end));
   await desk.wait('kept', m => m.me?.end === end);
+  const list = await fetch(server.url + '/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rooms: [{ code: path.slice(3) }] }) });
+  assert.match(await list.text(), /"online":true/, 'the room list shows someone who is only on the desktop');
   await sleep(300);
 
   let page = await enter(path, me);
