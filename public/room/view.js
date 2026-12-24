@@ -1,7 +1,7 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
-import { flicker, front, light } from './furniture.js';
-import { person, cat } from './people.js';
+import { flicker, front, light, pot } from './furniture.js';
+import { person, cat, onFeet } from './people.js';
 import { Pixels, patch, FACE } from './pixels.js';
 import { atDesk, camera, cushion, seats, spotFor, spots, FULL, SHEET } from './places.js';
 
@@ -29,6 +29,8 @@ const pixels = new Pixels(renderer);
 const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, -1, .1, 80);
 
 // ---- who sits where
+// Someone standing right at the fire would darken half the room, so the fire's light goes past them.
+const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
 const FORWARD = .35; // people sit a little towards the front of the cushion
 const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
@@ -39,11 +41,17 @@ export function seat(index, who) {
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
   const name = spotFor(index, who);
-  place.at = spots[name].at;
-  place.spot.rotation.y = spots[name].turn;
+  const { at, turn } = who?.at ? who : spots[name];
+  place.at = at;
+  place.spot.rotation.y = turn;
   place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, who.pose, atDesk(name));
   if (place.who) {
-    place.who.root.position.set(0, who.cat ? .1 : cushion - .92 + .12, FORWARD);
+    if (onFeet(who.pose)) {
+      place.who.root.position.set(0, 0, 0);
+      place.who.root.traverse(o => { if (o.isMesh) o.customDistanceMaterial = seeThrough; });
+    }
+    else place.who.root.position.set(0, who.cat ? .1 : cushion - .92 + .12, FORWARD);
+    pot.visible = sitting.some(({ key }) => key.includes('"cook"'));
     place.spot.add(place.who.root);
     if (place.who.hair) paint.uHair.value[index].setFromColor(new T.Color(place.who.hair));
     paint.uFringe.value.setComponent(index, place.who.fringe === false ? 0 : 1);

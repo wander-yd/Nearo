@@ -46,11 +46,11 @@ const UNIT = 12.4 * Math.sqrt(1.5);
 export const FULL = { width: 232, height: 226 }; // the whole room at any angle fits in this
 export const SHEET = { width: 244, height: 236, across: 8, angles: 40 }; // one stored picture
 
-// near: closer to the two people. around: closer, with this spot in the middle.
+// near: closer to the two people. around: closer, with this spot (or place on the floor) in the middle.
 export function camera(angle, near, around) {
-  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5);
+  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), at = around && (spots[around] ?? around).at;
   return {
-    target: around ? [spots[around].at[0], 2.05, spots[around].at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
+    target: at ? [at[0], 2.05, at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
     zoom: near || around ? 1.6 : 1,
     unit: UNIT * (near || around ? 1.6 : 1),
     toward: [c / l, Math.SQRT1_2 / l, s / l],

@@ -225,7 +225,32 @@ moved([0, 0], plan.desk.at, {}, () => {
   for (const [k, colour] of ['#a8483f', '#4f7f9a'].entries()) box(1.45 + k * .05, 0, 1.5 + k * .13, .6, .45, .13, colour);
 });
 
+// ---- the two of you, in a frame between the chimney and the shelves
+{
+  const colours = { b: '#7d9a94', k: '#33313c', e: '#b98080', s: '#fbd3ac', i: '#2e1a20', w: '#f3ece0', p: '#e8a9a9', h: '#3b2a26', c: '#f0a090' };
+  const rows = ['bbbbbbbbbbbbbbbb', 'bkbbbkbbbwbbbwbb', 'bkebekbbbwpbpwbb', 'bkkkkkbbbwwwwwbb', 'kkssskkbwwhhhwwb', 'kssssskbwhssshwb', 'ksisiskbwsisiswb', 'kcssscsbhcssschb', 'bkssskbbhwssswhb', 'bkkkkkbbhwwwwwhb', 'kkkkkkkwhwwwwwhb', 'kkkkkkkwhwwwwwhb'];
+  onWall(1, () => {
+    const cell = .125, [y, h] = [5.88, 3.35], options = { id: 'portrait', flat: true };
+    box(0, y - 16 * cell - .12, h - .12, .1, 16 * cell + .24, 12 * cell + .24, brass, { id: 'frame' });
+    rows.forEach((row, r) => [...row].forEach((c, i) => box(.1, y - (i + 1) * cell, h + (11 - r) * cell, .03, cell, cell, colours[c], options)));
+  });
+}
+
 joinStill(scene);
+
+// ---- a pot on an iron arm, only there while someone cooks
+export const pot = group(scene, [0, 0, 0]);
+{
+  const iron = '#3a3540', at = [2.2, 1.02, plan.fire - .1], to = { to: pot };
+  shape(new T.CylinderGeometry(.44, .34, .52, 9), iron, at, { ...to, id: 'pot' });
+  shape(new T.CylinderGeometry(.47, .47, .08, 9), '#5a5462', [at[0], at[1] + .28, at[2]], { ...to, id: 'potrim' });
+  shape(new T.CylinderGeometry(.38, .38, .06, 9), '#e0873f', [at[0], at[1] + .31, at[2]], { ...to, id: 'soup', flat: true });
+  for (const [dx, dz, c] of [[.1, .12, '#fff0c8'], [-.15, -.05, '#8fb35a'], [.12, -.16, '#c8503f']]) shape(new T.BoxGeometry(.12, .06, .12), c, [at[0] + dx, at[1] + .34, at[2] + dz], { ...to, id: 'detail', flat: true });
+  const handle = shape(new T.TorusGeometry(.42, .035, 4, 9, Math.PI), iron, [at[0], at[1] + .3, at[2]], { ...to, id: 'pothandle' });
+  handle.rotation.y = Math.PI / 2;
+  shape(new T.BoxGeometry(.95, .08, .08), iron, [1.85, at[1] + .76, at[2]], { ...to, id: 'pothandle' });
+  pot.visible = false;
+}
 
 // ---- lights. Only their brightness counts: pixels.js turns it into fixed colour steps.
 const sky = new T.HemisphereLight('#ffffff', '#888888', .8), sun = new T.DirectionalLight('#ffffff', .62);
