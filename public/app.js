@@ -473,7 +473,7 @@ function stateFor(deadline, now) {
 }
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop' };
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
 function statusText({ status, custom }) {
   const kind = cleanStatus(status, custom), own = kind === 'custom' && cleanCustom(custom);
@@ -821,7 +821,9 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { custom: 'sit', here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop' };
+const poses = { custom: 'sit', here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
+const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
+let gone = null; // what the friend said when they left: { status, custom, at, name }
 const shown = [null, null]; // per seat, for the room
 
 const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of their status
@@ -839,7 +841,7 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status.kind] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here' };
+  shown[index] = { pose: idle ? poses[status.kind] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
   const drinking = Date.now() < drinksUntil[index];
   setText(bubble, drinking ? '🥤' : idle ? status.emoji : bubbleFor[state]);
   setText(seats[index].tag, tag);
@@ -856,22 +858,31 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
   return text;
 }
 
-// While the friend is away, a cat sits in their chair and follows your state.
+// While the friend is away, your animal sits in their chair and follows your state.
+// If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
   const { scene, hit, name, tag, status, left, bubble, words, later, sub, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
-  shown[index] = { cat: true, asleep: state === 'focus' };
+  const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
+  if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
+  shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
-  setText(tag, friendName && t('friendOffline', friendName));
-  for (const el of [bubble, words]) setText(el, '');
+  const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
+  setText(tag, offline);
+  setText(bubble, said ? plan.emoji : '');
+  setText(words, said ? plan.words : '');
   later.hidden = true;
-  setText(name, t('pet'));
+  const petName = t(myPet() === 'cat' ? 'pet' : 'capybara');
+  setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
-  sub.hidden = !friendName;
-  if (friendName) setText(sub, t('friendOffline', friendName));
-  if (hit.ariaLabel !== t('pet')) hit.ariaLabel = t('pet');
+  sub.hidden = !away;
+  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  if (away) setText(sub, text);
+  const label = petName + (said && ' · ' + text);
+  if (hit.ariaLabel !== label) hit.ariaLabel = label;
   left.hidden = true;
+  return said ? text : undefined;
 }
 
 // Both in one corner of the room: lean the two name tags apart so neither is covered.
@@ -917,11 +928,11 @@ function render() {
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
-  const friendName = cleanName(friend?.name) || lastFriendName();
+  const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
   const friendText = friendHere
     ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
-  for (const index of friendHere ? [0, 1] : [seat]) delete seats[index].scene.dataset.pet;
+  for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(plain.me, t('you'));
   setText(plain.mine, mine.words && state === 'idle' ? mine.emoji + ' ' + myText : myText);
@@ -965,6 +976,7 @@ function playReaction(index, kind) {
     room.drink(index);
     return render();
   }
+  room.react(index, kind === 'heart' ? 'heart' : 'wave');
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
@@ -1100,7 +1112,8 @@ const statusButtons = [...statusRow.querySelectorAll('button')];
 let myStatus = { kind: 'here', since: Date.now(), custom: null };
 try {
   const kept = JSON.parse(localStorage.getItem(statusKey));
-  if (Number.isSafeInteger(kept?.since)) myStatus = { kind: cleanStatus(kept.kind, kept.custom), since: Math.min(kept.since, Date.now()), custom: cleanCustom(kept.custom) };
+  if (Number.isSafeInteger(kept?.since)) myStatus = { kind: ['sleep', 'out'].includes(kept.kind) ? 'here' : cleanStatus(kept.kind, kept.custom), // opening the page again means you are back
+     since: Math.min(kept.since, Date.now()), custom: cleanCustom(kept.custom) };
 } catch {}
 function showOwnStatus() {
   const { custom } = myStatus;
@@ -1221,6 +1234,15 @@ function applyLook(index, look) {
   seats[index].seat.style.setProperty('--dot', colour);
 }
 
+// The animal that sits with you while the friend is away. It is yours, whichever seat you have.
+const petKey = 'body-doubling:pet';
+const pets = ['cat', 'capybara'];
+let pickedPet = null;
+try { pickedPet = localStorage.getItem(petKey); } catch {}
+function myPet() {
+  return pets.includes(pickedPet) ? pickedPet : wearing().hair === 'long' ? 'capybara' : 'cat';
+}
+
 const lookPanel = byId('look-panel');
 // One row of choices: the part of the look it changes, its label, and each choice as [value, text or colour].
 const lookRows = [
@@ -1232,6 +1254,7 @@ const lookRows = [
   ['shirt', 'lookShirt', shirts.map((colour, i) => [i, 'shirt' + i, colour])],
   ['hood', 'lookHood', [[true, 'hoodUp'], [false, 'hoodDown']]],
   ['extras', 'lookExtras', extras.map(name => [name, name])],
+  ['pet', 'lookPet', pets.map(name => [name, name])], // not part of the look: kept on this device
 ];
 const lookButtons = lookRows.flatMap(([part, label, choices]) => {
   const row = document.createElement('div'), title = document.createElement('span'), list = document.createElement('div');
@@ -1281,7 +1304,7 @@ function showLookChoice() {
   const look = wearing();
   for (const { button, part, value } of lookButtons) {
     if (part === 'preset') continue; // a starting point, not something you wear
-    const on = part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
+    const on = part === 'pet' ? value === myPet() : part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
     button.setAttribute('aria-pressed', String(on));
     if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
   }
@@ -1312,6 +1335,12 @@ keptRow.addEventListener('click', event => {
 lookPanel.addEventListener('click', event => {
   const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
   if (!choice) return;
+  if (choice.part === 'pet') {
+    pickedPet = choice.value;
+    try { localStorage.setItem(petKey, pickedPet); } catch {}
+    render();
+    return showLookChoice();
+  }
   const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
   const look = wearing();
   let next;
@@ -1331,6 +1360,7 @@ function wear(next) {
   showLookChoice();
 }
 
+let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
 function connect() {
   const url = new URL(location.pathname, location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1339,6 +1369,7 @@ function connect() {
   ws = new WebSocket(url);
   ws.addEventListener('open', () => {
     retry = 1000;
+    met = false;
     publish();
   });
   ws.addEventListener('message', event => {
@@ -1351,7 +1382,11 @@ function connect() {
         if (openSheet === lookPanel) dress(true);
         closeCard(false);
       }
+      const came = met && !friend?.online && message.friend?.online;
+      met = true;
       friend = message.friend;
+      gone = message.left ?? null;
+      if (came) room.react(seat, 'surprised');
       render();
     } else if (message.type === 'react') {
       const { kind } = message;

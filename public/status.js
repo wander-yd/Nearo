@@ -1,5 +1,5 @@
 // What someone can say they are doing while no timer runs. Used by the page and the server.
-export const statuses = { here: '🙂', rest: '🛋️', eat: '🍜', cook: '🍲', phone: '📱', laptop: '💻' };
+export const statuses = { here: '🙂', rest: '🛋️', eat: '🍜', cook: '🍲', phone: '📱', laptop: '💻', sleep: '🌙', out: '🧳' };
 
 const graphemes = text => Array.from(new Intl.Segmenter().segment(text), part => part.segment);
 const isEmoji = text => /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(text);
