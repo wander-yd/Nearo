@@ -77,6 +77,7 @@ try {
   await sleep(2000);
   adb('wait-for-device');
   shell('settings put global auto_time 0');
+  shell('settings put global hide_error_dialogs 1'); // the slow emulator complains about its own apps
   adb('reverse', 'tcp:3000', 'tcp:3000');
   for (const name of ['com.android.chrome', 'org.chromium.webview_shell']) { try { shell('pm disable-user --user 0 ' + name); } catch {} }
   const browsers = shell('cmd package query-activities -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com');
