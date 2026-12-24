@@ -65,7 +65,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     walking = false;
     now.seats.forEach((s, i) => {
       if (s.cat) did[i] = null;
-      if (s.cat) return void live.seat(i, { cat: s.cat, asleep: s.asleep, plans: s.plans });
+      if (s.cat) return void live.seat(i, { cat: s.cat, asleep: s.asleep, plans: s.plans, style: s.style });
       if (!moves || settings.dressing === i) walkers[i].settle();
       const { pose, where, walks } = walkers[i].now(t);
       if (walks && moves) walking = true;
@@ -90,7 +90,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   }
   // Pictures come in layers: the empty room, rain or snow in the window, another radio, then whoever sits in each chair.
   function drawPictures(a, enlarge) {
-    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...(now.radio && now.radio !== radios[0] ? [`${now.time}-${now.radio}`] : []), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat || s.look.hair}`)];
+    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...(now.radio && now.radio !== radios[0] ? [`${now.time}-${now.radio}`] : []), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat ? (s.cat === 'capybara' ? s.cat : 'cat') : s.look.hair}`)]; // the newer animals have no stored pictures
     const images = names.map(sheet);
     if (!images.every(image => image.complete && image.naturalWidth)) return false;
     const i = ((Math.round((a - DIAGONAL) / STEP) % SHEET.angles) + SHEET.angles) % SHEET.angles, { width: w, height: h } = SHEET;
@@ -319,7 +319,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans, visiting }] }
+    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), seats: [{ look, pose, free } or { cat: one of the animals in animals.js, asleep, plans, style, visiting }] }
     // plans: 'sleep' or 'out', what the friend who is away said they would do.
     // free: just here, so they may get up for a moment.
     show(state) {

@@ -140,7 +140,9 @@ export const panelStill = page => page.evaluate(() => {
 });
 // Picks one choice in the open look panel, such as 'hair', 'long'.
 export async function pickLook(page, part, value) {
-  await page.click(`[data-tab=${{ hair: 'hair', hairColour: 'hair', top: 'clothes', shirt: 'clothes', hood: 'clothes', extras: 'extras', pet: 'pet' }[part]}]`);
+  const tab = { hair: 'hair', hairColour: 'hair', top: 'clothes', shirt: 'clothes', hood: 'clothes', extras: 'extras', pet: 'animal', coat: 'coat', load: 'load', wear: 'wear' }[part];
+  await page.click(`#look-panel [data-side=${['animal', 'coat', 'load', 'wear'].includes(tab) ? 'pet' : 'me'}]`);
+  await page.click(`[data-tab=${tab}]`);
   await page.click(`#look-panel [data-${part.replace('C', '-c')}="${value}"]`);
 }
 export async function closePanel(page) {

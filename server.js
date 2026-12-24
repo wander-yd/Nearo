@@ -33,6 +33,7 @@ const sources = Object.entries({
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
+  '/pets.js': ['pets.js', 'text/javascript'],
   '/turns.js': ['turns.js', 'text/javascript'],
   '/focus-panel.js': ['focus-panel.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
@@ -48,7 +49,7 @@ const sources = Object.entries({
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'people', 'pixels', 'view', 'walks', 'room']
+  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'people', 'animals', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
@@ -513,7 +514,10 @@ async function handleApi(request, response, path) {
     // A page still open from before there were outfits would wipe all but two of them.
     const look = 'outfits' in Object(data) ? cleanSaved(data) : null;
     if (!look) return reply(response, 400);
-    await saveInOrder(request, account, 'look', () => db.setLook(account, look));
+    await saveInOrder(request, account, 'look', async () => {
+      await db.setLook(account, look);
+      tellLook(account, look);
+    });
     return reply(response, 204);
   }
   if (path === '/api/me/self') {
@@ -607,9 +611,9 @@ server.on('upgrade', async (request, socket, head) => {
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
   const failed = () => socket.destroy();
   socket.on('error', failed);
-  let account = null, residents = null;
+  let account = null, residents = null, saved = null;
   if (db.enabled) {
-    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); } catch { return socket.destroy(); }
+    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); saved = account ? cleanSaved(await db.lookOf(account)) : null; } catch { return socket.destroy(); }
   }
   socket.off('error', failed);
   if (socket.destroyed) return;
@@ -618,7 +622,7 @@ server.on('upgrade', async (request, socket, head) => {
       ws.on('error', () => {});
       return residents.length ? ws.close(4006, 'Private home') : ws.close(4007, 'Pairing ended');
     }
-    join(ws, room, id, phone, account, Boolean(residents), desk);
+    join(ws, room, id, phone, account, Boolean(residents), desk, saved);
   });
 });
 
@@ -688,11 +692,24 @@ function tell(accounts, type) {
     for (const person of room.values()) if (person.account && accounts.includes(person.account)) for (const ws of devices(person)) send(ws, { type });
   }
 }
+// The look chosen last, on any device, is the one that all of them and the friend show.
+function tellLook(account, saved) {
+  for (const room of rooms.values()) {
+    const mine = [...room.values()].filter(person => person.account === account);
+    for (const person of mine) {
+      person.saved = saved;
+      person.look = cleanLook(saved);
+      if (person.ws) send(person.ws, { type: 'look', look: saved });
+    }
+    if (mine.length) broadcast(room);
+  }
+}
 const tellPairing = accounts => tell(accounts, 'pairing');
 
 // account is null without one; closed is true for a home.
 // desk is true for the desktop program, which shares the seat with an open page instead of taking it over.
-function join(ws, code, id, phone, account, closed, desk) {
+// saved is what the account wears, or null: then the page says what to show.
+function join(ws, code, id, phone, account, closed, desk, saved) {
   if (!rooms.has(code)) {
     if (rooms.size >= maxRooms) {
       ws.on('error', () => {});
@@ -714,7 +731,8 @@ function join(ws, code, id, phone, account, closed, desk) {
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
   const place = desk ? 'desk' : 'ws', previous = person[place];
   person[place] = ws;
-  Object.assign(person, { id, code, account });
+  Object.assign(person, { id, code, account, saved });
+  if (saved) person.look = cleanLook(saved);
   said.get(code)?.delete(id);
   if (!desk) {
     person.phone = phone;
@@ -722,6 +740,7 @@ function join(ws, code, id, phone, account, closed, desk) {
   }
   room.set(id, person);
   previous?.close(4004, 'Opened in another tab');
+  if (saved && !desk) send(ws, { type: 'look', look: saved }); // it may have missed a change
   ws.alive = true;
   ws.on('error', () => ws.terminate());
   ws.on('pong', () => { ws.alive = true; });
@@ -753,13 +772,14 @@ function join(ws, code, id, phone, account, closed, desk) {
       if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
       Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
       person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
-      if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(look) });
+      if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(person.saved ?? look) });
       tellPage();
       return broadcast(room);
     }
     person.away = away;
     person.name = cleanName(name);
-    person.look = cleanLook(look);
+    // A page that was open while another device changed the look still sends the old one.
+    person.look = cleanLook(person.saved ?? look);
     person.later = later === true; // waves wait until their focus ends
     // ago: how long since something was chosen on this page. The newest choice counts.
     const older = !(Number.isSafeInteger(ago) && ago >= 0) || Date.now() - ago < (person.changed ?? 0);

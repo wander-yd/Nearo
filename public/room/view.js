@@ -1,7 +1,8 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
 import { flicker, front, light, outdoor, pot, radioModels } from './furniture.js';
-import { person, cat, capybara, onFeet } from './people.js';
+import { person, onFeet } from './people.js';
+import { animals } from './animals.js';
 export { setClock } from './clock.js';
 import { Pixels, patch, FACE } from './pixels.js';
 import { atDesk, camera, facing as faceOf, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TAU, TILE } from './places.js';
@@ -34,7 +35,7 @@ const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, 
 const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
 const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
-// who: { look, pose } for a person, { cat: 'cat' or 'capybara', asleep, plans } for the cat, or null for an empty chair.
+// who: { look, pose } for a person, { cat: one of the animals in animals.js, asleep, plans, style } for an animal, or null for an empty chair.
 // where: { at, turn, phase, rise } while they are on their way, else their usual spot for that pose.
 // blend: true to move over from the pose they are in now.
 export function seat(index, who, where, blend = false) {
@@ -51,7 +52,7 @@ export function seat(index, who, where, blend = false) {
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
   place.pose = who?.pose;
-  place.who = !who ? null : who.cat ? (who.cat === 'capybara' ? capybara : cat)(index, who.asleep, who.plans) : person(index, who.look, who.pose, { ...who, atDesk: atDesk(name) });
+  place.who = !who ? null : who.cat ? animals[who.cat](index, who.asleep, who.plans, who.style) : person(index, who.look, who.pose, { ...who, atDesk: atDesk(name) });
   if (place.who) {
     if (blend && before?.joints && place.who.joints) place.who.comeFrom(before);
     if (who.stands ?? onFeet(who.pose)) {

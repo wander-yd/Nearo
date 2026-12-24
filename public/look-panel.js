@@ -1,21 +1,25 @@
-// The look panel: five short tabs. Each choice is a picture of yourself wearing it,
-// drawn from the room; colours are plain dots.
+// The look panel has two sides, you and your pet, each with a few short tabs. Each choice is a
+// picture of you or the pet wearing it, drawn from the room; hair and shirt colours are plain dots.
 import { extras, hairColours, hairs, presets, shirts, tops, MOST_OUTFITS, NAME_LENGTH } from './looks.js';
+import { animals, coats, dressed, loads, styleOf, surprise, toggled, wears } from './pets.js';
 
-export const pets = ['cat', 'capybara'];
-const tabs = { outfits: 'lookOutfits', hair: 'lookHair', clothes: 'lookTop', extras: 'lookExtras', pet: 'lookPet' };
+const sides = {
+  me: { outfits: 'lookOutfits', hair: 'lookHair', clothes: 'lookTop', extras: 'lookExtras' },
+  pet: { animal: 'petAnimal', coat: 'petCoat', load: 'petLoad', wear: 'petWear' },
+};
 // Which square of a picture a button shows: left, top and side.
-const whole = [36, 38, 84], head = [50, 38, 56], chest = [50, 72, 56], pet = [51, 64, 56];
+const whole = [36, 38, 84], head = [50, 38, 56], chest = [50, 72, 56], pet = [45, 46, 67.2], cat = [45, 52, 67.2]; // the cat lies low
 const parts = { ears: head, headphones: [60, 80, 34], ribbons: [35, 58, 84], charm: [66, 82, 34] };
 const BIG = 336; // the square on the button's canvas; whole pixels for the usual crops
 
-// Fills `box`. my: what the page lends it:
+// Fills `panel`. my: what the page lends it:
 // t: the text for a key. outfits(): what is saved, see cleanSaved(). wear(saved): changes it.
-// pet(), pickPet(name). kept(), keep(looks): looks from before this device joined an account.
-// portraits(list): pictures from the room. looked(): the tab changed.
-export function mountLookPanel(box, undo, my) {
-  const { t } = my;
-  let tab = 'outfits', adding = false, naming = false, built = '', items = [], before = [];
+// pet(): the pet and how it is dressed, see pets.js. kept(), keep(looks): looks from before this device joined an account.
+// portraits(list): pictures from the room. looked(): the tab or side changed.
+export function mountLookPanel(panel, my) {
+  const { t } = my, box = panel.querySelector('#look-choices'), undo = panel.querySelector('#look-undo'), dice = panel.querySelector('#look-dice');
+  const sideButtons = [...panel.querySelectorAll('[data-side]')];
+  let side = 'me', tab = 'outfits', adding = false, naming = false, built = '', items = [], before = [];
 
   const make = (tag, options = {}, ...inside) => { const made = Object.assign(document.createElement(tag), options); made.append(...inside); return made; };
   const worn = () => my.outfits();
@@ -31,15 +35,16 @@ export function mountLookPanel(box, undo, my) {
 
   // Every change can be taken back until the panel closes.
   function change(act) {
-    before.push({ saved: worn(), pet: my.pet() });
+    before.push(worn());
     act();
     draw();
   }
   function wearPart(next) {
     const { slot, outfits } = worn(), look = { ...outfits[slot], ...next };
-    change(() => my.wear({ ...look, slot, outfits: outfits.map((outfit, i) => (i === slot ? look : outfit)) }));
+    change(() => my.wear({ ...worn(), ...look, outfits: outfits.map((outfit, i) => (i === slot ? look : outfit)) }));
   }
-  const wearOutfit = (outfits, slot) => change(() => my.wear({ ...outfits[slot], slot, outfits }));
+  const wearOutfit = (outfits, slot) => change(() => my.wear({ ...worn(), ...outfits[slot], slot, outfits }));
+  const changePet = pet => change(() => my.wear({ ...worn(), pet }));
   function add(outfit, keptAt) {
     adding = false;
     if (keptAt !== undefined) my.keep(my.kept().filter((_, i) => i !== keptAt));
@@ -67,7 +72,11 @@ export function mountLookPanel(box, undo, my) {
   }
   const tiles = (...list) => make('div', { className: 'tiles' }, ...list);
   const person = look => ({ look, pose: 'sit' });
-  const look = () => { const { slot, outfits, ...rest } = worn(); return rest; };
+  const look = () => { const { slot, outfits, pet, ...rest } = worn(); return rest; };
+  const company = pet => ({ cat: pet.animal, asleep: false, plans: '', style: styleOf(pet) });
+  const style = () => styleOf(my.pet());
+  // One choice for the pet, shown on the pet as it is now.
+  const petTile = (part, name, on, next) => tile({ data: { [part]: name }, text: t(part === 'pet' ? name : part + '-' + name), square: next(true).animal === 'cat' ? cat : pet, on, who: () => company(next(true)), act: () => changePet(next(false)) });
   const plain = (text, data, act, options) => {
     const button = make('button', { textContent: text, ...options });
     Object.assign(button.dataset, data);
@@ -135,33 +144,57 @@ export function mountLookPanel(box, undo, my) {
         wearPart({ extras: extras.filter(name => (name === extra ? on : worn().extras.includes(name))), ...(on && extra === 'ears' && { hood: true }) });
       },
     })))],
-    pet: () => [tiles(...pets.map(name => tile({ data: { pet: name }, text: t(name), square: pet, on: () => my.pet() === name, who: () => ({ cat: name, asleep: false, plans: '' }), act: () => change(() => my.pickPet(name)) })))],
+    animal: () => [tiles(...animals.map(name => petTile('pet', name, () => my.pet().animal === name, () => ({ ...my.pet(), animal: name }))))],
+    coat: () => [tiles(...coats[my.pet().animal].map(coat => petTile('coat', coat, () => style().coat === coat, () => dressed(my.pet(), { coat }))))],
+    load: () => [tiles(...loads[my.pet().animal].map(load => petTile('load', load, () => style().load === load, () => dressed(my.pet(), { load }))))],
+    // Each picture shows that one thing alone, whatever else the pet has on.
+    wear: () => [tiles(
+      petTile('wear', 'none', () => !style().wear.length, () => dressed(my.pet(), { wear: [] })),
+      ...wears.map(name => petTile('wear', name, () => style().wear.includes(name), shown => dressed(my.pet(), { wear: shown ? [name] : toggled(style().wear, name) }))),
+    )],
   };
 
   // ---- drawing
   const row = make('div', { className: 'look-tabs', role: 'tablist' }), body = make('div', { id: 'look-tab', role: 'tabpanel' });
-  const tabButtons = Object.keys(tabs).map(name => {
+  const makeTab = ([name, text]) => {
     const button = make('button', { id: 'look-tab-' + name, role: 'tab' });
     button.dataset.tab = name;
-    button.dataset.i18n = tabs[name];
+    button.dataset.i18n = text;
+    button.textContent = t(text);
     button.setAttribute('aria-controls', 'look-tab');
     button.addEventListener('click', () => { tab = name; adding = naming = false; draw(); my.looked(); });
     return button;
-  });
-  row.append(...tabButtons);
+  };
+  const tabButtons = Object.fromEntries(Object.entries(sides).map(([name, tabs]) => [name, Object.entries(tabs).map(makeTab)]));
   box.replaceChildren(row, body);
+
+  function turnTo(next) {
+    side = next;
+    tab = Object.keys(sides[side])[0];
+    adding = naming = false;
+    row.replaceChildren(...tabButtons[side]);
+    for (const button of sideButtons) button.setAttribute('aria-pressed', String(button.dataset.side === side));
+    dice.hidden = side !== 'pet';
+  }
+  for (const button of sideButtons) button.addEventListener('click', () => {
+    if (button.dataset.side === side) return;
+    turnTo(button.dataset.side);
+    draw();
+    my.looked();
+  });
+  turnTo('me');
 
   function draw() {
     const { slot, outfits } = worn();
     // The buttons are only made again when there are other ones; else a tap would lose the focus.
-    const shape = JSON.stringify([tab, adding, naming, t('me'), tab === 'outfits' && [names(), slot, my.kept().length]]);
+    const shape = JSON.stringify([tab, adding, naming, t('me'), tab === 'outfits' && [names(), slot, my.kept().length], side === 'pet' && tab !== 'animal' && my.pet().animal]);
     if (shape !== built) {
       const data = document.activeElement?.closest('#look-tab') && { ...document.activeElement.dataset };
       built = shape;
       items = [];
       body.replaceChildren(...contents[tab]());
       body.setAttribute('aria-labelledby', 'look-tab-' + tab);
-      for (const button of tabButtons) button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+      for (const button of tabButtons[side]) button.setAttribute('aria-selected', String(button.dataset.tab === tab));
       if (data) ([...body.querySelectorAll('button')].find(button => Object.keys(data).length && Object.entries(data).every(([key, value]) => button.dataset[key] === value))
         ?? body.querySelector('[aria-pressed=true], [data-outfit="' + slot + '"], button')).focus({ preventScroll: true });
     }
@@ -183,20 +216,20 @@ export function mountLookPanel(box, undo, my) {
   }
 
   undo.addEventListener('click', () => {
-    const { saved, pet } = before.pop();
     naming = adding = false;
-    if (pet !== my.pet()) my.pickPet(pet);
-    my.wear(saved);
+    my.wear(before.pop());
     draw();
     if (undo.disabled) box.querySelector('[aria-selected=true]').focus();
   });
 
+  dice.addEventListener('click', () => changePet(surprise(my.pet())));
+
   return {
     draw,
-    open() { tab = 'outfits'; adding = naming = false; before = []; built = ''; draw(); },
-    close() { tab = 'outfits'; my.portraits([]); },
+    open(first = 'me') { turnTo(first); before = []; built = ''; draw(); },
+    close() { my.portraits([]); },
     // Hair hides under a hood, so on this tab it comes down, on your own screen only.
     get hoodless() { return tab === 'hair'; },
-    get petting() { return tab === 'pet'; },
+    get petting() { return side === 'pet'; },
   };
 }
