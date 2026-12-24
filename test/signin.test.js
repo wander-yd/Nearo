@@ -177,7 +177,7 @@ test('signing in on someone else\'s browser leaves their account alone', { skip 
   assert.equal(await stored(shared, 'self'), hisSelf, 'he gets his own account back');
   const back = await me(shared);
   assert.equal(back.name, 'Cal ' + run);
-  assert.deepEqual(back.rooms.filter(({ code }) => !back.pairing.past.includes(code)).map(({ code }) => '/r/' + code), [hisRoom]);
+  assert.deepEqual(back.rooms.filter(({ code }) => code !== back.pairing.home).map(({ code }) => '/r/' + code), [hisRoom]);
 });
 
 test('Google: a new account asks first, then signs other devices in', { skip }, async () => {
