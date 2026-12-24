@@ -299,18 +299,27 @@ try {
   await sleep(8000);
   console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
   assert.equal(appVersion(), '5', 'nothing is installed while Nearo is on screen');
-  // The first time, Android wants to know whether Nearo may install apps: it asks when Nearo is next opened.
+  // The first time, Android wants to know whether Nearo may install apps. Xiaomi's phones always refuse a
+  // quiet update. Either way Nearo then shows a button.
   shell('input keyevent 3'); // home
-  await until('Android to ask', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
+  await until('Android to refuse', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
   assert.equal(appVersion(), '5');
+  shell('am force-stop app.nearo'); // the phone may close it meanwhile
   shell('am start -n app.nearo/.MainActivity');
-  await until('its question on screen', () => /topResumedActivity.*packageinstaller/i.test(shell('dumpsys activity activities')), 15_000);
+  await sleep(8000);
+  shot('5-button');
+  shell('appops set app.nearo REQUEST_INSTALL_PACKAGES allow');
+  await touch('Update Nearo');
+  await until('the installer', () => /topResumedActivity.*packageinstaller/i.test(shell('dumpsys activity activities')), 15_000);
   await sleep(1500);
   shot('5-question');
-  say('the first update asks once');
+  await touch('Update');
+  await until('version 6', () => appVersion() === '6', 60_000);
+  say('a refused update waits behind a button, and installs with a tap');
+  adb('install', '-r', '-d', first); // back again, for the quiet way
+  shell('run-as app.nearo rm -f shared_prefs/update.xml');
   // Once allowed, updates need no tap.
   shell('am force-stop app.nearo');
-  shell('appops set app.nearo REQUEST_INSTALL_PACKAGES allow');
   shell('am start -W -n app.nearo/.MainActivity');
   await until('the download', () => /update\.apk/.test(shell('run-as app.nearo ls cache')), 20_000);
   page = await connect();

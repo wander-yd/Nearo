@@ -9,6 +9,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -48,7 +49,7 @@ public class MainActivity extends Activity {
   private Floating floating;
   private LinearLayout cover;
   private TextView message;
-  private Button retry;
+  private Button retry, update;
   private Uri site;
   private SharedPreferences prefs;
   private boolean failed;
@@ -124,6 +125,29 @@ public class MainActivity extends Activity {
     message.setText(R.string.opening);
     retry.setVisibility(View.GONE);
     cover.setVisibility(View.VISIBLE);
+  }
+
+  /** On phones that install nothing by themselves: a button in the corner while a new version waits. */
+  private void showUpdate() {
+    if (isDestroyed()) return;
+    boolean waits = Update.needsTap(this);
+    if (update == null && waits) {
+      float dp = getResources().getDisplayMetrics().density;
+      update = new Button(this);
+      update.setText(R.string.update);
+      update.setAllCaps(false);
+      update.setTextColor(0xFF2B2118);
+      GradientDrawable paper = new GradientDrawable();
+      paper.setColor(0xFFEBC38D);
+      paper.setCornerRadius(24 * dp);
+      update.setBackground(paper);
+      update.setPadding((int) (18 * dp), 0, (int) (18 * dp), 0);
+      update.setOnClickListener(view -> startActivity(Update.installer()));
+      FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, (int) (48 * dp), Gravity.TOP | Gravity.END);
+      corner.topMargin = corner.rightMargin = (int) (12 * dp);
+      root.addView(update, corner);
+    }
+    if (update != null) update.setVisibility(waits ? View.VISIBLE : View.GONE);
   }
 
   private boolean isNearo(Uri uri) {
@@ -279,9 +303,8 @@ public class MainActivity extends Activity {
     visible = true;
     TimerEnd.cancel(this);
     floating.inside();
-    Update.check(this);
-    Intent question = Update.takeQuestion();
-    if (question != null) startActivity(question);
+    showUpdate();
+    Update.check(this, this::showUpdate);
   }
 
   // Off screen or locked: the phone rings for a running timer, and with none
