@@ -323,13 +323,16 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sound-pick:focus-within { outline: 3px solid #ffda99; border-radius: 10px; }
 .sound-pick select { position: absolute; inset: 0; width: 100%; min-height: 44px; font-size: 1rem; color: #f5e8d5; background: #40352b; opacity: 0; cursor: pointer; }
 .sheet:has(> #sounds) { padding-bottom: 0; }
-.sound-player { position: sticky; bottom: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 8px; margin: 6px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #251b15; box-shadow: 0 -6px 16px #0006; }
+.sound-player { position: sticky; bottom: 0; display: grid; gap: 8px 24px; margin: 6px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #251b15; box-shadow: 0 -6px 16px #0006; }
+.sound-player [data-part] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+[data-part=room] > div { grid-column: 2 / -1; }
+.sound-now { display: flex; align-items: center; gap: 6px; font-size: .9rem; }
+.sound-now svg { flex: none; width: 18px; height: 18px; fill: none; stroke: #ebc28b; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sound-now b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sound-player input { display: block; width: 100%; }
 @media (max-height: 499px) { .sound-player { position: static; } } /* a phone on its side needs the room */
 .sheet .sound-player .sound-round { width: 52px; height: 52px; }
 .sound-player button svg { width: 20px; height: 20px; display: block; fill: currentColor; stroke: none; }
-.sound-player :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sound-player label { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: .9rem; }
-.sound-player label span { flex: none; }
 
 /* ---- The card over a person. Closed, it is still read out to screen readers. */
 .seat:not(.open) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -338,10 +341,10 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .caption .status, .caption .sub { font-size: .9rem; color: #c9b8a7; }
 .caption .sub[hidden], .left[hidden] { display: none; }
 .left::before { content: ' · '; }
-#react-menu, #my-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-#react-menu[hidden], #my-menu[hidden] { display: none; }
+#react-menu, #my-menu, #pet-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#react-menu[hidden], #my-menu[hidden], #pet-menu[hidden] { display: none; }
 #react-menu button { flex: 1; font-size: 1.3rem; padding: 4px 16px; background: #40352b; }
-#my-menu button { background: #40352b; padding: 8px 12px; }
+:is(#my-menu, #pet-menu) button { background: #40352b; padding: 8px 12px; }
 :is(#react-menu, #my-menu) button:disabled { opacity: .35; cursor: not-allowed; }
 #react-menu:focus { outline: none; }
 
@@ -478,9 +481,14 @@ body.mini { display: block; padding: 0; min-height: 0; }
 #own-link { display: grid; gap: 12px; justify-items: center; }
 #list-notice:empty { display: none; }
 
-#look-choices { min-height: 224px; }
-.look-panel .sheet-head { margin-bottom: 4px; }
-.look-tabs { display: grid; grid-template-columns: repeat(5, 1fr); margin-bottom: 14px; }
+#look-choices { min-height: 280px; } /* two rows, so the panel keeps its height */
+.look-panel .sheet-head { grid-template-columns: 44px 44px 1fr 44px 44px; margin-bottom: 4px; }
+.look-panel .sheet-head > * { grid-row: 1; }
+.look-panel .seg { grid-column: 3; justify-self: center; }
+#look-dice { grid-column: 4; }
+#look-dice[hidden] { display: none; }
+.look-panel .sheet-head [data-close] { grid-column: 5; }
+.look-tabs { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 14px; }
 .sheet .look-tabs button { padding: 8px 0; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: .95rem; white-space: nowrap; }
 .sheet .look-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
 .tiles.bare .tile-picture { display: none; }
