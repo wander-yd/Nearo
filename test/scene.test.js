@@ -52,6 +52,11 @@ const drag = async (page, dx) => {
   await page.mouse.up();
 };
 const look = page => page.evaluate(() => document.querySelector('#scene canvas').toDataURL());
+// The clock on the wall moves every five minutes, which draws the room once: wait until that is not about to happen.
+const awayFromClock = async () => {
+  const left = 300_000 - Date.now() % 300_000;
+  if (left < 3000) await sleep(left + 500);
+};
 
 // Each part draws on its own page and has its own time limit: a slow machine takes over a second per picture.
 const parts = {
@@ -101,6 +106,31 @@ for (const [name, part] of Object.entries(parts)) test(name + ': each draws and 
   assert.deepEqual(page.errors, []);
 });
 
+test('seen straight on, the room has clean sides', { timeout: 60_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.route('**/__sides', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__sides');
+  const steps = await page.evaluate(async () => {
+    const view = await import('/room/view.js'), w = 244, h = 236;
+    if (!view.start()) return view.report;
+    const canvas = document.createElement('canvas'), ink = canvas.getContext('2d', { willReadFrequently: true });
+    canvas.width = w; canvas.height = h;
+    return [0, 1, 2, 3].map(side => {
+      view.draw({ angle: side * Math.PI / 2, near: false, width: w, height: h });
+      ink.clearRect(0, 0, w, h);
+      ink.drawImage(view.canvas, 0, 0);
+      const { data } = ink.getImageData(0, 0, w, h), edges = [];
+      for (let y = 60; y < 170; y++) { // the walls, below the beam and above the floor
+        const row = Array.from({ length: w }, (_, x) => data[(y * w + x) * 4 + 3] > 0);
+        edges.push([row.indexOf(true), row.lastIndexOf(true)]);
+      }
+      return edges.filter((edge, i) => i && String(edge) !== String(edges[i - 1])).length;
+    });
+  });
+  for (const jumps of steps) assert.ok(jumps < 20, 'the outline jumps only at the leaves of the plant: ' + steps); // jagged walls jumped at every row
+  assert.deepEqual(page.errors, []);
+});
+
 test('two people never share a spot', () => {
   const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop'];
   for (const a of poses) for (const b of poses) assert.notEqual(spotFor(0, { pose: a }), spotFor(1, { pose: b }), a + ' and ' + b);
@@ -114,6 +144,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await page.click('#saving');
   await closePanel(page);
   await sleep(1500);
+  await awayFromClock();
   const before = await drawn(page), first = await look(page);
   await sleep(1500);
   assert.equal(await drawn(page), before, 'nothing changes, so nothing is drawn');
@@ -216,6 +247,7 @@ test('without 3D the room shows stored pictures, which still turn', async () => 
   await page.click('#turn-right');
   await sleep(900);
   assert.notEqual(await look(page), first);
+  await awayFromClock();
   const before = await drawn(page);
   await sleep(1000);
   assert.equal(await drawn(page), before, 'pictures rest when nothing happens');

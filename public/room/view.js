@@ -146,7 +146,8 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   Object.assign(view3, { left: -cx / unit, right: (w - cx) / unit, bottom: -cy / unit, top: (h - cy) / unit });
   view3.updateProjectionMatrix();
   view3.updateMatrixWorld(true);
-  const shown = v => Math.min(1, Math.max(0, (v + .02) / .16)), c = Math.cos(angle), s = Math.sin(angle);
+  // A wall is there or not: dissolving one seen nearly from its edge leaves a jagged strip.
+  const shown = v => Number(v > .05), c = Math.cos(angle), s = Math.sin(angle);
   walls.value.set(shown(c), shown(s), shown(-c), shown(-s));
   front.position.set(5 + 7.6 * Math.cos(angle + .2), 5.5, 5 + 7.6 * Math.sin(angle + .2));
   sitting.forEach(place => snap(place, unit));

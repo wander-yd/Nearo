@@ -95,6 +95,7 @@ void main(){
   // outline: the farther side of an edge goes dark, tinted by the nearer object
   bool line=false;vec3 src=vec3(0);
   if(!feat)for(int k=0;k<4;k++){ivec2 q=p+(k==0?ivec2(0,1):k==1?ivec2(0,-1):k==2?ivec2(1,0):ivec2(-1,0));int J=id(q);
+    if(I>=246&&I<=248&&J>=246&&J<=248)continue; // sky, hill and moon are one view: by day the moon is sky-coloured
     if(J!=I&&J!=0&&J!=236&&d-dep(q)>.42){line=true;src=F(tCol,q).rgb;break;}}
   if(line)c=(src*.165+vec3(.165,.094,.133)*.45)*(day?1.05:.85);
   // fringe and face
