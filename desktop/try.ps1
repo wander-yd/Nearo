@@ -72,7 +72,7 @@ Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $hom
 Hover; Start-Sleep 1; Picture 'card'
 
 # ---- choosing on the strip: the status, how long, the focus, and the friend
-On-Card 30 28 start; Click; Picture 'statuses'; On-Card -27 87; Click; Start-Sleep 1
+On-Card 30 28 start; Click; Picture 'statuses'; On-Card -27 87; Click; Start-Sleep 1; Hover
 Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress)"
 On-Card 103 28 end; Click; Picture 'times'; On-Card 0 121; Click; On-Card -67 81; Click; Start-Sleep 1; Picture 'fortyfive'
 Write-Host "RESULT 50 less 5 minutes: $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^focus=' }))"
@@ -135,7 +135,7 @@ Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json 
 $old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
 Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
-Hover; Start-Sleep 1; Picture 'duocard'
+Room; [void](Under ($r.L + 250) ($r.T + 330)); Start-Sleep 1; Picture 'duocard'
 Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
 Stop-Process $p; Start-Sleep 1
 
