@@ -93,8 +93,8 @@ byFire(() => {
   for (let k = 0; k < 6; k++) box(1.47, 1.55 + k * .35, 2.02, .09, .31, .46, pick(['#a88f7e', '#b59b8a', '#8a7466'], k), { id: 'arch' + k });
   soft(0, .8, 2.6, 1.8, 3.6, .26, wood, .05);
   for (const [y, turn] of [[2.25, .2], [2.75, -.25]]) drum(.13, .13, 1.3, 6, darkWood, [1.05, .25, 2.6]).rotation.set(Math.PI / 2, 0, turn);
-  drum(.17, .19, .62, 7, cream, [.9, 3.17, 1.5]);
-  shape(new T.ConeGeometry(.09, .28, 5), '#ffd060', [.9, 3.66, 1.5], { id: 'candle', flat: true });
+  drum(.17, .19, .62, 7, cream, [1.42, 3.17, 1.2]);
+  shape(new T.ConeGeometry(.09, .28, 5), '#ffd060', [1.42, 3.66, 1.2], { id: 'candle', flat: true });
   flames = [[1, 2.6, 1.25, .42, '#ff7a22'], [1.1, 2.2, .8, .28, '#ff8a2a'], [1.1, 3, .85, .28, '#ff8a2a'], [1.28, 2.6, .75, .24, '#ffd95e']].map(([x, y, tall, r, colour], i) => {
     const flame = shape(new T.ConeGeometry(r, tall, 6), colour, [x, .25 + tall / 2, y], { id: i === 3 ? 'flame2' : 'flame1', flat: true, own: true });
     flame.userData.tall = tall;
