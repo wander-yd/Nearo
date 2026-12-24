@@ -106,5 +106,18 @@ Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json 
 $old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
 Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
-Stop-Process $p
+Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
+Stop-Process $p; Start-Sleep 1
+
+# ---- an older version finds a newer one on the site and puts it in its own place
+$place = "$PSScriptRoot\out\place"; New-Item -ItemType Directory -Force $place | Out-Null
+Copy-Item "$PSScriptRoot\out\old.exe" "$place\Nearo 2.exe"; [void][Win]::SetCursorPos(5, 5)
+"[nearo]`r`nserver=http://localhost:3998`r`nlook=floor`r`nsaver=1" | Out-File -Encoding unicode "$home_\settings.ini"
+$first = Start-Process "$place\Nearo 2.exe" -PassThru
+for ($i = 0; $i -lt 70 -and -not $first.HasExited; $i++) { Start-Sleep 1 }
+Start-Sleep 3; $now = @(Get-Process | Where-Object Path -eq "$place\Nearo 2.exe")
+Write-Host "RESULT updated after $i s: old closed $($first.HasExited), running $($now.Count), is the new file $((Get-FileHash "$place\Nearo 2.exe").Hash -eq (Get-FileHash "$PSScriptRoot\out\new.exe").Hash)"
+Picture 'updated'; Start-Sleep 62
+Write-Host "RESULT a minute later: $((Get-ChildItem $place).Name -join ', '), signed in $((Friend 'seen').online), still running $(@(Get-Process | Where-Object Path -eq "$place\Nearo 2.exe").Count)"
+$now | Stop-Process
 Stop-Process $node

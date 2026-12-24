@@ -47,13 +47,16 @@ const sources = Object.entries({
   ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'people', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
-  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
+  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
   // Lets the Android app open Nearo links tapped in other apps.
   '/.well-known/assetlinks.json': ['assetlinks.json', 'application/json'],
   // The Android app itself, and the version it compares itself with.
   '/app/version.json': ['app/version.json', 'application/json'],
   '/app/nearo.apk': ['app/nearo.apk', 'application/vnd.android.package-archive'],
+  // The same for the Windows program: desktop/publish.mjs writes both files.
+  '/app/desktop.json': ['app/desktop.json', 'application/json'],
+  '/app/desktop.exe': ['app/desktop.exe', 'application/octet-stream'],
   // The 3D library, straight from its package.
   '/vendor/three.module.js': ['../node_modules/three/build/three.module.js', 'text/javascript'],
   '/vendor/three.core.js': ['../node_modules/three/build/three.core.js', 'text/javascript'],
