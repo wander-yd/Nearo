@@ -62,7 +62,7 @@ const awayFromClock = async () => {
 const parts = {
   'every status, and every way of moving': async add => {
     const { presets } = await import('/looks.js'), { visits } = await import('/room/walks.js');
-    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop']) add(name + ' ' + pose, { look, pose });
+    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out']) add(name + ' ' + pose, { look, pose });
     for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
   },
   'every look': async add => {
@@ -137,7 +137,7 @@ test('seen straight on, the room has clean sides', { timeout: 60_000 }, async ()
 });
 
 test('two people never share a spot', () => {
-  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop'];
+  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out'];
   for (const a of poses) for (const b of poses) assert.notEqual(spotFor(0, { pose: a }), spotFor(1, { pose: b }), a + ' and ' + b);
 });
 
