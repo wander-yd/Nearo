@@ -1175,7 +1175,16 @@ if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
 let settled = false; // whether the rest of this file is ready: who you are and who your friend is
 const phoneMusic = createPhoneMusic();
 const tunes = createTunes(() => soundPanel?.draw());
-const sounds = createSounds(() => { if (settled) endShare(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
+const sounds = createSounds(() => { if (settled) { endShare(); handSounds(); } soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
+// The desktop program plays what was chosen on the computer. It hears of every change while both are open.
+let handed = '';
+function handSounds() {
+  if (!deskOpen || !/Windows/.test(navigator.userAgent) || ws?.readyState !== WebSocket.OPEN) return;
+  const now = JSON.stringify({ sounds: sounds.hand() });
+  if (now === handed) return;
+  handed = now;
+  ws.send(now);
+}
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -2161,7 +2170,9 @@ function connect() {
       }
       const came = met && !friend?.online && message.friend?.online;
       met = true;
+      if (deskOpen !== (message.desk === true)) handed = '';
       deskOpen = message.desk === true;
+      handSounds();
       friend = message.friend;
       if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
       radio.classList.toggle('shared', Boolean(friend?.share));
@@ -2188,6 +2199,8 @@ function connect() {
       putOn(look);
       if (openSheet === lookPanel) lookChoices.draw();
       render();
+    } else if (message.type === 'took') {
+      sounds.took(message.part);
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
     } else if (message.type === 'photos') {

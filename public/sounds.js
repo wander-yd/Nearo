@@ -94,6 +94,18 @@ export function cleanSounds(kept) {
   };
 }
 
+// What a page hands to the desktop program on the same computer: what to play, and what plays in the page now.
+// The program doesn't know the files, so each comes with its times. A song from your own files stays here.
+export function cleanHanded(from) {
+  const files = Object.values(kinds).flat(), song = songs.includes(from?.music) || isTune(from?.music) || isRadio(from?.music) ? from.music : null;
+  const room = Array.isArray(from?.room) ? from.room.filter(one => files.includes(one?.file) && typeof one.level === 'number' && one.level >= 0 && one.level <= 1.5).slice(0, files.length) : [];
+  return {
+    music: song && { song, loop: loops[song] ?? 0 },
+    room: room.map(({ file, level }) => ({ song: file, level, loop: loops[file] ?? 0, gap: loops[file] ? 0 : file === kinds.cat[0] ? .4 : 2.5 })),
+    playing: Object.fromEntries(parts.map(part => [part, from?.playing?.[part] === true])),
+  };
+}
+
 // changed: called whenever the panel should be drawn again. mine: your own music, see my-songs.js.
 // failed: called when a song of your own cannot be played.
 // clock: the time that both devices share.
@@ -432,6 +444,14 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
+    // For the desktop program, see cleanHanded.
+    hand: () => ({ music: set.song, room: mix().on.map(kind => ({ file: fileOf(kind), level: levelOf(kind) * 1.4 })), playing: { music: playing.music && set.song !== 'phone', room: playing.room } }),
+    // The desktop program plays this part now, so it stops here.
+    took(part) {
+      if (!parts.includes(part) || !playing[part] || part === 'music' && set.song === 'phone') return;
+      playing[part] = false;
+      update();
+    },
     toggle(kind) {
       const bed = ownMix(), on = bed.on.includes(kind);
       bed.on = on ? bed.on.filter(name => name !== kind) : [...bed.on, kind];
