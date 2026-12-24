@@ -2,6 +2,8 @@
 // choices stay in this browser, and all of it is off until someone turns it on.
 const key = 'body-doubling:sounds', playingKey = 'body-doubling:sounds-playing', pairKey = 'body-doubling:sounds-together';
 
+const firstStations = ['lofi', 'chillhop', 'jazz', 'piano', 'rock', 'metal'], mostStations = 10;
+
 // Seconds of the repeating part. A loop's file has .3 s to spare at both ends,
 // because MP3 adds a little silence there.
 const loops = {
@@ -16,6 +18,7 @@ const SPARE = .3;
 const repeats = { 'kit-writing-pencil-write': [4, 1.5], 'kit-keyboard-typing-steady-long': [3, 3.3], 'steps-soft': [2, 2.48] };
 
 // What can sound in the background: the files to choose from, the first is the usual one.
+import { createTunes, isList, isTune, numberOf, styleOf } from './tunes.js';
 export const kinds = {
   fire: ['fire-soft', 'fire-low'], rain: ['rain-soft'], heavy: ['ear-rain-heavy'], storm: ['ear-storm'],
   breeze: ['breeze-trees', 'breeze-soft'], gale: ['ear-gale'], birds: ['ear-birds'], night: ['ear-night'],
@@ -44,7 +47,7 @@ const MOST_MIXES = 12;
 export const orders = ['all', 'mix', 'one']; // of your own music: one after the other, in any order, the same one again
 const usual = { fire: .7, rain: .35, crickets: .35 }; // how loud until someone moves the bar
 export const songs = ['lofi-b', 'song-chill', 'song-moody'];
-// A song of your own is kept as 'own:' and its id in my-songs.js.
+// A song from Jamendo is kept as in tunes.js. A song of your own is kept as 'own:' and its id in my-songs.js.
 export const isOwn = song => typeof song === 'string' && song.startsWith('own:');
 // Things to notice, and small things people do in the room.
 const alerts = { end: 'end-bowl', back: 'back-bowl', wave: 'wave-wood', heart: 'heart-box', came: 'kit-props-shop-bell' };
@@ -77,8 +80,10 @@ export function cleanSounds(kept) {
     volume: Object.fromEntries(parts.map(part => [part, [kept?.volume?.[part], kept?.volume].find(share) ?? .7])), // it was one number for both
     alerts: kept?.alerts === true,
     ...cleanQuiet(kept),
+    stations: [...new Set(Array.isArray(kept?.stations) ? kept.stations.filter(isList) : firstStations)].slice(0, mostStations),
+    ...Object.fromEntries(['liked', 'never'].map(name => [name, (Array.isArray(kept?.[name]) ? kept[name] : []).filter(id => /^\d{1,12}$/.test(id)).slice(0, 500)])), // songs from Jamendo, by number
     actions: kept?.actions === true,
-    song: songs.includes(kept?.song) || isOwn(kept?.song) ? kept.song : null,
+    song: songs.includes(kept?.song) || isOwn(kept?.song) || isTune(kept?.song) ? kept.song : null,
     order: orders.includes(kept?.order) ? kept.order : 'all',
     mixes: (Array.isArray(kept?.mixes) ? kept.mixes : starters).map(cleanMix).filter(mix => mix?.on.length).slice(0, MOST_MIXES),
     calm: cleanMix(kept?.calm) ?? { on: [], level: {}, file: {} },
@@ -89,7 +94,7 @@ export function cleanSounds(kept) {
 // changed: called whenever the panel should be drawn again. mine: your own music, see my-songs.js.
 // failed: called when a song of your own cannot be played.
 // clock: the time that both devices share.
-export function createSounds(changed = () => {}, mine = { list: () => [], ready: Promise.resolve() }, failed = () => {}, clock = Date.now) {
+export function createSounds(changed = () => {}, mine = { list: () => [], ready: Promise.resolve() }, failed = () => {}, clock = Date.now, tunes = createTunes()) {
   let set, focusing = false, turn = 0;
   try { set = JSON.parse(localStorage.getItem(key)); } catch {}
   set = cleanSounds(set);
@@ -107,7 +112,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   let through = 0; // the break that someone wanted music in
   let hush = 0, hushed = null; // until when the music is silent for a break, and which part is: 'music', or 'room' without any
   const paused = new Map(); // where a song of Nearo's stopped for a break
-  const place = song => Math.max(0, clock() - pair.at) / 1000 % loops[song];
+  const place = song => Math.max(0, clock() - pair.at) / 1000 % (loops[song] ?? Infinity);
   const keep = () => {
     try {
       if (pair) sessionStorage.setItem(pairKey, JSON.stringify(pair));
@@ -130,11 +135,28 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   const sameMix = ({ on }) => on.length === mix().on.length && on.every(kind => mix().on.includes(kind));
   // The songs that follow each other: Nearo's, the ones you picked, or your folder.
   const own = folder => mine.list().filter(song => Boolean(song.path) === folder).map(song => 'own:' + song.id);
-  const album = song => (isOwn(song) ? own(song.startsWith('own:folder/')) : songs);
+  const album = song => (isTune(song) ? tunes.list(styleOf(song)).map(tune => tune.song) : isOwn(song) ? own(song.startsWith('own:folder/')) : songs);
+  let more = null; // the list of songs like one that was liked, for when this one is over
   function after(song, step) {
-    const all = album(song), at = all.indexOf(song);
+    const all = album(song), at = all.indexOf(song), wanted = song => !set.never.includes(numberOf(song));
+    // Two who listen together get the same songs, whatever each of them likes.
+    if (isTune(song) && !pair) {
+      const alike = step > 0 && more ? tunes.list(more).find(tune => wanted(tune.song)) : null;
+      if (alike) { more = null; return alike.song; }
+      for (let i = 1; i <= all.length; i++) {
+        const next = all[(at + step * i + all.length * i) % all.length];
+        if (wanted(next)) return next;
+      }
+      return null;
+    }
     if (isOwn(song) && set.order === 'mix' && all.length > 1) return all.filter(other => other !== song)[Math.floor(Math.random() * (all.length - 1))];
     return all[at < 0 ? 0 : (at + step + all.length) % all.length] ?? null;
+  }
+
+  // Songs from Jamendo that two hear together follow each other at the same moments: the next begins when this one is over.
+  function catchUp() {
+    for (let tune; isTune(pair?.song) && (tune = tunes.find(pair.song)) && place(pair.song) >= tune.seconds - .5;) pair = { song: after(pair.song, 1), at: pair.at + tune.seconds * 1000 };
+    if (pair) set.song = pair.song;
   }
 
   // ---- The player.
@@ -230,10 +252,11 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   }
 
   // Plays a song of your own, straight from its file: as a loop like the others it would take up to 100 MB.
+  let walled = false; // whether songs from Jamendo cannot go through the page's own volume
   let left = null; // where it was paused: { song, at }
   function stream(song, ended) {
     wake().catch(() => {});
-    const audio = new Audio(), gain = context.createGain(), url = {};
+    const tune = isTune(song), plain = tune && walled, audio = new Audio(), gain = context.createGain(), url = {};
     let over = false;
     const finish = () => {
       over = true;
@@ -248,6 +271,8 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     const sound = {
       file: song,
       level: value => gain.gain.setTargetAtTime(value, context.currentTime, .1),
+      at: () => audio.currentTime,
+      loud() { if (plain) audio.volume = set.volume.music; },
       stop() {
         if (over) return;
         finish();
@@ -256,17 +281,38 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
         setTimeout(close, 700);
       },
     };
+    // Heard together: a second and a half is close enough for a song from the network.
+    if (tune) Object.assign(sound, {
+      off: () => (audio.paused || !audio.duration || Math.abs(audio.currentTime - place(song)) < 1.5 ? 0 : 2),
+      follow() { if (place(song) < audio.duration) audio.currentTime = place(song); },
+    });
     live.add(sound);
-    context.createMediaElementSource(audio).connect(gain);
-    gain.connect(volumes.music);
+    if (plain) sound.loud();
+    else {
+      if (tune) audio.crossOrigin = 'anonymous';
+      context.createMediaElementSource(audio).connect(gain);
+      gain.connect(volumes.music);
+    }
     addEventListener('pointerup', again, true);
     audio.addEventListener('playing', () => removeEventListener('pointerup', again, true), { once: true });
-    audio.addEventListener('error', fail);
+    audio.addEventListener('error', () => {
+      if (!tune || plain || over) return fail();
+      // Perhaps Jamendo does not let the page mix its songs: then the browser plays them itself.
+      walled = true;
+      finish();
+      close();
+      const bed = beds.get('song');
+      if (bed?.sound === sound) bed.sound = stream(song, ended);
+    });
     audio.addEventListener('ended', () => { if (!over) { finish(); close(); left = null; ended(false); } });
-    mine.ready.then(() => mine.file(song.slice(4))).then(file => {
+    (tune ? tunes.get(song) : mine.ready.then(() => mine.file(song.slice(4)))).then(file => {
       if (over) return;
-      audio.src = url.now = URL.createObjectURL(file);
-      if (left?.song === song) audio.currentTime = left.at;
+      audio.src = tune ? file.audio : url.now = URL.createObjectURL(file);
+      if (pair?.song === song) {
+        // Its list may only have come in now: perhaps the next song is already on.
+        if (place(song) >= file.seconds - .5) { sound.stop(); beds.delete('song'); return update(); }
+        audio.currentTime = place(song);
+      } else if (left?.song === song) audio.currentTime = left.at;
       return again();
     }).catch(fail);
     return sound;
@@ -277,14 +323,18 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   function lay(name, file, level) {
     const bed = { file, level };
     beds.set(name, bed);
-    if (isOwn(file)) {
+    if (isOwn(file) || isTune(file)) {
       bed.sound = stream(file, wrong => {
         if (beds.get(name) !== bed) return;
         beds.delete(name);
         const all = album(file);
         misses = wrong ? misses + 1 : 0;
         if (wrong) failed();
-        if (misses < Math.min(all.length, 5)) set.song = !wrong && set.order === 'one' ? file : after(file, 1);
+        if (pair && !wrong && misses < 5) {
+          const { seconds } = tunes.find(file);
+          pair = { song: after(file, 1), at: pair.at + seconds * 1000 };
+          set.song = pair.song;
+        } else if (misses < Math.min(all.length, 5)) set.song = !wrong && set.order === 'one' && !isTune(file) ? file : after(file, 1);
         else { misses = 0; playing.music = false; }
         update();
       });
@@ -302,10 +352,12 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   setInterval(() => {
     const bed = beds.get('song');
     if (!pair || !bed || context?.state !== 'running' || !(bed.sound.off?.() > .15)) return;
+    if (bed.sound.follow) return bed.sound.follow();
     bed.sound.stop();
     lay('song', bed.file, bed.level);
   }, 3000);
   function sync() {
+    if (pair && playing.music && set.song === pair.song && !beds.has('song')) catchUp();
     if (pair && (!playing.music || set.song !== pair.song)) { pair = null; keep(); }
     hushed = !hush ? null : playing.music && set.song ? 'music' : 'room';
     const wanted = new Map();
@@ -314,7 +366,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     for (const [name, bed] of beds) {
       if (wanted.get(name)?.[0] === bed.file) continue;
       beds.delete(name);
-      if (hushed === 'music' && name === 'song' && bed.sound.at) paused.set(bed.file, bed.sound.at());
+      if (hushed === 'music' && name === 'song' && loops[bed.file]) paused.set(bed.file, bed.sound.at());
       bed.sound.stop();
     }
     for (const [name, [file, level]] of wanted) {
@@ -339,7 +391,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   return {
     // What the panel shows.
     state: () => ({
-      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, order: set.order, together: pair && { ...pair }, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
+      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, stations: set.stations, liked: set.liked, never: set.never, order: set.order, together: pair && { ...pair }, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
       mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
@@ -394,6 +446,30 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       if (on && !playing.room) ownMix().on = []; // it starts with this sound alone, not with what was paused
       this.toggle(kind);
     },
+    // A list from Jamendo you turned to stays at hand; the one that came first goes when there are too many.
+    keepStation(list) {
+      if (set.stations.includes(list)) return;
+      set.stations = [list, ...set.stations].slice(0, mostStations);
+      keep();
+    },
+    dropStation(list) { set.stations = set.stations.filter(other => other !== list); keep(); changed(); },
+    // A song from Jamendo: more like it, or never again. Once more takes it back.
+    like(song) {
+      const id = numberOf(song), liked = set.liked.includes(id);
+      set.liked = liked ? set.liked.filter(other => other !== id) : [id, ...set.liked].slice(0, 500);
+      more = liked ? null : 'like-' + id;
+      if (more) tunes.load(more).catch(() => {});
+      keep();
+      changed();
+    },
+    never(song) {
+      const next = after(song, 1), id = numberOf(song);
+      set.never = [id, ...set.never].slice(0, 500);
+      set.liked = set.liked.filter(other => other !== id);
+      if (set.song === song) set.song = next === song ? null : next;
+      playing.music &&= Boolean(set.song);
+      update();
+    },
     nextOrder() {
       set.order = orders[(orders.indexOf(set.order) + 1) % orders.length];
       keep();
@@ -407,7 +483,8 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       update();
     },
     // Plays one of Nearo's songs from the same place as the other one, or starts it for both.
-    joinSong(song, at = Math.round(clock())) {
+    // A song that already plays goes on from where it is.
+    joinSong(song, at = Math.round(clock() - (beds.get('song')?.file === song ? beds.get('song').sound.at() : 0) * 1000)) {
       beds.get('song')?.sound.stop();
       beds.delete('song');
       pair = { song, at };
@@ -432,6 +509,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     setVolume(part, volume) {
       set.volume[part] = volume;
       if (context) for (const [name, value] of Object.entries(loudness())) volumes[name].gain.setTargetAtTime(value, context.currentTime, .05);
+      beds.get('song')?.sound.loud?.();
       keep();
     },
     // The music is silent until then, 0: it plays. Called all the time.

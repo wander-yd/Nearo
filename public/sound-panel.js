@@ -5,6 +5,7 @@
 import { isOwn, kinds, places, quietRange, songs } from './sounds.js';
 import { canPick, canPickFolder, remembers } from './my-songs.js';
 import { linkFor, musicApps, readLink, together } from './share.js';
+import { groups, isTune, listFor, mixed, numberOf, styleOf, wordsOf } from './tunes.js';
 
 // Line drawings on a 24 by 24 grid.
 const icons = {
@@ -43,16 +44,17 @@ const placeIcons = {
   home: '<path d="M4 11l8-7 8 7M6 9.500V20h12V9.500M10 20v-6h4v6"/>',
 };
 const signs = {
-  cross: '<path d="M6 6l12 12M18 6L6 18"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01"/>', heart: '<path d="M12 20C5 15 3 12 3 8.500a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1C21 12 19 15 12 20z"/>', bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>',
+  cross: '<path d="M6 6l12 12M18 6L6 18"/>', up: '<path d="M7 11l4-8a2.500 2.500 0 0 1 2.500 2.500V9H19a2 2 0 0 1 2 2.300l-1.200 7A2 2 0 0 1 17.800 20H7zM7 11H3v9h4"/>', down: '<path d="M7 13l4 8a2.500 2.500 0 0 0 2.500-2.500V15H19a2 2 0 0 0 2-2.300l-1.200-7A2 2 0 0 0 17.800 4H7zM7 13H3V4h4"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01"/>', heart: '<path d="M12 20C5 15 3 12 3 8.500a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1C21 12 19 15 12 20z"/>', bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>',
   all: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>', mix: '<path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/>',
   one: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4M11 10l1.500-1v6"/>',
 };
-const cassettes = { nearo: ['#28335f', '#d88a4c'], mine: ['#5d8a79', '#e6cf9b'], folder: ['#8a6aa8', '#e0a6b4'] }; // the case and its label
+const cassettes = { nearo: ['#28335f', '#d88a4c'], mine: ['#5d8a79', '#e6cf9b'], folder: ['#8a6aa8', '#e0a6b4'], jam: ['#b8574a', '#f0d9a8'] }; // the case and its label
 const player = { play: 'M6 3l15 9-15 9z', pause: 'M5 4h5v16H5zM14 4h5v16h-5z', back: 'M12 5v14L2 12zM22 5v14l-10-7z', next: 'M12 5v14l10-7zM2 5v14l10-7z' };
 
 const parts = { music: ['soundSongs', '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>'], room: ['soundRoom', icons.rain] }; // name and icon of each row
 
 const cup = '<path d="M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h1.500a2.500 2.500 0 0 1 0 5H16M8.500 6V4M12.500 6V4"/>';
+const out = '<path d="M9 5h10v10M19 5L6 18"/>';
 const folderIcon = '<path d="M3 19V5h6l2 3h10v11z"/>';
 
 const drawing = inside => `<svg viewBox="0 0 24 24" aria-hidden="true">${inside}</svg>`;
@@ -94,7 +96,7 @@ function icon(inside) {
 // failed: called when a song or a folder could not be added.
 // Texts carry data-i18n, so the page's own translation fills them in; draw()
 // writes what depends on the choices and is called after each change. show() turns to a tab: 'room', 'songs' or 'more'.
-export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
+export function mountSoundPanel(box, sounds, mine, tunes, pals, t, failed) {
   const allow = (what, inside, text) => `<button class="row" data-allow="${what}" role="switch" aria-checked="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inside}</svg><span data-i18n="${text}"></span><span class="switch" aria-hidden="true"></span></button>`;
   const skips = `<button data-do="back" data-i18n-label="soundBack">${drawing(`<path d="${player.back}"/>`)}</button><button data-do="next" data-i18n-label="soundNext">${drawing(`<path d="${player.next}"/>`)}</button>`;
   box.innerHTML = `
@@ -108,14 +110,17 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     <div id="sound-songs" role="tabpanel" aria-labelledby="sound-tab-songs" hidden>
       <div class="pals"></div>
       <form class="pal-form" hidden><div>${together.map(song => `<button type="button" data-together="${song}">${drawing(parts.music[1])}<span data-i18n="${fileText(song)}"></span></button>`).join('')}</div><label>${drawing('<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1.500 1.500M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1.500-1.500"/>')}<input type="url" inputmode="url" autocomplete="off" placeholder="Spotify / YouTube Music" data-i18n-label="soundPaste"></label></form>
-      <div class="sound-tapes">${['nearo', 'mine', 'folder'].map(tape => `<button class="sound-tape" data-tape="${tape}"${tape === 'nearo' || (tape === 'mine' ? canPick : canPickFolder && remembers) ? '' : ' hidden'}>${cassette(cassettes[tape])}<span></span></button>`).join('')}</div>
+      <div class="sound-tapes">${['nearo', 'jam', 'mine', 'folder'].map(tape => `<button class="sound-tape" data-tape="${tape}"${tape === 'nearo' || (tape === 'jam' ? tunes.on() : tape === 'mine' ? canPick : canPickFolder && remembers) ? '' : ' hidden'}>${cassette(cassettes[tape])}<span></span></button>`).join('')}</div>
+      <div class="tunes" hidden><div class="song-styles"></div><button data-do="search" data-i18n-label="soundSearch">${drawing('<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>')}</button><button data-do="every" data-i18n-label="soundEvery">${drawing('<rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/>')}</button></div>
+      <form class="tune-search" hidden><input type="search" enterkeyhint="search" autocomplete="off" maxlength="60" data-i18n-label="soundSearch"></form>
+      <div class="tune-groups" hidden>${Object.entries(groups).map(([group, all]) => `<h3 data-i18n="soundGroup${capital(group)}"></h3><div>${all.map(name => `<button data-style="${name}" data-i18n="soundStyle${capital(name)}"></button>`).join('')}</div>`).join('')}</div>
       <div class="song-list"></div>
     </div>
     <div id="sound-more" class="card" role="tabpanel" aria-labelledby="sound-tab-more" hidden>${allow('alerts', signs.bell, 'soundAlerts')}${allow('actions', '<path d="M5 8h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2.500 2.500 0 0 1 0 5h-2M9 5V3M12.500 5V3"/>', 'soundActions')}${allow('breaks', '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>', 'soundBreaks')}${allow('small', '<path d="M4 6v12M8 9v6M16 9v6M20 6v12"/><path d="M12 11v2"/>', 'soundSmall')}<div class="quiet" hidden>${['every', 'stop'].map((name, i) => `<div>${drawing(i ? cup : parts.music[1])}<button data-less="${name}" data-i18n-label="${i ? 'quietLess' : 'soundLess'}">−</button><output data-quiet="${name}"></output><button data-more="${name}" data-i18n-label="${i ? 'quietMore' : 'soundMore'}">+</button></div>`).join('')}</div></div>
     <div class="sound-player">${Object.entries(parts).map(([part, [, inside]]) => `<div data-part="${part}"><button class="sound-round" data-do="pause"></button><div><div class="sound-now">${drawing(inside)}<b></b></div><input type="range" min="0" max="1" step=".01"></div>${part === 'music' ? skips : ''}</div>`).join('')}</div>`;
   const find = what => box.querySelector(what), all = what => [...box.querySelectorAll(what)];
   const rows = all('[data-part]').map(row => ({ part: row.dataset.part, pause: row.querySelector('button'), title: row.querySelector('b'), bar: row.querySelector('input') }));
-  let tab = 'room', place = null, tape = null, asking = ''; // asking: what the two cat tapes wait for, 'song' or 'app'
+  let tab = 'room', place = null, tape = null, style = null, open = '', asking = ''; // open: 'search' or 'every' style, on the Jamendo tape; asking: what the two cat tapes wait for, 'song' or 'app'
 
   const press = (button, on) => { if (button.getAttribute('aria-pressed') !== String(on)) button.setAttribute('aria-pressed', on); };
   const fill = (bar, value) => { bar.value = value; bar.style.setProperty('--full', value * 100 + '%'); };
@@ -128,8 +133,11 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     find(what).replaceChildren(...children());
   }
   const names = kinds => kinds.map(kind => t(kindText(kind))).join(t('soundComma'));
-  const songText = song => (isOwn(song) ? mine.list().find(({ id }) => id === song.slice(4))?.name : song && t(fileText(song))) || null;
-  const tapeOf = song => (isOwn(song) ? (song.startsWith('own:folder/') ? 'folder' : 'mine') : 'nearo');
+  const tuneText = tune => (tune ? tune.name + ' · ' + tune.artist : 'Jamendo');
+  const songText = song => (isTune(song) ? tuneText(tunes.find(song)) : isOwn(song) ? mine.list().find(({ id }) => id === song.slice(4))?.name : song && t(fileText(song))) || null;
+  const plain = list => list.replace(/-sung$/, '');
+  const listText = list => (list.startsWith('like-') ? t('soundAlike') : wordsOf(list) ?? t('soundStyle' + capital(plain(list))));
+  const tapeOf = song => (isTune(song) ? 'jam' : isOwn(song) ? (song.startsWith('own:folder/') ? 'folder' : 'mine') : 'nearo');
 
   function drawRoom(now) {
     const on = Object.keys(kinds).filter(kind => now.kinds[kind].on), kept = now.mixes.some(mix => mix.now);
@@ -164,21 +172,27 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
   }
 
   function drawPals(now) {
-    const { shown, me, friend, app } = pals.state(), songOf = share => (share?.song ? t(fileText(share.song)) : share ? [share.title, share.artist].filter(Boolean).join(' · ') || musicApps[share.app] : '');
+    const { shown, me, friend, app } = pals.state(), songOf = share => (share?.song ? songText(share.song) : share ? [share.title, share.artist].filter(Boolean).join(' · ') || musicApps[share.app] : '');
     find('.pals').hidden = !shown;
     if (me.share) asking = asking === 'song' ? '' : asking;
     if (!friend.share?.app) asking = asking === 'app' ? '' : asking;
     find('.pal-form').hidden = !shown || asking !== 'song';
     if (!shown) return;
-    const joined = Boolean(friend.share?.song) && now.together?.song === friend.share.song && now.together.at === friend.share.at;
-    redraw('.pals', [me, friend, app, asking, joined], () => {
+    const joined = Boolean(friend.share?.song) && now.together?.song === friend.share.song && Math.abs(now.together.at - friend.share.at) < 1000;
+    if (isTune(friend.share?.song)) tunes.load(styleOf(friend.share.song)).catch(() => {}); // for its name
+    const playing = isTune(now.song) && now.playing.music ? now.song : null, first = find('[data-together^=jam]');
+    if (first?.dataset.together !== playing) {
+      first?.remove();
+      if (playing) find('.pal-form div').prepend(make('button', { type: 'button', 'data-together': playing }, icon(parts.music[1]), make('span', {}, songText(playing))));
+    }
+    redraw('.pals', [me, friend, app, asking, joined, songOf(me.share), songOf(friend.share)], () => {
       const side = (who, on, tag, attributes, sign, song) => {
         const box = document.createElement('span');
         box.innerHTML = catTape(who.colour, Boolean(who.share), who === me && !who.share ? '<path d="M65 37v24M53 49h24" stroke="#ebc28b" stroke-width="4" stroke-linecap="round"/>' : '');
         const name = make('span', { class: 'pal-song' }, song || '\u00a0');
         return make(tag, { class: 'pal' + (on ? ' on' : ''), ...attributes }, box.firstChild, ...sign ? [make('span', { class: 'pal-sign' }, icon(sign))] : [], name);
       };
-      const mineOn = Boolean(me.share?.song), theirs = songOf(friend.share), ours = songOf(me.share), out = '<path d="M9 5h10v10M19 5L6 18"/>';
+      const mineOn = Boolean(me.share?.song), theirs = songOf(friend.share), ours = songOf(me.share);
       return [
         side(me, mineOn, 'button', { 'data-pal': me.share ? 'stop' : 'song', 'aria-label': me.share ? t('soundShareStop', ours) : t('soundShare') }, me.share ? signs.cross : '', ours),
         !friend.share ? side(friend, false, 'div', { 'aria-label': friend.name, role: 'img' }, '', '')
@@ -196,20 +210,45 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
       nearo: songs.map(song => ({ song, name: t(fileText(song)) })),
       mine: mine.list().filter(song => !song.path).map(({ id, name }) => ({ song: 'own:' + id, name, away: id })),
       folder: mine.list().filter(song => song.path).map(({ id, name }) => ({ song: 'own:' + id, name })),
+      jam: [],
     }, folder = mine.folder();
     if (!tape && now.song) tape = tapeOf(now.song);
-    const shown = tape ?? 'nearo', list = songsOf[shown];
+    const shown = tape ?? 'nearo';
+    style ??= styleOf(now.song ?? '') ?? now.stations[0] ?? 'lofi';
+    if (shown === 'jam') {
+      songsOf.jam = tunes.list(style).filter(({ song }) => !now.never.includes(numberOf(song)));
+      if (!tunes.came(style)) tunes.load(style).catch(tuneless);
+    }
+    const list = songsOf[shown];
+    find('[data-tape=jam]').hidden = !tunes.on();
+    const jam = shown === 'jam', shows = jam ? open : '';
+    find('.tunes').hidden = !jam;
+    find('.tune-search').hidden = shows !== 'search';
+    find('.tune-groups').hidden = shows !== 'every';
+    find('.song-list').hidden = shows === 'every';
+    for (const what of ['search', 'every']) press(find(`[data-do=${what}]`), shows === what);
+    const alike = style.startsWith('like-') ? style : now.liked.length ? 'like-' + now.liked[0] : null;
+    redraw('.song-styles', [now.stations, alike, wordsOf(style)], () => [
+      ...alike ? [make('button', { 'data-style': alike, 'aria-label': t('soundAlike') }, icon(signs.up))] : [],
+      ...now.stations.map(name => make('button', { 'data-style': name }, listText(name))),
+    ]);
+    for (const button of all('[data-style]')) press(button, button.dataset.style === plain(style));
     for (const button of all('[data-tape]')) {
-      const { tape: name } = button.dataset, words = name === 'folder' ? folder ?? t('soundAddFolder') : t(name === 'mine' ? 'soundMine' : 'soundLofi');
+      const { tape: name } = button.dataset, words = name === 'folder' ? folder ?? t('soundAddFolder') : name === 'jam' ? 'Jamendo' : t(name === 'mine' ? 'soundMine' : 'soundLofi');
       if (button.lastChild.textContent !== words) button.lastChild.textContent = words;
       button.classList.toggle('empty', name === 'mine' ? !songsOf.mine.length : name === 'folder' && folder === null);
       button.classList.toggle('on', now.playing.music && now.song !== null && tapeOf(now.song) === name);
       press(button, shown === name);
     }
-    redraw('.song-list', [shown, list, folder, now.order], () => [
-      ...list.map(({ song, name, away }) => make('div', {}, make('button', { 'data-pick': song }, icon(parts.music[1]), make('span', {}, name)),
+    redraw('.song-list', [shown, style, tunes.came(style), isTune(now.song) && [now.song, now.liked.includes(numberOf(now.song))], list, folder, now.order], () => [
+      ...list.map(({ song, name, away, artist, page }) => make('div', {}, make('button', { 'data-pick': song }, icon(parts.music[1]), make('span', {}, name, ...artist ? [make('small', {}, artist)] : [])),
+        ...song === now.song && isTune(song) ? ['like', 'never'].map(what => make('button', { 'data-do': what, 'aria-label': t(what === 'like' ? 'soundLike' : 'soundNever', name), ...what === 'like' && { 'aria-pressed': now.liked.includes(numberOf(song)) } }, icon(what === 'like' ? signs.up : signs.down))) : [],
+        ...page ? [make('a', { href: page, target: '_blank', rel: 'noopener noreferrer', 'aria-label': name + ', Jamendo' }, icon(out))] : [],
         ...away ? [make('button', { 'data-away': away, 'aria-label': t('soundRemove', name) }, icon(signs.cross))] : [])),
-      ...shown === 'nearo' ? [] : [make('div', { class: 'song-tools' },
+      ...jam && !list.length && tunes.came(style) ? [make('p', {}, t('soundNone'))] : [],
+      ...jam && !/^(like|find)-/.test(style) && !mixed.has(plain(style)) ? [make('div', { class: 'song-tools' }, make('button', { 'data-do': 'sung', 'aria-label': t('soundSung'), 'aria-pressed': style.endsWith('-sung') }, icon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/>')))] : [],
+      ...jam && wordsOf(style) && now.stations.includes(style) ? [make('div', { class: 'song-tools' }, make('button', { 'data-drop': style, 'aria-label': t('soundRemove', wordsOf(style)) }, icon(signs.cross)))] : [],
+      ...shown === 'nearo' || jam ? [] : [make('div', { class: 'song-tools' },
         ...shown === 'mine' ? [make('button', { 'data-add': 'Files', 'aria-label': t('soundAddFiles') }, icon('<path d="M8 18V6l7-1.500"/><circle cx="5.500" cy="18" r="2.500"/><path d="M17 11v8M13 15h8"/>'))] : [],
         ...shown === (remembers ? 'folder' : 'mine') && canPickFolder ? [make('button', { 'data-add': 'Folder', 'aria-label': t('soundAddFolder') }, icon(folderIcon + '<path d="M12 10.500v6M9 13.500h6"/>'))] : [],
         ...list.length > 1 ? [make('button', { 'data-do': 'order', 'aria-label': t('soundOrder' + capital(now.order)) }, icon(signs[now.order]))] : [],
@@ -244,7 +283,23 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     }
   }
 
+  let told = 0; // a list that cannot be had is asked for again with each drawing, but said once
+  const tuneless = () => { if (Date.now() - told > 10_000) { told = Date.now(); failed(); } };
   const add = what => mine['add' + what]().catch(failed);
+  function turnTo(list) {
+    style = list;
+    open = wordsOf(list) && open === 'search' ? open : '';
+    if (!list.startsWith('like-')) sounds.keepStation(list);
+    draw();
+    find('.song-styles [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  const search = find('.tune-search input');
+  find('.tune-search').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!search.value.trim()) return;
+    search.blur(); // puts the phone's keyboard away
+    turnTo(listFor(search.value));
+  });
   const paste = find('.pal-form input');
   // A pasted link is enough; Enter works too.
   const readPasted = whole => {
@@ -261,7 +316,7 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     if (app) return void setTimeout(() => { asking = ''; pals.openIn(app); }); // after the link has opened
     const button = event.target.closest('button');
     if (!button) return;
-    const { kind, off, place: to, tape: turned, pal, together: song, pick, mix, away, add: more, allow, less, more: longer, do: what } = button.dataset;
+    const { kind, off, place: to, tape: turned, style: tuned, drop, pal, together: song, pick, mix, away, add: more, allow, less, more: longer, do: what } = button.dataset;
     if (pal === 'stop') pals.share(null);
     else if (pal === 'join') {
       const { friend } = pals.state();
@@ -271,6 +326,13 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     else if (song) pals.share({ song });
     else if (kind ?? off) sounds.toggle(kind ?? off);
     else if (to) { place = to; draw(); }
+    else if (tuned) turnTo(tuned);
+    else if (drop) { style = null; sounds.dropStation(drop); }
+    else if (what === 'search' || what === 'every') {
+      open = open === what ? '' : what;
+      draw();
+      if (open === 'search') { search.value = wordsOf(style) ?? ''; search.focus(); }
+    }
     else if (turned) {
       tape = turned;
       draw();
@@ -287,6 +349,8 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     else if (what === 'pause') sounds.pause(button.parentNode.dataset.part);
     else if (what === 'keep') sounds.keepMix();
     else if (what === 'dice') sounds.surprise();
+    else if (what === 'sung') { style = style.endsWith('-sung') ? style.slice(0, -5) : style + '-sung'; draw(); }
+    else if (what === 'like' || what === 'never') sounds[what](sounds.state().song);
     else if (what === 'order') sounds.nextOrder();
     else if (what) {
       sounds.skip(what === 'next' ? 1 : -1);
@@ -295,7 +359,7 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     } else { tab = button.id.replace('sound-tab-', ''); draw(); }
   });
   box.addEventListener('input', ({ target }) => {
-    if (target === paste) return;
+    if (target === paste || target === search) return;
     const part = target.closest('[data-part]')?.dataset.part;
     if (part) { sounds.setVolume(part, Number(target.value)); fill(target, target.value); }
     else if (target.type === 'range') sounds.adjust(target.parentNode.dataset.level, { level: Number(target.value) });

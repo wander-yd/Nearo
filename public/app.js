@@ -13,6 +13,7 @@ import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
 import { cleanShare, musicApps } from '/share.js';
+import { createTunes } from '/tunes.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -335,9 +336,9 @@ async function syncAccount() {
   return true;
 }
 
-let accountsOn = false, googleOn = false;
+let tunesOn = false, accountsOn = false, googleOn = false;
 const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
-  .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
+  .then(response => response.json()).then(config => { tunesOn = Boolean(config.tunes); accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
   .catch(() => {});
 
 // Gives this browser an account of its own, with everything it has so far. Two
@@ -1175,7 +1176,8 @@ try {
 if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
 let settled = false; // whether the rest of this file is ready: who you are and who your friend is
 const hearth = byId('hearth');
-const sounds = createSounds(() => { if (settled) { endShare(); showHearth(); } soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff);
+const tunes = createTunes(() => soundPanel?.draw());
+const sounds = createSounds(() => { if (settled) { endShare(); showHearth(); } soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes);
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -1200,7 +1202,9 @@ function useApp(app) {
 }
 // One of Nearo's songs is only shared while it plays here.
 function endShare() {
-  if (myShare?.song && sounds.state().together?.at !== myShare.at) setShare(null);
+  // Together, songs from Jamendo follow each other.
+  const { together } = sounds.state();
+  if (myShare?.song && together?.at !== myShare.at) setShare(together);
 }
 function showHearth() {
   const { kinds, playing } = sounds.state();
@@ -1230,7 +1234,8 @@ const pals = {
   },
   openIn: useApp,
 };
-soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, pals, t, songFailed);
+soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, tunes, pals, t, songFailed);
+configReady.then(() => { if (tunesOn) tunes.allow(); });
 applyStatic();
 soundPanel.draw();
 langListeners.push(soundPanel.draw);

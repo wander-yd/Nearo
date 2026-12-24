@@ -11,6 +11,7 @@ import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 import { cleanTurn } from './public/turns.js';
 import { cleanShare, songLink } from './public/share.js';
+import { groups, isList, mixed, tags, wordsOf } from './public/tunes.js';
 
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
@@ -47,6 +48,7 @@ const sources = Object.entries({
   '/sound-panel.js': ['sound-panel.js', 'text/javascript'],
   '/my-songs.js': ['my-songs.js', 'text/javascript'],
   '/share.js': ['share.js', 'text/javascript'],
+  '/tunes.js': ['tunes.js', 'text/javascript'],
   '/look-panel.js': ['look-panel.js', 'text/javascript'],
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
@@ -330,7 +332,14 @@ async function handleApi(request, response, path) {
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
-    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled });
+    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled, tunes: Boolean(process.env.JAMENDO_ID) });
+  }
+  if (path.startsWith('/api/tunes/')) {
+    const style = path.slice('/api/tunes/'.length);
+    if (method !== 'GET') return reply(response, 405);
+    if (!process.env.JAMENDO_ID || !isList(style)) return reply(response, 404);
+    if (limited(request, 'tunes', 60, 10 * 60_000)) return reply(response, 429);
+    return tunesOf(style).then(songs => reply(response, 200, { songs }), () => reply(response, 502));
   }
   if (!db.enabled) return reply(response, 404);
 
@@ -671,6 +680,47 @@ async function nameSong(share) {
   if (!response.ok) return null;
   const { title, author_name: author } = await response.json();
   return cleanShare({ ...share, title, artist: share.app === 'youtube' ? String(author ?? '').replace(/ - Topic$/, '') : '' }, Date.now());
+}
+
+// Jamendo's songs of a style, the same for everyone and in the same order, asked for twice a day at most.
+const tuneLists = new Map(); // style -> { until, songs: a promise, last: the list of before }
+function tunesOf(style) {
+  const kept = tuneLists.get(style);
+  if (kept?.until > Date.now()) return kept.songs;
+  const entry = { until: Date.now() + 12 * 60 * 60_000, last: kept?.last };
+  entry.songs = askTunes(style).then(songs => (entry.last = songs), error => {
+    entry.until = Date.now() + 60_000;
+    if (entry.last) return entry.last;
+    tuneLists.delete(style);
+    throw error;
+  });
+  if (tuneLists.size > 200) tuneLists.delete(tuneLists.keys().next().value);
+  tuneLists.set(style, entry);
+  return entry.songs;
+}
+const japan = new Set(groups.japan); // few of these, so several by one artist are welcome
+let tunesAsked = { day: 0, times: 0 };
+async function askTunes(style) {
+  // Jamendo allows 35,000 questions a month, for everyone together.
+  const today = Math.floor(Date.now() / 86_400_000);
+  if (tunesAsked.day !== today) tunesAsked = { day: today, times: 0 };
+  if (++tunesAsked.times > 1000) throw new Error('enough for today');
+  const [name, more] = style.split('-'), like = name === 'like', words = wordsOf(style);
+  const url = new URL((process.env.JAMENDO_URL || 'https://api.jamendo.com/v3.0/') + (like ? 'tracks/similar/' : 'tracks/'));
+  url.search = new URLSearchParams({ client_id: process.env.JAMENDO_ID, format: 'json', limit: 100, audioformat: 'mp32', ...(like ? { id: more } : words ? { search: words, durationbetween: '60_900' } : {
+    tags: tags[name] ?? name, order: 'popularity_total', durationbetween: '60_600', ...(!japan.has(name) && { groupby: 'artist_id' }),
+    ...(more ? { vocalinstrumental: 'vocal' } : !mixed.has(name) && { vocalinstrumental: 'instrumental' }),
+  }) });
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  const { headers, results } = await response.json();
+  if (headers?.status !== 'success') throw new Error(headers?.error_message);
+  const theirs = address => { const { protocol, hostname } = URL.parse(address) ?? {}; return protocol === 'https:' && /(^|\.)jamendo\.com$/.test(hostname); };
+  const songs = results.filter(song => /^\d{1,12}$/.test(song.id) && song.duration > 0 && theirs(song.audio))
+    .map(song => ({ id: String(song.id), name: String(song.name), artist: String(song.artist_name), seconds: Number(song.duration), audio: song.audio, page: theirs(song.shareurl) ? song.shareurl : 'https://www.jamendo.com/track/' + song.id }));
+  if (like || words) return songs; // the best first
+  // Another order each day, so it does not always start with the same ones.
+  const day = Math.floor(Date.now() / 86_400_000), place = new Map(songs.map(({ id }) => [id, createHash('sha256').update(day + id).digest('hex')]));
+  return songs.sort((a, b) => (place.get(a.id) < place.get(b.id) ? -1 : 1));
 }
 
 // What people said they were off to do when they left, for whoever stays: room code -> person -> { status, custom, at, name }.
