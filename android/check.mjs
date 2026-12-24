@@ -119,6 +119,7 @@ try {
   }
   // Its Google services restart a minute after booting and take every app that used their fonts down with them.
   shell('pm disable-user --user 0 com.google.android.gms');
+  shell('settings put global heads_up_notifications_enabled 0'); // other apps complain about that, on top of everything
   shell('am force-stop com.google.android.apps.nexuslauncher'); // closes its "isn't responding" message
   adb('reverse', 'tcp:3000', 'tcp:3000');
   for (const name of ['com.android.chrome', 'org.chromium.webview_shell']) { try { shell('pm disable-user --user 0 ' + name); } catch {} }
@@ -231,11 +232,24 @@ try {
     adb('push', file, '/sdcard/Music/' + name);
   }
   shell('content call --uri content://media --method scan_volume --arg external_primary');
-  await part('the page gets the music files that were chosen', async () => {
+  await part('the page gets all the music in a chosen folder', async () => {
+  await askForMusic('audio/*,.nearo-folder');
+  await until('the picker', () => !onTop(), 20_000);
+  await sleep(2500);
+  shot('3-folder');
+  await touch('Music');
+  await touch('Use this folder');
+  await touch('Allow');
+  const songs = await until('the songs in the page', () => page.run('window.songs'), 20_000);
+  assert.deepEqual(songs, [['One song.mp3', 'one'], ['Three song.flac', 'three'], ['Two song.ogg', 'two!']]);
+  });
+  await part('and the music files that were chosen', async () => {
+  if (!onTop()) { shell('input keyevent 4'); await sleep(1000); }
   await askForMusic('audio/*');
   await until('the picker', () => !onTop(), 20_000);
   await sleep(2500);
   shot('3-files');
+  // It opens where the last choice was, in Music.
   await touch('One song.mp3', 900); // held: chooses it, and lets more be chosen
   await touch('Two song.ogg');
   shot('3-files-chosen');
@@ -248,23 +262,9 @@ try {
   shell('input keyevent 4');
   await until('the page to hear there is none', () => page.run(`window.songs === 'none'`), 10_000);
   });
-  await part('and all the music in a folder', async () => {
   if (!onTop()) { shell('input keyevent 4'); await sleep(1000); }
-  await askForMusic('audio/*,.nearo-folder');
-  await until('the picker', () => !onTop(), 20_000);
-  await sleep(2500);
-  shot('3-folder');
-  await touch('Music');
-  await touch('Use this folder');
-  await touch('Allow');
-  const songs = await until('the songs in the page', () => page.run('window.songs'), 20_000);
-  assert.deepEqual(songs, [['One song.mp3', 'one'], ['Three song.flac', 'three'], ['Two song.ogg', 'two!']]);
-  });
-  if (!onTop()) { shell('input keyevent 4'); await sleep(1000); }
-  await part('passkeys are there for the page', async () => {
-  console.log('web view:', /Current WebView package.*/.exec(shell('dumpsys webviewupdate'))?.[0]);
-  assert.equal(await page.run(`typeof PublicKeyCredential`), 'function');
-  });
+  // The emulator's old web view may have none; the phone's is newer.
+  console.log('passkeys:', await page.run(`typeof PublicKeyCredential`), 'in', /Current WebView package.*/.exec(shell('dumpsys webviewupdate'))?.[0]);
 
   await part('Android closing Nearo behind the camera does no harm', async () => {
   await openCamera();
@@ -350,7 +350,8 @@ try {
   shell('am start -W -n app.nearo/.MainActivity');
   await until('the download', () => /update\.apk/.test(shell('run-as app.nearo ls cache')), 20_000);
   page = await connect();
-  await until('the page', () => page.run(`document.readyState === 'complete' && !!document.getElementById('stage')`));
+  await until('the page', () => page.run(`document.readyState === 'complete' && location.pathname.startsWith('/r/') && !document.getElementById('room-view').hidden`));
+  await sleep(1500);
   await openCamera();
   await sleep(6000);
   assert.equal(appVersion(), '3', 'nothing is installed while the camera is open');
