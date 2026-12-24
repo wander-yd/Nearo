@@ -8,11 +8,13 @@ static bool panelMore = false;    // the rare things are showing
 static int marked = 0;            // the button chosen with the keyboard
 static bool throughNow = false;   // clicks started to pass while it was open
 static ULONGLONG panelClosed = 0;
-static POINT panelAt;             // it stays where it opened, so a slider never runs away from the mouse
+static POINT panelAt;             // its left and lower edge: it stays where it opened, so a slider never runs away from the mouse
+static LONG panelTop;             // as high as it may reach
 static ComPtr<IWICBitmap> lookPictures[3];
+static float panelHeight() { return panelMore ? 388.f + (restSmall ? 38 : 0) : playing == NO_MUSIC ? 312.f : 372.f; }
 
-enum { SIZE_BAR = 80, OPACITY_BAR, MORE, BACK };
-static const float PANEL_W = 284, PANEL_H = 312, BAR_FROM = 46, BAR_TO = 218;
+enum { SIZE_BAR = 90, OPACITY_BAR, MORE, BACK, SONG_BACK, SONG_PLAY, SONG_NEXT, LESS_MUSIC, MORE_MUSIC };
+static const float PANEL_W = 284, BAR_FROM = 46, BAR_TO = 218;
 
 // Lines on a grid of 24 by 24: "x y x y|x y x y"
 static const char
@@ -25,6 +27,9 @@ static const char
   *ICON_CORNER = "5 5 17 17|17 9 17 17 9 17",
   *ICON_USE = "5 20 5 13|12 20 12 5|19 20 19 10",
   *ICON_START = "12 3 12 11|7.5 6 5.5 8.5 5 12 6.5 16 9.5 18.5 12 19 14.5 18.5 17.5 16 19 12 18.5 8.5 16.5 6",
+  *ICON_NOTE = "9 18 9 5 19 3 19 16|9 18 8 20 6 20.5 4 19.5 4 17.5 6 16 9 16.5|19 16 18 18 16 18.5 14 17.5 14 15.5 16 14 19 14.5",
+  *ICON_CUP = "5 9 17 9 17 15 15 19 7 19 5 15 5 9|17 11 20 11 20 15 17 15|9 3 9 6|13 3 13 6",
+  *ICON_PAUSES = "4 8 4 16|8 5 8 19|12 9 12 15|16 12 16 12.1|20 5 20 19",
   *ICON_SIGN = "14 4 19 4 19 20 14 20|4 12 14 12|10 8 14 12 10 16",
   *ICON_QUIT = "6 6 18 18|18 6 6 18",
   *ICON_BACK = "15 5 8 12 15 19",
@@ -81,7 +86,7 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
   const UINT32 LIGHT = 0xf5e8d5, WARM = 0xe0a066, DARK = 0x251b15;
   const float P = 12, W = PANEL_W;
   buttons.clear();
-  pen.box(D2D1::RectF(0, 0, W, PANEL_H), 16, DARK, .97f);
+  pen.box(D2D1::RectF(0, 0, W, panelHeight()), 16, DARK, .97f);
   auto place_ = [&](int id, D2D1_RECT_F at) { buttons.push_back({ id, at }); };
   auto end = [&] { for (auto &one : buttons) if (one.id == marked) ring(pen, one.at, LIGHT); };
 
@@ -101,6 +106,19 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     line();
     row(HIDE_FULL, ICON_FULL, L"全螢幕時藏起來", hideFull);
     row(STARTUP, ICON_START, L"開機時打開", startsWithWindows());
+    row(REST_BREAKS, ICON_CUP, L"休息時音樂停", restBreaks);
+    row(REST_SMALL, ICON_PAUSES, L"專注中小停頓", restSmall);
+    if (restSmall) { // so many minutes of music, then a short pause
+      for (int i = 0; i < 2; i++) {
+        D2D1_RECT_F at = i ? D2D1::RectF(W - P - 40, y + 3, W - P - 6, y + 35) : D2D1::RectF(P + 44, y + 3, P + 78, y + 35);
+        int id = i ? MORE_MUSIC : LESS_MUSIC;
+        place_(id, at);
+        pen.box(at, 9, LIGHT, under == id ? .22f : .13f);
+        pen.text(i ? L"＋" : L"－", at, 14, LIGHT, true);
+      }
+      pen.text(L"每 " + std::to_wstring(restEvery) + L" 分鐘", D2D1::RectF(P + 80, y, W - P - 42, y + 38), 13, LIGHT, true);
+      y += 38;
+    }
     row(CORNER, ICON_CORNER, L"回到右下角");
     row(USE, ICON_USE, L"用量");
     line();
@@ -145,20 +163,42 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     icon(pen, lines, x + third / 2 - 11, 197, on ? DARK : LIGHT);
     pen.text(name, D2D1::RectF(x, 222, x + third, 242), 13, on ? DARK : LIGHT, true);
   };
+  if (playing != NO_MUSIC) { // the song, and the buttons of a keyboard
+    icon(pen, ICON_NOTE, P + 2, 266, LIGHT);
+    const float to = W - P - 108;
+    pen.text(songTitle.empty() ? L"音樂" : songTitle, songArtist.empty() ? D2D1::RectF(P + 32, 256, to, 300) : D2D1::RectF(P + 32, 258, to, 279), 13, LIGHT);
+    pen.text(songArtist, D2D1::RectF(P + 32, 278, to, 297), 12, LIGHT, false, false, .65f);
+    for (int i = 0; i < 3; i++) {
+      int id = SONG_BACK + i;
+      float x = W - P - 104 + i * 36.f, m = x + 16, c = 278;
+      D2D1_RECT_F at = D2D1::RectF(x, 262, x + 32, 294);
+      place_(id, at);
+      pen.box(at, 9, i == 1 ? WARM : LIGHT, i == 1 ? 1 : under == id ? .22f : .13f);
+      UINT32 rgb = i == 1 ? DARK : LIGHT;
+      if (i == 1 && playing == PLAYING) { pen.box(D2D1::RectF(m - 6, c - 6, m - 2, c + 6), 1, rgb); pen.box(D2D1::RectF(m + 2, c - 6, m + 6, c + 6), 1, rgb); }
+      else if (i == 1) pen.shape({ { m - 4, c - 7 }, { m + 7, c }, { m - 4, c + 7 } }, rgb);
+      else { float d = i ? 1.f : -1.f; pen.shape({ { m - 5 * d, c - 6 }, { m + 3 * d, c }, { m - 5 * d, c + 6 } }, rgb); pen.box(D2D1::RectF(m + 4 * d - 1, c - 6, m + 4 * d + 1, c + 6), 0, rgb); }
+    }
+  }
+  const float low = panelHeight() - 56;
   toggle(0, SAVER, ICON_SAVER, L"省電", saver);
   toggle(1, LOCK, ICON_LOCK, L"固定", locked);
   toggle(2, THROUGH, ICON_THROUGH, L"穿過", through);
-  D2D1_RECT_F open_ = D2D1::RectF(P, 256, W - P - 52, 300), more = D2D1::RectF(W - P - 44, 256, W - P, 300);
+  D2D1_RECT_F open_ = D2D1::RectF(P, low, W - P - 52, low + 44), more = D2D1::RectF(W - P - 44, low, W - P, low + 44);
   place_(OPEN_SITE, open_);
   pen.box(open_, 11, under == OPEN_SITE ? 0xf0b878 : WARM);
   pen.text(L"打開 Nearo", open_, 14, DARK, true, true);
   place_(MORE, more);
   pen.box(more, 11, LIGHT, under == MORE ? .22f : .13f);
-  for (int i = -1; i <= 1; i++) pen.box(D2D1::RectF(W - P - 24 + i * 7, 276, W - P - 20 + i * 7, 280), 2, LIGHT);
+  for (int i = -1; i <= 1; i++) pen.box(D2D1::RectF(W - P - 24 + i * 7, low + 20, W - P - 20 + i * 7, low + 24), 2, LIGHT);
   end();
 }
 
-static void drawPanel() { if (menuOpen && openPaper()) present(panel, panelAt, PANEL_W, PANEL_H, layOutPanel); }
+static void drawPanel() {
+  if (!menuOpen || !openPaper()) return;
+  POINT at = { panelAt.x, std::max(panelTop, panelAt.y - (LONG)std::ceil(panelHeight() * cardScale())) };
+  present(panel, at, PANEL_W, panelHeight(), layOutPanel);
+}
 static void raisePanel() { if (menuOpen) SetWindowPos(panel, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
 static void closePanel() {
   if (!menuOpen) return;
@@ -179,16 +219,19 @@ static void openPanel(bool fromClock) {
   MONITORINFO info = { sizeof info };
   GetMonitorInfoW(MonitorFromPoint(mouse, MONITOR_DEFAULTTONEAREST), &info);
   RECT work = info.rcWork, room = roomDrawn(), both;
+  panelMore = false;
   float k = cardScale();
-  int w = (int)std::ceil(PANEL_W * k), h = (int)std::ceil(PANEL_H * k), gap = (int)(8 * k);
+  int w = (int)std::ceil(PANEL_W * k), h = (int)std::ceil(panelHeight() * k), gap = (int)(8 * k);
   RECT at = { mouse.x - w / 2, work.bottom - h - gap, mouse.x + w / 2, work.bottom - gap };
   if (!fromClock || (!hidden && IntersectRect(&both, &at, &room))) {
     at.left = room.left - w - gap >= work.left ? room.left - w - gap : room.right + gap + w <= work.right ? room.right + gap : mouse.x + gap;
     at.top = fromClock ? at.top : mouse.y - h / 2;
   }
   panelAt.x = std::clamp<LONG>(at.left, work.left + gap, std::max<LONG>(work.left + gap, work.right - w - gap));
-  panelAt.y = std::clamp<LONG>(at.top, work.top + gap, std::max<LONG>(work.top + gap, work.bottom - h - gap));
-  menuOpen = true; panelMore = false;
+  panelTop = work.top + gap;
+  panelAt.y = std::clamp<LONG>(at.top, panelTop, std::max<LONG>(panelTop, work.bottom - h - gap)) + h;
+  menuOpen = true;
+  restMusic(); // look at what plays
   readLookPictures();
   drawPanel();
   ShowWindow(panel, SW_SHOWNOACTIVATE);
@@ -208,6 +251,8 @@ static void slideAt(LPARAM l) {
 static void pressPanel(int id) {
   if (id == SIZE_BAR || id == OPACITY_BAR) return;
   if (id == MORE || id == BACK) { panelMore = id == MORE; under = marked = 0; }
+  else if (id >= SONG_BACK && id <= SONG_NEXT) { if (id == SONG_PLAY) restPaused = false; pressMedia(id == SONG_BACK ? MEDIA_BACK : id == SONG_NEXT ? MEDIA_NEXT : MEDIA_TOGGLE); }
+  else if (id == LESS_MUSIC || id == MORE_MUSIC) { restEvery = std::clamp(restEvery + (id == MORE_MUSIC ? 1 : -1), 5, 60); keep(L"every", restEvery); }
   else if (id == USE || id == SIGN || id == OPEN_SITE || id == QUIT) { closePanel(); return choose(id); }
   else { choose(id); if (id == THROUGH) throughNow = through; }
   drawPanel();

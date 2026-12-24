@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 5 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 6 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -446,6 +446,7 @@ static void press(int id) {
     me.rest = counted ? restAfter(now - me.up) : focusFor > 30 ? 2 * BREAK : BREAK;
     me.end = counted ? now : stopped ? 0 : now + (focusFor ? focusFor : 240) * 60000LL; // counting up stops by itself after four hours
     me.up = stopped || focusFor ? 0 : now;
+    me.from = stopped || !focusFor ? 0 : now;
     opened = CLOSED;
     sendMine();
   }
@@ -460,7 +461,7 @@ static void press(int id) {
 
 // ---- the panel, on a right click or from the icon next to the clock
 static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
-enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, STARTUP, OPEN_SITE, SIGN, QUIT };
+enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, STARTUP, REST_BREAKS, REST_SMALL, OPEN_SITE, SIGN, QUIT };
 static bool hidden = false; // something fills the screen
 static void drawPanel();
 
@@ -480,6 +481,8 @@ static void choose(int id) {
     case HIDE_FULL: hideFull = !hideFull; keep(L"hideFull", hideFull); break;
     case CORNER: placed = 0; keep(L"placed", 0); place(); break;
     case USE: showUse(); break;
+    case REST_BREAKS: restBreaks = !restBreaks; keep(L"breaks", restBreaks); break;
+    case REST_SMALL: restSmall = !restSmall; keep(L"small", restSmall); break;
     case STARTUP: startWithWindows(!startsWithWindows()); break;
     case OPEN_SITE: press(HOME_PAGE); break;
     case SIGN:
@@ -489,6 +492,7 @@ static void choose(int id) {
     case QUIT: DestroyWindow(window); break;
   }
 }
+#include "media.h"
 #include "panel.h"
 
 // ---- the mouse
@@ -596,6 +600,7 @@ static void everySecond() {
     }
   }
   before = now; started = true;
+  restMusic();
   updateWhenQuiet();
   roomWhenQuiet();
   refresh();
@@ -644,7 +649,7 @@ static void hearNews(const wstring &text) {
 }
 static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_APP + 1) { closePainter(); show(); return 0; }
-  if (message < SAID_ME || message > SAID_ROOM) return DefWindowProcW(hwnd, message, w, l);
+  if (message < SAID_ME || message > SAID_MEDIA) return DefWindowProcW(hwnd, message, w, l);
   std::unique_ptr<wstring> text((wstring *)l);
   try {
     if (message == SAID_ME) {
@@ -672,6 +677,13 @@ static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
       refresh();
     } else if (message == SAID_UPDATE) updateReady = true;
     else if (message == SAID_ROOM) roomWaiting = *text;
+    else if (message == SAID_MEDIA) {
+      size_t tab = text->find(L'\t');
+      playing = (Playing)w;
+      songTitle = text->substr(0, tab);
+      songArtist = tab == wstring::npos ? L"" : text->substr(tab + 1);
+      drawPanel();
+    }
     else if (message == SAID_CLAIM) {
       if (w == 200) { keepToken(*text); linked = CONNECTING; useToken(*text); }
       answered((int)w);
@@ -857,6 +869,10 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   server = other;
   readMine();
   focusFor = readNumber(L"focus", focusFor);
+  restBreaks = readNumber(L"breaks", 0);
+  restSmall = readNumber(L"small", 0);
+  restEvery = std::clamp(readNumber(L"every", restEvery), 5, 60);
+  restStop = std::clamp(readNumber(L"stop", restStop), 1, 5);
   if (focusFor && (focusFor < 5 || focusFor > 120)) focusFor = 25;
 
   WNDCLASSW kind = {};
@@ -892,6 +908,8 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   lookNow = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   std::thread(keepLinked, selfId()).detach();
   std::thread(keepUpToDate).detach();
+  mediaWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  std::thread(keepMedia).detach();
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     if (asking && IsDialogMessageW(asking, &message)) continue;

@@ -1,0 +1,38 @@
+// For try.ps1: a music app that plays nothing, but tells Windows about a song and listens to its buttons.
+#define NOMINMAX
+#include <windows.h>
+#include <systemmediatransportcontrolsinterop.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Media.h>
+using namespace winrt::Windows::Media;
+
+int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
+  winrt::init_apartment(winrt::apartment_type::single_threaded);
+  WNDCLASSW kind = {};
+  kind.lpfnWndProc = DefWindowProcW; kind.hInstance = self; kind.lpszClassName = L"TryPlayer";
+  RegisterClassW(&kind);
+  HWND window = CreateWindowW(L"TryPlayer", L"Try player", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr, self, nullptr);
+  auto from = winrt::get_activation_factory<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>();
+  SystemMediaTransportControls controls{ nullptr };
+  winrt::check_hresult(from->GetForWindow(window, winrt::guid_of<SystemMediaTransportControls>(), winrt::put_abi(controls)));
+  static int song = 1;
+  auto show = [controls] {
+    auto words = controls.DisplayUpdater();
+    words.Type(MediaPlaybackType::Music);
+    words.MusicProperties().Title(L"小屋的晚上，一首名字很長的歌 " + winrt::to_hstring(song));
+    words.MusicProperties().Artist(L"Try Player");
+    words.Update();
+  };
+  controls.IsEnabled(true); controls.IsPlayEnabled(true); controls.IsPauseEnabled(true); controls.IsNextEnabled(true); controls.IsPreviousEnabled(true);
+  controls.ButtonPressed([controls, show](auto &&, SystemMediaTransportControlsButtonPressedEventArgs const &what) {
+    if (what.Button() == SystemMediaTransportControlsButton::Play) controls.PlaybackStatus(MediaPlaybackStatus::Playing);
+    if (what.Button() == SystemMediaTransportControlsButton::Pause) controls.PlaybackStatus(MediaPlaybackStatus::Paused);
+    if (what.Button() == SystemMediaTransportControlsButton::Next) { song++; show(); }
+    if (what.Button() == SystemMediaTransportControlsButton::Previous) { song--; show(); }
+  });
+  controls.PlaybackStatus(MediaPlaybackStatus::Playing);
+  show();
+  MSG message;
+  while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }
+  return 0;
+}

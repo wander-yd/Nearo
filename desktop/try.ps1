@@ -60,7 +60,7 @@ function On-Bubble($x, $y) { [void][Win]::SetCursorPos($u.L + $x, $u.T + $y); St
 function RightClick { [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1 }
 function Panel { $script:ph = [Win]::FindWindow('NearoPanel', 'Nearo'); $q = New-Object Win+Rect; [void][Win]::GetWindowRect($ph, [ref]$q); $script:q = $q; [Win]::IsWindowVisible($ph) }
 function On-Panel($x, $y) { [void][Win]::SetCursorPos($q.L + $x, $q.T + $y); Start-Sleep -Milliseconds 200 }
-function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
+function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(breaks|small|every|look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
 
 # ---- signing in with the 8 digits
 Try-It 'signin' "look=floor" 14
@@ -109,16 +109,16 @@ On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; $open = Panel
 Write-Host "RESULT opacity and the whole cabin: panel open $open, $(Settings)"; Picture 'panelcabin'
 On-Panel 140 220; Click; On-Panel 230 220; Click; $open = Panel; Picture 'panelon'
 Write-Host "RESULT locked and through: panel open $open, $(Settings)"
-On-Panel 250 278; Click; Picture 'panelmore'; On-Panel 100 79; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 117; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 117; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
+On-Panel 250 278; Click; Picture 'panelmore'; [void](Panel); On-Panel 100 79; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 117; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 117; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $still = Panel; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $open = Panel
 Write-Host "RESULT Esc goes back, then closes: $still, $open"; Picture 'through'
 Room; $plain_ = Under $midX $low; [Win]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 300; $ctrl = Under $midX $low; RightClick; [Win]::keybd_event(17, 0, 2, 0); $open = Panel
 Write-Host "RESULT clicks pass: room catches $plain_, with Ctrl $ctrl, panel opens $open"
-On-Panel 230 220; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
+[void](Panel); On-Panel 230 220; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
 Write-Host "RESULT passing off again: room catches $(Under $midX $low), panel after a click elsewhere $open, $(Settings)"
 [void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
 On-Panel 50 220; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'
-$shut = $p; On-Panel 250 278; Click; On-Panel 100 279; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
+$shut = $p; On-Panel 250 278; Click; [void](Panel); On-Panel 100 355; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
 if (-not $shut.HasExited) { Stop-Process $shut }; Start-Sleep 2
 
 # ---- power saving: still signed in, draws what is true now, and again after a change
@@ -133,6 +133,18 @@ Hover; Start-Sleep 1; Write-Host "RESULT saver bubble: $(Bubble) at $($u.L),$($u
 [void](Friend 'restart'); Start-Sleep 14; [void](Friend 'say?status=here'); Start-Sleep 1
 Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json -Compress)"
 $old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
+Stop-Process $p; Start-Sleep 1
+
+# ---- the music app in use: the song in the panel, its buttons, and quiet breaks
+$player = Start-Process "$PSScriptRoot\out\player.exe" -PassThru
+Try-It 'music' "look=floor`r`nsaver=1`r`nbreaks=1" 14
+$quiet = Use; Room; [void](Under $midX $low); RightClick; Start-Sleep 2; $open = Panel; Picture 'song'
+Write-Host "RESULT panel with a song: open $open, $($q.R - $q.L) by $($q.B - $q.T), memory $($quiet.mb) then $((Use).mb) MB"
+On-Panel 238 278; Click; On-Panel 202 278; Click; Start-Sleep 2; Picture 'songpaused'; On-Panel 202 278; Click; Start-Sleep 1
+On-Panel 250 338; Click; Start-Sleep 1; [void](Panel); On-Panel 100 193; Click; Start-Sleep 1; [void](Panel); On-Panel 236 231; Click; Picture 'songmore'; Write-Host "RESULT short pauses: $(Settings)"
+On-Panel 100 193; Click; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
+[void](Friend 'turn?in=8&rest=14'); Start-Sleep 5; [void](Under $midX $low); RightClick; Start-Sleep 1; Picture 'songfocus'; Start-Sleep 6; Picture 'songbreak'; Start-Sleep 14; Picture 'songafter'
+Stop-Process $player; Start-Sleep 3; [void](Panel); Write-Host "RESULT panel when the app closed: $($q.B - $q.T) high"
 Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
 Room; [void](Under ($r.L + 330) ($r.T + 180)); Start-Sleep 1; Picture 'duocard'

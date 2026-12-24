@@ -1,5 +1,5 @@
 // For try.ps1: a real Nearo on port 3998 with two paired people, and the friend's side of it.
-// Port 3999 takes plain requests: /code, /token, /seen, /heard, /say?status=eat&shirt=2&react=wave, /leave, /pet, /paint?how=blue or broken, /restart, /up
+// Port 3999 takes plain requests: /code, /token, /seen, /heard, /say?status=eat&shirt=2&react=wave, /turn?in=10&rest=20 (seconds), /leave, /pet, /paint?how=blue or broken, /restart, /up
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -49,6 +49,13 @@ const does = {
     ws.send(JSON.stringify(state));
   },
   leave() { wanted = false; state.status = 'sleep'; ws.send(JSON.stringify(state)); setTimeout(() => ws.close(), 300); },
+  // Andrew's page starts a focus that ends in so many seconds.
+  async turn(asked) {
+    const now = Date.now(), page = new WebSocket(site.replace('http', 'ws') + '/r/' + room + '?id=' + hex32(), ['nearo', mine.token]);
+    await new Promise(done => page.on('open', done));
+    page.send(JSON.stringify({ end: now + asked.get('in') * 1000, rest: asked.get('rest') * 1000, from: now, name: 'Andrew', status: 'here', later: true, ago: 0 }));
+    setTimeout(() => page.close(), 500);
+  },
   pet: () => call('/api/me/look', { ...black, slot: 0, outfits: [black], pet: { animal: 'rabbit', styles: { rabbit: { coat: 'white', load: 'none', wear: ['crown', 'scarf'] } } } }, mine.token, 'PUT'),
   async paint(asked) { // another room on the site
     const page = new URL('./page/desk.js', import.meta.url), text = usual ??= readFileSync(page, 'utf8');
