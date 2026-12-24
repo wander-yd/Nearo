@@ -68,7 +68,7 @@ const app = copyApp();
 // The emulator has no graphics chip and dies drawing the 3D room, so the room
 // shows its stored pictures here. The 3D room needs a real phone.
 const index = join(app.dir, 'public/index.html');
-writeFileSync(index, readFileSync(index, 'utf8').replace('<script type="module"', "<script>window.roomForce = 'pictures';</script>\n  $&"));
+writeFileSync(index, readFileSync(index, 'utf8').replace('<script type="module"', "<script>window.roomForce = 'pictures'; window.keepControls = true;</script>\n  $&"));
 const server = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
 let page;
 try {
@@ -126,20 +126,29 @@ try {
   });
 
   await part('paste works', async () => {
-  await page.run(`(() => { const i = Object.assign(document.createElement('input'), { id: 'test-paste', value: 'https://drive.google.com/x' }); i.style = 'position:fixed;top:40%;left:10%;z-index:99999'; document.body.append(i); i.focus(); i.select(); })()`);
-  shell('input keyevent 278'); // copy
+  // Outside the room's stage, so its own tap handling stays out of this.
+  await page.run(`(() => { const i = Object.assign(document.createElement('input'), { id: 'test-paste' }); i.style = 'position:fixed;top:40%;left:10%;z-index:99999;font-size:20px'; document.body.append(i); })()`);
+  await page.tap('#test-paste');
+  shell('input text nearo-paste');
+  await until('typing in the field', () => page.run(`document.getElementById('test-paste').value === 'nearo-paste'`), 8000);
+  shell('input keycombination 113 29'); // select all
+  shell('input keycombination 113 31'); // copy
   await sleep(500);
   await page.run(`document.getElementById('test-paste').value = ''`);
-  await page.tap('#test-paste');
-  shell('input keyevent 279'); // paste
-  await until('the pasted text', () => page.run(`document.getElementById('test-paste').value === 'https://drive.google.com/x'`), 8000);
-  await page.run(`document.getElementById('test-paste').remove()`);
+  shell('input keycombination 113 50'); // paste
+  try { await until('the pasted text', () => page.run(`document.getElementById('test-paste').value === 'nearo-paste'`), 8000); }
+  catch (error) { console.log('field:', await page.run(`JSON.stringify([document.activeElement.id, document.hasFocus(), document.getElementById('test-paste').value])`)); throw error; }
+  finally { await page.run(`document.getElementById('test-paste').remove()`); }
+  shell('input keyevent 111'); // puts the keyboard away
+  await sleep(700);
   });
   await page.run(`localStorage.setItem('nearo:album', 'kept')`);
 
   await part('a locked, sleeping phone still tells that the timer ended', async () => {
-  await page.tap('#start');
-  await until('focus', () => page.run(`JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end > Date.now()`));
+  const focusing = () => page.run(`JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end > Date.now()`);
+  await page.tap('#start'); // the first tap may only bring the buttons back
+  if (!await focusing()) await page.tap('#start');
+  await until('focus', focusing, 10_000);
   await sleep(1500);
   console.log('screen kept on while focusing:', /KEEP_SCREEN_ON/.test(shell('dumpsys window windows')));
   await page.run(`(() => { const k = 'body-doubling:' + location.pathname, v = JSON.parse(localStorage.getItem(k)); v.end = Date.now() + 20000; localStorage.setItem(k, JSON.stringify(v)); })()`);
@@ -177,16 +186,30 @@ try {
   await sleep(8000);
   console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
   assert.equal(appVersion(), '1', 'nothing is installed while Nearo is on screen');
+  // The first time, Android wants to know whether Nearo may install apps: it asks when Nearo is next opened.
   shell('input keyevent 3'); // home
+  await until('Android to ask', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
+  assert.equal(appVersion(), '1');
+  shell('am start -n app.nearo/.MainActivity');
+  await until('its question on screen', () => /topResumedActivity.*packageinstaller/i.test(shell('dumpsys activity activities')), 15_000);
+  await sleep(1500);
+  shot('5-question');
+  say('the first update asks once');
+  // Once allowed, updates need no tap.
+  shell('am force-stop app.nearo');
+  shell('appops set app.nearo REQUEST_INSTALL_PACKAGES allow');
+  shell('am start -W -n app.nearo/.MainActivity');
+  await until('the download', () => /update\.apk/.test(shell('run-as app.nearo ls cache')), 20_000);
+  shell('input keyevent 3');
   await until('version 2', () => appVersion() === '2', 40_000);
-  say('the app updated itself without a tap');
+  say('after that, the app updates itself without a tap');
   shell('am start -W -n app.nearo/.MainActivity');
   page = await connect();
   await until('the page after the update', () => page.run(`document.readyState === 'complete' && location.pathname !== '/pair'`));
   assert.equal(await page.run(`localStorage.getItem('nearo:album')`), 'kept');
   assert.ok(await page.run(`!!localStorage.getItem('body-doubling:self')`));
   await sleep(4000);
-  shot('5-updated');
+  shot('6-updated');
   say('and kept its storage');
   assert.deepEqual(failures, []);
 } catch (error) {
