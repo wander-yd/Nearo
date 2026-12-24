@@ -249,7 +249,7 @@ static const Status statuses[] = { // as in public/status.js and app.js
   { L"sleep", L"🌙", L"去睡覺", L"說要去睡覺" }, { L"out", L"🧳", L"出門", L"說要出門" },
 };
 struct Person {
-  long long end = 0, up = 0, rest = BREAK; // as in public/turns.js: up is when a focus without a set length began
+  long long end = 0, up = 0, rest = BREAK, from = 0; // as in public/turns.js: up is when a focus without a set length began, from when one with a set length did
   wstring status = L"here", emoji, words, name, look, pet; // emoji and words: their own status; look and pet: as JSON, or empty
   bool away = false, online = false, later = true;
 };
@@ -318,6 +318,7 @@ static void readPerson(const JsonObject &from, Person &who) {
   who.end = (long long)numberIn(from, L"end");
   who.up = (long long)numberIn(from, L"up");
   who.rest = from.HasKey(L"rest") ? (long long)numberIn(from, L"rest") : BREAK;
+  who.from = (long long)numberIn(from, L"from");
   who.status = textIn(from, L"status");
   if (JsonObject custom = partOf(from, L"custom")) { who.emoji = textIn(custom, L"emoji"); who.words = textIn(custom, L"words"); }
   if (from.HasKey(L"name")) who.name = textIn(from, L"name");
@@ -328,7 +329,7 @@ static void readPerson(const JsonObject &from, Person &who) {
   if (from.HasKey(L"later")) who.later = yesIn(from, L"later");
 }
 static void readDecor(const JsonObject &from) { if (JsonObject one = partOf(from, L"decor")) decor = one.Stringify(); }
-static wstring turnOf(const Person &who) { return L"\"end\":" + std::to_wstring(who.end) + L",\"up\":" + std::to_wstring(who.up) + L",\"rest\":" + std::to_wstring(who.rest); }
+static wstring turnOf(const Person &who) { return L"\"end\":" + std::to_wstring(who.end) + L",\"up\":" + std::to_wstring(who.up) + L",\"rest\":" + std::to_wstring(who.rest) + L",\"from\":" + std::to_wstring(who.from); }
 static wstring customOf(const Person &who) { return who.emoji.empty() ? L"null" : L"{\"emoji\":" + inQuotes(who.emoji) + L",\"words\":" + inQuotes(who.words) + L"}"; }
 
 // ---- what you chose is kept, for the next start
