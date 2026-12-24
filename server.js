@@ -51,7 +51,7 @@ const sources = Object.entries({
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room']
+  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
@@ -771,7 +771,7 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     try { message = JSON.parse(bytes); } catch { return; }
     if (message && 'react' in message) {
       const kind = message.react;
-      if (!['wave', 'heart', 'drink'].includes(kind)) return;
+      if (!['wave', 'heart', 'drink', 'warm', 'toast'].includes(kind)) return;
       const now = Date.now();
       if (now - (person.reacted ?? 0) < 2000) return;
       person.reacted = now;
