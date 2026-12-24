@@ -6,7 +6,9 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -88,8 +90,14 @@ public class Rests extends BroadcastReceiver {
     }
   }
 
+  /** How many players of music there are, not counting the sounds of notifications and the like. */
   private static int playing(AudioManager audio) {
-    return audio.getActivePlaybackConfigurations().size();
+    int players = 0;
+    for (AudioPlaybackConfiguration player : audio.getActivePlaybackConfigurations()) {
+      int usage = player.getAudioAttributes().getUsage();
+      if (usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_UNKNOWN) players++;
+    }
+    return players;
   }
 
   private static void wake(Context context, long time) {
