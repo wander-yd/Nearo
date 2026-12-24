@@ -1,5 +1,5 @@
 // Checks the Android app on a running emulator, against this repo's server.
-// Usage: node android/check.mjs <debug apk> <debug apk with the next version>
+// Usage: node android/check.mjs <debug apk> <debug apk with the next version> <the pretend music app>
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { copyApp, output, roomPath, sleep, startServer } from '../test/helpers.js';
 
-const [first, second] = process.argv.slice(2);
+const [first, second, player] = process.argv.slice(2);
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1e8, timeout: 60_000 });
 const shell = command => adb('shell', command);
 const shot = name => writeFileSync(join(output, 'android-' + name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8, timeout: 30_000 }));
@@ -263,6 +263,23 @@ try {
   await until('the page to hear there is none', () => page.run(`window.songs === 'none'`), 10_000);
   });
   if (!onTop()) { shell('input keyevent 4'); await sleep(1000); }
+  await part('the page pauses and resumes another music app', async () => {
+  adb('install', '-r', player);
+  shell('am start-foreground-service -n test.player/.Player');
+  const heard = () => (shell('logcat -d -s Player').match(/Player\s*: (\w+)/g) ?? []).map(line => line.split(': ')[1]).join(' ');
+  await until('the music', () => heard() === 'playing', 10_000);
+  await page.run(`window.music = []; nearoMusic.onmessage = event => music.push(event.data); nearoMusic.postMessage('ask')`);
+  const said = () => page.run(`music.join(' ')`);
+  await until('the page to hear of it', async () => await said() === 'playing', 10_000);
+  await page.run(`nearoMusic.postMessage('pause')`);
+  await until('quiet', async () => heard() === 'playing pause' && await said() === 'playing quiet', 10_000);
+  await page.run(`nearoMusic.postMessage('play')`);
+  await until('music again', async () => heard() === 'playing pause play' && await said() === 'playing quiet playing', 10_000);
+  await page.run(`nearoMusic.postMessage('next')`);
+  await until('the next song', () => heard() === 'playing pause play next', 10_000);
+  assert.ok(onTop());
+  });
+  shell('am force-stop test.player');
   // The emulator's old web view may have none; the phone's is newer.
   console.log('passkeys:', await page.run(`typeof PublicKeyCredential`), 'in', /Current WebView package.*/.exec(shell('dumpsys webviewupdate'))?.[0]);
 
@@ -321,7 +338,7 @@ try {
   await server.stop();
   mkdirSync(join(app.dir, 'public/app'), { recursive: true });
   copyFileSync(second, join(app.dir, 'public/app/nearo.apk'));
-  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 4 }');
+  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 5 }');
   const next = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
   server.stop = next.stop;
   const { version } = await (await fetch(next.url + '/api/version')).json();
@@ -334,11 +351,11 @@ try {
   shell('am start -W -n app.nearo/.MainActivity');
   await sleep(8000);
   console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
-  assert.equal(appVersion(), '3', 'nothing is installed while Nearo is on screen');
+  assert.equal(appVersion(), '4', 'nothing is installed while Nearo is on screen');
   // The first time, Android wants to know whether Nearo may install apps: it asks when Nearo is next opened.
   shell('input keyevent 3'); // home
   await until('Android to ask', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
-  assert.equal(appVersion(), '3');
+  assert.equal(appVersion(), '4');
   shell('am start -n app.nearo/.MainActivity');
   await until('its question on screen', () => /topResumedActivity.*packageinstaller/i.test(shell('dumpsys activity activities')), 15_000);
   await sleep(1500);
@@ -354,13 +371,13 @@ try {
   await sleep(1500);
   await openCamera();
   await sleep(6000);
-  assert.equal(appVersion(), '3', 'nothing is installed while the camera is open');
+  assert.equal(appVersion(), '4', 'nothing is installed while the camera is open');
   assert.match(shell('run-as app.nearo ls cache'), /update\.apk/);
   shell('input keyevent 4');
   await until('Nearo again', onTop, 10_000);
   page.close();
   shell('input keyevent 3');
-  await until('version 4', () => appVersion() === '4', 40_000);
+  await until('version 5', () => appVersion() === '5', 40_000);
   say('after that, the app updates itself without a tap');
   shell('am start -W -n app.nearo/.MainActivity');
   page = await connect();

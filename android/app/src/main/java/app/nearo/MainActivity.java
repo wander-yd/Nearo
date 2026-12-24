@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
 
   private FrameLayout root;
   private WebView web;
+  private Music music;
   private LinearLayout cover;
   private TextView message;
   private Button retry;
@@ -75,14 +76,16 @@ public class MainActivity extends Activity {
     WebSettings settings = web.getSettings();
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
-    // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music and passkeys.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/3");
+    // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
+    // from 4 on, pausing other music apps.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/4");
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
     // Fingerprint sign-in; the site vouches for this app in assetlinks.json.
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
       WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
     }
+    music = new Music(this, web, getString(R.string.site));
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());
     root.addView(web);
@@ -305,6 +308,7 @@ public class MainActivity extends Activity {
   }
 
   @Override protected void onDestroy() {
+    music.close();
     if (web != null) web.destroy();
     super.onDestroy();
   }
