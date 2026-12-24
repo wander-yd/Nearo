@@ -20,6 +20,7 @@ import java.util.Set;
  *
  * The page gets window.nearoMusic: it sends "play", "pause", "next", "previous" or "ask", and hears
  * "playing" or "quiet" after "ask" and at every change. Its own sounds count as playing too.
+ * "rests [[from, to], ...]" plans when the music pauses by itself (Rests.java).
  */
 class Music {
   private static final Map<String, Integer> KEYS = Map.of(
@@ -47,12 +48,18 @@ class Music {
     WebViewCompat.addWebMessageListener(web, "nearoMusic", Set.of(site), (view, message, origin, mainFrame, reply) -> {
       if (!mainFrame) return;
       page = reply;
-      Integer key = KEYS.get(String.valueOf(message.getData()));
-      if (key == null) { told = ""; tell(); return; }
-      audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
-      audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+      String wish = String.valueOf(message.getData());
+      if (KEYS.containsKey(wish)) { Rests.forget(context); press(audio, wish); }
+      else if (wish.startsWith("rests ")) Rests.plan(context, wish.substring(6));
+      else if (wish.equals("ask")) { told = ""; tell(); }
     });
     audio.registerAudioPlaybackCallback(changes, main);
+  }
+
+  static void press(AudioManager audio, String button) {
+    int key = KEYS.get(button);
+    audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+    audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
   }
 
   private void tell() {
