@@ -35,7 +35,7 @@ header { margin-bottom: 22px; }
 a.muted { padding: 10px; }
 .sheet > a.muted { display: block; padding: 14px; }
 #account-hint:empty { display: none; }
-:is(#have-account, #have-invite, #rooms-back, #room-list, #link-device)[hidden] { display: none; }
+:is(#have-account, #have-invite, #rooms-back, #room-list, #list-new-room)[hidden] { display: none; }
 #pair-status, #pair-message { color: #c9b8a7; min-height: 1.3em; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
 h1 { font-size: clamp(1.4rem, 5vw, 2.3rem); margin: 0; letter-spacing: .08em; }
@@ -229,6 +229,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .row > span:nth-of-type(1) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .row > .i:last-child:not(:first-child) { width: 20px; height: 20px; color: #a8937f; }
 .row .value { color: #c9b8a7; font-size: .9rem; margin-right: -8px; }
+.row .value:last-child { margin-right: 0; }
 .switch { flex: none; width: 48px; height: 28px; border-radius: 14px; background: #5b4b3d; position: relative; transition: background .15s; }
 .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff3dc; transition: transform .15s; }
 [aria-checked=true] .switch { background: #ebc28b; }

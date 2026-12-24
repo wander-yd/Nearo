@@ -263,7 +263,7 @@ function pushName(name) {
   if (token) quietly(api('/api/me/name', { method: 'PUT', body: { name } }));
 }
 
-// Where Nearo opens for this account and who it is paired with: { home, pair: { name } or null, asks, past }.
+// Where Nearo opens for this account and who it is paired with: { home, pair: { name } or null, asks }.
 // Null without accounts, or while the server cannot be asked.
 let pairing = null;
 const homeKey = 'body-doubling:home';
@@ -687,9 +687,19 @@ function setupSignIns() {
   langListeners.push(draw);
 }
 
-// The "link another device" panel on the room list.
-function setupLinkDevice() {
-  const button = document.getElementById('link-device');
+// /?list#link: the code that signs another device in to this account.
+function showLinkDevice() {
+  showOnly('rooms-view');
+  for (const id of ['room-list', 'list-new-room']) document.getElementById(id).hidden = true;
+  document.getElementById('rooms-back').hidden = false;
+  const heading = document.getElementById('rooms-title');
+  heading.dataset.i18n = 'linkDevice';
+  const setTitle = () => {
+    heading.textContent = t('linkDevice');
+    document.title = t('linkDevice') + ' · ' + t('title');
+  };
+  setTitle();
+  langListeners.push(setTitle);
   const panel = document.getElementById('pair-panel');
   const qr = document.getElementById('pair-qr');
   const codeEl = document.getElementById('pair-code');
@@ -698,7 +708,6 @@ function setupLinkDevice() {
   const message = document.getElementById('pair-message');
   let expires = 0;
   let timer = 0;
-  configReady.then(() => { button.hidden = !accountsOn; });
   const tick = () => {
     const left = expires - Date.now();
     if (left <= 0) {
@@ -738,19 +747,11 @@ function setupLinkDevice() {
       again.hidden = false;
     }
   };
-  button.addEventListener('click', open);
   again.addEventListener('click', open);
-  // From the room's menu: show the code right away.
-  if (location.hash === '#link') {
-    history.replaceState(null, '', location.pathname + location.search);
-    configReady.then(() => { if (accountsOn) open(); });
-    if (accountsOn) for (const id of ['room-list', 'rooms-title', 'rooms-hint']) document.getElementById(id).hidden = true;
-  }
+  open();
   document.getElementById('pair-done').addEventListener('click', () => {
     clearInterval(timer);
-    panel.hidden = true;
-    if (accountsOn) location.replace('/');
-    else location.reload();
+    location.replace('/');
   });
 }
 
@@ -911,8 +912,9 @@ if (location.pathname === '/') {
   saveRooms(rooms);
   const wantList = new URLSearchParams(location.search).has('list');
   await configReady;
-  if (wantList) {
-    showRoomList(rooms);
+  if (wantList && (!accountsOn || location.hash === '#link')) {
+    if (accountsOn) showLinkDevice();
+    else showRoomList(rooms);
     await new Promise(() => {});
   }
   if (accountsOn && (token || rooms.length)) {
@@ -932,19 +934,10 @@ if (location.pathname === '/') {
   await new Promise(() => {});
 }
 
-function showRoomList(all) {
+// Only without accounts: with them everyone has one home, and other rooms open by their link.
+function showRoomList(rooms) {
   showOnly('rooms-view');
-  // With accounts these are the old rooms; a home is not one of them.
-  const rooms = all.filter(room => room.path !== homePath() && !pairing?.past.includes(room.path.slice(3)));
-  if (accountsOn) {
-    document.getElementById('rooms-title').dataset.i18n = 'oldRooms';
-    document.getElementById('rooms-title').textContent = t('oldRooms');
-    document.getElementById('list-new-room').hidden = true;
-    document.getElementById('rooms-back').hidden = false;
-  }
-  setupLinkDevice();
-  if (rooms.length) ensureAccount().catch(() => {});
-  const setTitle = () => { document.title = t(accountsOn ? 'oldRooms' : 'myRooms') + ' · ' + t('title'); };
+  const setTitle = () => { document.title = t('myRooms') + ' · ' + t('title'); };
   setTitle();
   const list = document.getElementById('room-list');
   const views = new Map();
@@ -1120,14 +1113,13 @@ const atHome = accountsOn && location.pathname === homePath();
   });
   myNameInput.addEventListener('keydown', event => { if (event.key === 'Enter') myNameInput.blur(); });
   nameInput.addEventListener('keydown', event => { if (event.key === 'Enter') nameInput.blur(); });
-  const old = document.getElementById('my-rooms'), label = old.querySelector('span');
-  if (accountsOn) label.dataset.i18n = 'oldRooms';
-  label.textContent = t(label.dataset.i18n);
+  const list = document.getElementById('my-rooms');
+  list.hidden = accountsOn;
   document.getElementById('invite').hidden = accountsOn;
   document.getElementById('room-name-row').hidden = accountsOn; // only rooms without accounts still have names to give
   document.getElementById('old-room').hidden = document.getElementById('go-home').hidden = !accountsOn || atHome;
   document.getElementById('go-home').addEventListener('click', () => { location.href = '/'; });
-  old.addEventListener('click', () => { location.href = '/?list'; });
+  list.addEventListener('click', () => { location.href = '/?list'; });
 }
 
 const isPhone = matchMedia('(pointer: coarse)').matches;
@@ -1273,6 +1265,18 @@ function hearTime(state, now) {
 }
 
 const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+// The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
+let floating = false;
+if (window.nearoFloat) {
+  nearoFloat.onmessage = event => {
+    floating = event.data === 'on';
+    byId('floating').hidden = !token && !floating;
+    byId('floating').setAttribute('aria-pressed', String(floating));
+    showViewSettings();
+  };
+  byId('floating').addEventListener('click', () => nearoFloat.postMessage(floating ? 'off' : 'on ' + token));
+  nearoFloat.postMessage('ask');
+}
 const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [part, viewSettings[part]]));
 const presetNow = () => Object.keys(graphicPresets).find(name => Object.entries(graphicPresets[name]).every(([part, choice]) => viewSettings[part] === choice)) ?? 'custom';
 function showViewSettings() {
@@ -1281,6 +1285,7 @@ function showViewSettings() {
   const preset = presetNow();
   for (const button of document.querySelectorAll('[data-preset]')) button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
   for (const part in graphics) for (const button of document.querySelectorAll(`#graphics-panel [data-${part}]`)) button.setAttribute('aria-pressed', String(button.dataset[part] === viewSettings[part]));
+  setText(byId('floating-value'), t(floating ? 'partOn' : 'partOff'));
   setText(byId('graphics-value'), t({ saving: 'graphicSaving', balanced: 'graphicBalanced', fine: 'graphicFine', custom: 'graphicCustom' }[preset]));
   stage.toggleAttribute('data-still', viewSettings.fire === 'off');
   nearButton.setAttribute('aria-pressed', String(viewSettings.near));
