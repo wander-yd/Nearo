@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { cleanLook } from '../public/looks.js';
-import { launch, newUser, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run account tests';
@@ -54,7 +54,7 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   const one = await device(), two = await device();
   const room = await open(one, roomPath());
   await roomReady(room);
-  await room.click('#look');
+  await openPanel(room, 'look');
   await room.click('#look-panel [data-hair=long]');
   await room.click('[data-shirt="2"]');
   await room.close();
@@ -71,7 +71,7 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   await roomReady(page);
   assert.equal(await seatLook(page, await ownSeat(page)), 'long #7fa6c9');
   // The page closes right after the change: the save has to outlive it (keepalive).
-  await page.click('#look');
+  await openPanel(page, 'look');
   await page.click('#look-panel [data-hair=short]');
   await page.click('[data-shirt="3"]');
   await page.close();
@@ -113,6 +113,7 @@ test('whether a room name is automatic follows the account', { skip }, async () 
 
   page = await open(one, path);
   await roomReady(page);
+  await openPanel(page, 'menu');
   await page.fill('#room-name', '读书会');
   await page.press('#room-name', 'Enter');
   await page.waitForTimeout(500);
@@ -150,7 +151,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
     await page.unroute('**' + url);
   };
 
-  await page.click('#look');
+  await openPanel(page, 'look');
   await holdFirst('/api/me/look', async () => {
     await page.click('[data-shirt="1"]');
     await page.click('[data-shirt="3"]');
@@ -165,6 +166,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
 
   await holdFirst('/api/me/rooms', async () => {
     for (const name of ['旧房间', '新房间']) {
+      await openPanel(page, 'menu');
       await page.fill('#room-name', name);
       await page.press('#room-name', 'Enter');
     }
@@ -174,7 +176,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
   // Another page starts its own count, so its changes are not mistaken for old ones.
   const other = await open(two, path);
   await roomReady(other);
-  await other.click('#look');
+  await openPanel(other, 'look');
   await other.click('[data-shirt="0"]');
   for (let i = 0; i < 40 && (await account()).look.shirt !== 0; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal((await account()).look.shirt, 0);
@@ -222,7 +224,7 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   const one = await device(), two = await device(), friend = await device();
   const mine = await open(one, roomPath());
   await roomReady(mine);
-  await mine.click('#look');
+  await openPanel(mine, 'look');
   await mine.click('#look-panel [data-hair=long]');
   await mine.click('[data-shirt="2"]');
   await until(mine, 'an account', () => localStorage.getItem('body-doubling:token'));
@@ -231,7 +233,7 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   const ownRoom = roomPath();
   let other = await open(two, ownRoom);
   await roomReady(other);
-  await other.click('#look');
+  await openPanel(other, 'look');
   await other.click('#look-panel [data-hair=short]');
   await other.click('[data-shirt="3"]');
   await until(other, 'an account', () => localStorage.getItem('body-doubling:token'));
@@ -251,7 +253,7 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   assert.notEqual(newSelf, oldSelf);
   assert.equal(await seatLook(other, await ownSeat(other)), 'long #7fa6c9', 'wears the account\'s look');
   assert.match(await other.textContent('#notice'), /原来的形象还留着/);
-  await other.click('#look');
+  await openPanel(other, 'look');
   await other.click('[data-kept="0"]');
   assert.equal(await seatLook(other, await ownSeat(other)), 'short #e0a066', 'the device\'s look comes back');
   await other.screenshot({ path: 'test-output/kept-look.png' });

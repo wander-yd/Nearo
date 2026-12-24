@@ -1,9 +1,10 @@
-// Room page layout on a phone and a desktop: captions fit, the room fills the
-// width on a phone, your name is edited in your own caption, and breaks count down.
+// The room page on a phone and a wide screen: the cabin is in the middle and clear of
+// the time and the buttons, which hide by themselves; panels fit; and the languages.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { launch, newUser, output, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
+import { browserLanguage, strings } from '../public/strings.js';
+import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, setMyName, sleep, startServer, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -26,50 +27,138 @@ async function user(options) {
   return page;
 }
 
-// Elements whose content is wider than their box, or boxes wider than the page.
-const overflowing = page => page.evaluate(() => {
-  const width = document.documentElement.clientWidth;
-  return [...document.querySelectorAll('#room-view *')].filter(el => {
-    if (!el.getClientRects().length || el.closest('#scene')) return false; // the room drawing is clipped by its frame
-    const box = el.getBoundingClientRect();
-    return box.right > width + 1 || (el.matches('.caption, .caption *') && el.scrollWidth > el.clientWidth + 1);
-  }).map(el => el.id || String(el.className) || el.tagName);
+// Buttons, fields and texts that stick out of the window or their own box. A long
+// status on its button ends in dots on purpose.
+const overflowing = page => page.evaluate(() => [...document.querySelectorAll('#stage *')].filter(el => {
+  if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest('#scene, #now, .hills, .seat:not(.open)')) return false;
+  const box = el.getBoundingClientRect();
+  return box.left < -1 || box.right > innerWidth + 1 || (el.matches('button, .sheet, .seat') && el.scrollWidth > el.clientWidth + 1);
+}).map(el => el.id || el.textContent || el.tagName));
+
+const places = page => page.evaluate(() => {
+  const box = selector => {
+    const el = [...document.querySelectorAll(selector)].find(el => el.checkVisibility({ visibilityProperty: true }));
+    const { left, top, right, bottom } = el?.getBoundingClientRect() ?? {};
+    return el && { left, top, right, bottom };
+  };
+  const room = box('#scene canvas'), edge = (room.right - room.left) * .025; // the picture has an empty edge
+  Object.assign(room, { left: room.left + edge, right: room.right - edge });
+  return { room, time: box('#timer, #wall'), bar: box('.bar'), width: innerWidth, height: innerHeight };
+});
+const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+
+for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { ...phone, viewport: { width: 360, height: 600 } } })) {
+  test('the cabin is in the middle and clear of the time and buttons: ' + name, async () => {
+    const page = await user(options);
+    await page.goto(server.url + roomPath());
+    await page.waitForSelector('#scene[data-drawn]');
+    for (const state of ['idle', 'focus']) {
+      if (state === 'focus') await page.click('#start');
+      for (const buttons of [true, false]) {
+        await page.evaluate(on => document.getElementById('stage').classList.toggle('awake', on), buttons);
+        const { room, time, bar, width, height } = await places(page), where = state + (buttons ? ' with buttons' : ' hidden');
+        assert.ok(Math.abs((room.left + room.right) / 2 - width / 2) < 2, where + ': middle across');
+        assert.ok(Math.abs((room.top + room.bottom) / 2 - height / 2) < 2, where + ': middle down');
+        if (time) assert.ok(apart(room, time), where + ': the time is beside the cabin');
+        if (buttons) assert.ok(apart(room, bar), where + ': the buttons are beside the cabin');
+        else assert.ok(time, where + ': the time stays');
+      }
+      await page.evaluate(() => document.getElementById('stage').classList.add('awake'));
+    }
+  });
+}
+
+test('the buttons hide by themselves, at once on an empty tap, and come back on a tap', async () => {
+  const page = await user(phone);
+  await page.addInitScript(() => { window.keepControls = false; });
+  await page.goto(server.url + roomPath());
+  await page.waitForSelector('#scene[data-drawn]');
+  assert.ok(await page.isVisible('#start'), 'there at first');
+  await page.waitForSelector('#start', { state: 'hidden', timeout: 7000 });
+  await until(page, 'a hint, once', () => document.getElementById('notice').textContent === '点一下，按钮就会出现');
+  const start = await page.evaluate(() => { document.getElementById('stage').classList.add('awake'); const { x, y } = document.getElementById('start').getBoundingClientRect(); document.getElementById('stage').classList.remove('awake'); return [x + 9, y + 9]; });
+  await page.touchscreen.tap(...start);
+  assert.ok(await page.isVisible('#start'), 'the first tap only brings them back');
+  assert.equal(await page.textContent('#phase'), '');
+  await page.touchscreen.tap(195, 110);
+  assert.ok(await page.isHidden('#start'), 'an empty tap hides them at once');
+  await page.keyboard.press('Tab');
+  assert.ok(await page.isVisible('#start'), 'a key brings them back');
+  await page.mouse.move(100, 400);
+  await page.mouse.down();
+  await page.mouse.move(220, 400, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(await page.isVisible('#start'), 'turning the room does not hide them');
+  await openPanel(page, 'menu');
+  await sleep(5500);
+  assert.ok(await page.isVisible('#menu-panel'), 'an open panel stays');
 });
 
-test('on a phone, the room fills the width and long captions wrap', async () => {
-  const path = roomPath();
-  const a = await user(phone), b = await user(desktop);
-  await a.goto(server.url + path);
-  await b.goto(server.url + path);
-  await setMyName(b, 'Ebby the very long friend name');
-  await until(a, 'friend name', () => [...document.querySelectorAll('.seat strong')].some(el => el.textContent.startsWith('Ebby')));
-  await b.close();
-  await until(a, 'cat with offline friend', () => [...document.querySelectorAll('.seat .sub')].some(el => !el.hidden && el.textContent.includes('Ebby')), undefined, 15_000);
+for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { ...phone, viewport: { width: 360, height: 600 } }, 'phone on its side': { ...phone, viewport: { width: 740, height: 360 } } })) {
+  test('panels, cards and long texts fit in every language: ' + name, async () => {
+    const path = roomPath(), a = await user(options), b = await user(desktop);
+    await a.goto(server.url + path);
+    await b.goto(server.url + path);
+    await setMyName(b, 'Ebby the very long friend name');
+    await b.click('#start');
+    await until(a, 'a friend to join', () => !document.getElementById('join').hidden);
+    await openPanel(a, 'status');
+    await a.fill('#own-words', '一二三四五六七八九十一二三四五六七八九十');
+    await a.click('#own-form .primary');
+    for (const lang of ['zh', 'hant', 'en']) {
+      await openPanel(a, 'menu');
+      await a.click(`#menu-panel [data-lang=${lang}]`);
+      for (const panel of ['menu', 'status', 'view', 'look', null]) {
+        if (panel) await openPanel(a, panel); else await closePanel(a);
+        assert.deepEqual(await overflowing(a), [], lang + ' ' + panel);
+        if (panel !== 'look') await a.screenshot({ path: join(output, `ui-${name.replaceAll(' ', '-')}-${lang}-${panel ?? 'room'}.png`) });
+      }
+      for (const who of ['.wavable', ':not(.wavable)']) {
+        await a.click(`.person${who} .hit`);
+        assert.deepEqual(await overflowing(a), [], lang + ' card');
+        const covers = await a.evaluate(() => {
+          const card = document.querySelector('.seat.open').getBoundingClientRect(), body = document.querySelector('.hit[aria-expanded=true]').getBoundingClientRect();
+          return card.bottom > body.top + 4 && card.top < body.bottom && card.left < body.right && card.right > body.left;
+        });
+        if (options.viewport.height > 400) assert.equal(covers, false, 'the card does not cover the person');
+        await a.click(`.person${who} .hit`);
+      }
+    }
+  });
+}
 
-  const scene = await a.$eval('#scene', el => el.getBoundingClientRect().width);
-  assert.ok(scene >= 390 - 2 * 16 - 1, 'scene width ' + scene);
-  assert.deepEqual(await overflowing(a), []);
-  for (const lang of ['zh', 'en']) {
-    await a.screenshot({ path: join(output, `ui-phone-${lang}.png`), fullPage: true });
-    if (lang === 'zh') await a.locator('.lang-toggle:visible').click();
+test('every text exists in all three languages', () => {
+  const keys = Object.keys(strings.zh).sort();
+  for (const [lang, texts] of Object.entries(strings)) {
+    assert.deepEqual(Object.keys(texts).sort(), keys, lang);
+    for (const key of keys) assert.equal(typeof texts[key], typeof strings.zh[key], lang + ' ' + key);
   }
-  assert.deepEqual(await overflowing(a), [], 'English too');
+  assert.deepEqual(['zh-TW', 'zh-Hant-HK', 'zh-CN', 'zh', 'en-US', 'ms', ''].map(browserLanguage), ['hant', 'hant', 'zh', 'zh', 'en', 'en', 'en']);
 });
 
-test('your name is edited in your own caption', async () => {
+test('the language is picked in the menu and kept', async () => {
+  const page = await user({ ...desktop, locale: 'zh-TW' });
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  assert.equal(await page.textContent('#start'), '開始專注', 'a Taiwanese browser starts in Traditional');
+  assert.equal(await page.getAttribute('html', 'lang'), 'zh-Hant');
+  await openPanel(page, 'menu');
+  await page.click('#menu-panel [data-lang=en]');
+  assert.equal(await page.textContent('#start'), 'Start focus');
+  await page.reload();
+  await roomReady(page);
+  assert.equal(await page.textContent('#start'), 'Start focus');
+});
+
+test('your name is kept', async () => {
   const page = await user(desktop);
   await page.goto(server.url + roomPath());
   await roomReady(page);
-  const inMine = await page.evaluate(() => {
-    const label = document.querySelector('.my-name');
-    const seat = label.closest('.seat');
-    return seat && seat.querySelector('strong').hidden;
-  });
-  assert.equal(inMine, true, 'name input sits in my caption, replacing my name');
   await setMyName(page, 'Wander');
   await page.reload();
+  await roomReady(page);
   assert.equal(await page.inputValue('#my-name'), 'Wander');
-  await page.screenshot({ path: join(output, 'ui-desktop.png') });
+  assert.equal(await page.textContent('#seat0-name'), 'Wander（你）');
 });
 
 test('a break counts down and offers to start focus early', async () => {

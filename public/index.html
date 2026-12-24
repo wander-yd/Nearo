@@ -2,7 +2,7 @@
 <html lang="zh-Hans">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>Nearo</title>
   <meta name="nearo-version" content="__NEARO_VERSION__">
   <link rel="stylesheet" href="/style.css">
@@ -10,7 +10,7 @@
 </head>
 <body>
   <main id="rooms-view" hidden>
-    <header><h1 data-i18n="myRooms">我的房间</h1><div class="actions"><button class="subtle lang-toggle" translate="no">EN</button></div></header>
+    <header><h1 data-i18n="myRooms">我的房间</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
     <ul id="room-list"></ul>
     <div class="clock list-actions"><button id="list-new-room" data-i18n="copyMyLink">复制我的链接</button><button id="link-device" class="subtle" data-i18n="linkDevice" hidden>连接其他设备</button></div>
     <p id="list-notice" class="muted" role="status"></p>
@@ -26,7 +26,7 @@
     </section>
   </main>
   <main id="link-view" hidden>
-    <header><h1 data-i18n="title" translate="no">Nearo</h1><div class="actions"><button class="subtle lang-toggle" translate="no">EN</button></div></header>
+    <header><h1 data-i18n="title" translate="no">Nearo</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
     <section class="panel">
       <p id="link-message" role="status"></p>
       <div id="own-link" hidden>
@@ -39,7 +39,7 @@
     </section>
   </main>
   <main id="pair-view" hidden>
-    <header><h1 data-i18n="claimTitle">连接到你的账号</h1><div class="actions"><button class="subtle lang-toggle" translate="no">EN</button></div></header>
+    <header><h1 data-i18n="claimTitle">连接到你的账号</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
     <form id="pair-form" class="panel">
       <p class="muted" data-i18n="claimHint"></p>
       <input id="pair-input" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="1234 5678" translate="no" data-i18n-label="claimHint">
@@ -48,51 +48,74 @@
     </form>
   </main>
   <main id="room-view">
-    <header class="room-header">
-      <div class="title-row"><h1 data-i18n="title" translate="no">Nearo</h1><button class="subtle small lang-toggle" translate="no">EN</button></div>
-      <label class="room-name"><span aria-hidden="true">✏️</span><input id="room-name" aria-label="房间名字" data-i18n-label="roomName" maxlength="30" autocomplete="off"></label>
-      <div class="actions"><button id="invite" class="primary" data-i18n="invite">复制我的链接</button><button id="my-rooms" class="subtle small"><span aria-hidden="true">🏠</span> <span data-i18n="myRooms">我的房间</span></button><button id="look" class="subtle small" aria-controls="look-panel" aria-expanded="false"><span aria-hidden="true">🎨</span> <span data-i18n="myLook">我的形象</span></button><button id="view" class="subtle small" aria-controls="view-panel" aria-expanded="false"><span aria-hidden="true">🔄</span> <span data-i18n="view">画面</span></button><button id="pip" class="subtle small" hidden><span aria-hidden="true">🪟</span> <span data-i18n="pip">小窗</span></button></div>
-    </header>
-    <section id="view-panel" class="look-panel view-panel" aria-label="画面设置" data-i18n-label="viewAria" hidden>
-      <div class="look-row" role="group" aria-label="怎么转" data-i18n-label="turnAria"><button class="subtle" data-turn="step" data-i18n="turnStep">一格一格转</button><button class="subtle" data-turn="smooth" data-i18n="turnSmooth">顺滑地转</button><button class="subtle" data-turn="four" data-i18n="turnFour">四个方向</button></div>
-      <div class="look-row"><button id="saving" class="subtle" aria-pressed="false" data-i18n="saving">省电模式</button></div>
-      <p class="muted" data-i18n="savingHint">省电模式：房间平时静止，有变化才更新。</p>
-    </section>
-    <div id="stage">
-    <section class="room" aria-label="双人房间" data-i18n-label="roomAria">
-      <div id="scene" class="scene-wrap">
+    <div id="stage" class="awake">
+      <svg class="hills" viewBox="0 0 400 112" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60l14-34 14 34 10-20 12 24 16-40 16 40 14-16 60 8 80-6 66 6 14-30 14 30 12-46 18 46 14-22 12 24 14-34 10 24v78H0z"/><path class="snow" d="M0 78q90-24 190-4t210-10v48H0z"/></svg>
+      <section id="scene" class="scene-wrap" aria-label="双人房间" data-i18n-label="roomAria">
         <canvas width="1" height="1" aria-hidden="true"></canvas>
-        <div id="seat0-scene" class="person" aria-hidden="true"><div class="hit"></div><span class="bubble"><span class="bubble-emoji"></span></span><span class="wave-hand">👋</span><span class="heart">❤️</span></div>
-        <div id="seat1-scene" class="person" aria-hidden="true"><div class="hit"></div><span class="bubble"><span class="bubble-emoji"></span></span><span class="wave-hand">👋</span><span class="heart">❤️</span></div>
-        <div class="room-tools"><button id="turn-left" aria-label="向左转" data-i18n-label="turnLeft">↺</button><button id="near" aria-pressed="false" data-i18n="near">近看</button><button id="turn-right" aria-label="向右转" data-i18n-label="turnRight">↻</button></div>
-      </div>
-      <section id="look-panel" class="look-panel" aria-label="选择你的形象" data-i18n-label="lookAria" hidden><button id="look-done" class="primary" data-i18n="lookDone">完成</button></section>
-      <div class="captions">
-        <article class="seat seat-0">
-          <div class="caption"><div class="who"><strong id="seat0-name" translate="no"></strong><label class="my-name"><input id="my-name" translate="no" aria-label="你的名字" data-i18n-label="myName" data-i18n-placeholder="myName" placeholder="你的名字" maxlength="20" autocomplete="off"><span class="me" data-i18n="youTag">（你）</span></label></div><span class="status"><span id="seat0-status" aria-live="polite"></span><span id="seat0-left" class="left" translate="no" hidden></span></span><span id="seat0-sub" class="sub" hidden></span></div>
-        </article>
-        <article class="seat seat-1">
-          <div class="caption"><div class="who"><strong id="seat1-name" translate="no"></strong></div><span class="status"><span id="seat1-status" aria-live="polite"></span><span id="seat1-left" class="left" translate="no" hidden></span></span><span id="seat1-sub" class="sub" hidden></span></div>
-        </article>
-      </div>
+        <div id="seat0-scene" class="person"><button class="hit" aria-expanded="false"></button><span class="bubble" aria-hidden="true"><span class="bubble-name" translate="no"></span> <span class="bubble-emoji"></span><span class="bubble-words" translate="no"></span><span class="bubble-later" data-i18n="later" hidden></span></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
+        <div id="seat1-scene" class="person"><button class="hit" aria-expanded="false"></button><span class="bubble" aria-hidden="true"><span class="bubble-name" translate="no"></span> <span class="bubble-emoji"></span><span class="bubble-words" translate="no"></span><span class="bubble-later" data-i18n="later" hidden></span></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
+      </section>
+      <div id="plain" class="plain" hidden><dl><dt id="plain-me" translate="no"></dt><dd id="plain-mine"></dd><dt id="plain-friend" translate="no"></dt><dd id="plain-theirs"></dd></dl><button id="show-room" class="subtle" data-i18n="showRoom">显示房间</button></div>
+      <article class="seat seat-0"><div class="caption">
+        <strong id="seat0-name" translate="no"></strong>
+        <span class="status"><span id="seat0-status" aria-live="polite"></span><span id="seat0-left" class="left" translate="no" hidden></span></span>
+        <span id="seat0-sub" class="sub" hidden></span>
+      </div></article>
+      <article class="seat seat-1"><div class="caption">
+        <strong id="seat1-name" translate="no"></strong>
+        <span class="status"><span id="seat1-status" aria-live="polite"></span><span id="seat1-left" class="left" translate="no" hidden></span></span>
+        <span id="seat1-sub" class="sub" hidden></span>
+      </div></article>
       <div id="react-menu" role="menu" tabindex="-1" aria-label="和朋友互动" data-i18n-label="reactMenu" hidden><button role="menuitem" data-kind="wave" aria-label="挥手" data-i18n-label="wave">👋</button><button role="menuitem" data-kind="heart" aria-label="送爱心" data-i18n-label="heart">❤️</button></div>
-    </section>
-    <div id="status-row" class="status-row" role="group" aria-label="你在做什么" data-i18n-label="statusAria"><button class="subtle" data-status="here"><span aria-hidden="true">🙂</span> <span class="label" data-i18n="statusHere">在这里</span></button><button class="subtle" data-status="rest"><span aria-hidden="true">🛋️</span> <span class="label" data-i18n="statusRest">休息</span></button><button class="subtle" data-status="eat"><span aria-hidden="true">🍜</span> <span class="label" data-i18n="statusEat">吃东西</span></button><button class="subtle" data-status="cook"><span aria-hidden="true">🍲</span> <span class="label" data-i18n="statusCook">煮饭</span></button><button class="subtle" data-status="phone"><span aria-hidden="true">📱</span> <span class="label" data-i18n="statusPhone">玩手机</span></button><button class="subtle" data-status="laptop"><span aria-hidden="true">💻</span> <span class="label" data-i18n="statusLaptop">用电脑</span></button></div>
-    <div class="moments"><button id="drink" class="subtle small"><span aria-hidden="true">🥤</span> <span data-i18n="drink">喝口水</span></button></div>
-    <section class="clock" aria-label="专注计时器" data-i18n-label="timerAria">
-      <div id="phase" aria-live="polite"></div>
-      <div id="timer" translate="no" role="timer" aria-label="剩余时间" data-i18n-label="remaining" hidden></div>
-      <button id="start">开始专注</button>
-      <span id="together" data-i18n="together" hidden>🔗 一起专注中</span>
-    </section>
+      <div id="my-menu" hidden><button id="drink" class="subtle"><span aria-hidden="true">🥤</span> <span data-i18n="drink">喝口水</span></button><button class="subtle" data-open="status" data-i18n="changeStatus">换状态</button><button class="subtle" data-open="look" data-i18n="myLook">我的形象</button></div>
+      <div class="room-tools"><button id="turn-left" aria-label="向左转" data-i18n-label="turnLeft">↺</button><button id="near" aria-pressed="false" data-i18n="near">近看</button><button id="turn-right" aria-label="向右转" data-i18n-label="turnRight">↻</button></div>
+      <button id="menu" class="menu-button" data-open="menu" aria-label="菜单" data-i18n-label="menu" aria-controls="menu-panel" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M3 5h16M3 11h16M3 17h16"/></svg></button>
+      <button id="join" hidden><span data-i18n="join">加入朋友的番茄钟</span><span id="join-left" class="left" translate="no"></span></button>
+      <div class="bar">
+        <section class="clock" aria-label="专注计时器" data-i18n-label="timerAria">
+          <div id="timer" translate="no" role="timer" aria-label="剩余时间" data-i18n-label="remaining" hidden></div>
+          <div id="wall" translate="no"></div>
+          <div class="under-clock"><span id="phase" aria-live="polite"></span><span id="together" data-i18n="together" hidden>🔗 一起专注中</span></div>
+        </section>
+        <button id="now" class="subtle" data-open="status" aria-controls="status-panel" aria-expanded="false"><span id="now-emoji" aria-hidden="true"></span> <span id="now-label" class="label"></span></button>
+        <button id="view" class="subtle" data-open="view" aria-controls="view-panel" aria-expanded="false" data-i18n="view">画面</button>
+        <button id="start" class="primary">开始专注</button>
+      </div>
+      <section id="status-panel" class="sheet" tabindex="-1" aria-label="你在做什么" data-i18n-label="statusAria" hidden>
+        <div class="sheet-head"><h2 data-i18n="statusAria">你在做什么</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <div id="status-row" class="grid" role="group" aria-label="你在做什么" data-i18n-label="statusAria"><button class="subtle" data-status="here"><span aria-hidden="true">🙂</span> <span class="label" data-i18n="statusHere">在这里</span></button><button class="subtle" data-status="rest"><span aria-hidden="true">🛋️</span> <span class="label" data-i18n="statusRest">休息</span></button><button class="subtle" data-status="eat"><span aria-hidden="true">🍜</span> <span class="label" data-i18n="statusEat">吃东西</span></button><button class="subtle" data-status="cook"><span aria-hidden="true">🍲</span> <span class="label" data-i18n="statusCook">煮饭</span></button><button class="subtle" data-status="phone"><span aria-hidden="true">📱</span> <span class="label" data-i18n="statusPhone">玩手机</span></button><button class="subtle" data-status="laptop"><span aria-hidden="true">💻</span> <span class="label" data-i18n="statusLaptop">用电脑</span></button><button id="own-status" class="subtle" data-status="custom" translate="no" hidden></button></div>
+        <form id="own-form">
+          <label for="own-words" data-i18n="writeOwn">自己写一个</label>
+          <div class="own-row"><input id="own-emoji" aria-label="表情" data-i18n-label="ownEmoji" maxlength="16" autocomplete="off" value="☕"><input id="own-words" placeholder="在做什么" data-i18n-placeholder="ownWords" maxlength="20" autocomplete="off" enterkeyhint="done"><button class="primary" data-i18n="use">用这个</button></div>
+          <div class="emojis" translate="no"><button type="button" class="subtle" data-emoji="☕">☕</button><button type="button" class="subtle" data-emoji="🎨">🎨</button><button type="button" class="subtle" data-emoji="🎮">🎮</button><button type="button" class="subtle" data-emoji="🎵">🎵</button><button type="button" class="subtle" data-emoji="🏃">🏃</button><button type="button" class="subtle" data-emoji="🛁">🛁</button><button type="button" class="subtle" data-emoji="🧹">🧹</button><button type="button" class="subtle" data-emoji="📚">📚</button><button type="button" class="subtle" data-emoji="💤">💤</button><button type="button" class="subtle" data-emoji="🥲">🥲</button><button type="button" class="subtle" data-emoji="🥰">🥰</button><button type="button" class="subtle" data-emoji="🔥">🔥</button></div>
+        </form>
+      </section>
+      <section id="view-panel" class="sheet" tabindex="-1" aria-label="画面设置" data-i18n-label="viewAria" hidden>
+        <div class="sheet-head"><h2 id="see-title">画面</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <div class="choice" role="group" aria-label="房间" data-i18n-label="seeRoom"><span data-i18n="seeRoom">房间</span><button class="subtle" data-see="room" data-value="true" data-i18n="on">开</button><button class="subtle" data-see="room" data-value="false" data-i18n="off">关</button></div>
+        <div class="choice" role="group" aria-label="时间" data-i18n-label="seeTime"><span data-i18n="seeTime">时间</span><button class="subtle" data-see="time" data-value="true" data-i18n="on">开</button><button class="subtle" data-see="time" data-value="false" data-i18n="off">关</button></div>
+        <div class="choice" role="group" aria-label="互动" data-i18n-label="seeReact"><span data-i18n="seeReact">互动</span><button class="subtle" data-see="later" data-value="false" data-i18n="reactNow">马上</button><button class="subtle" data-see="later" data-value="true" data-i18n="reactAfter">专注后</button></div>
+        <button id="all-off" class="subtle wide" data-i18n="allOff">全部关掉，只看状态</button>
+        <p class="muted" data-i18n="seeHint"></p>
+      </section>
+      <section id="menu-panel" class="sheet" tabindex="-1" aria-label="菜单" data-i18n-label="menu" hidden>
+        <div class="sheet-head"><h2 data-i18n="menu">菜单</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div>
+        <label class="field"><span data-i18n="myName">你的名字</span><input id="my-name" translate="no" maxlength="20" autocomplete="off"></label>
+        <label class="field"><span data-i18n="roomName">房间名字</span><input id="room-name" translate="no" maxlength="30" autocomplete="off"></label>
+        <div class="grid"><button id="invite" class="subtle"><span data-i18n="invite">复制我的链接</span></button><button id="look" class="subtle" data-open="look"><span data-i18n="myLook">我的形象</span></button><button id="my-rooms" class="subtle"><span data-i18n="myRooms">我的房间</span></button><button id="pip" class="subtle" hidden><span data-i18n="pip">小窗</span></button></div>
+        <input id="link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
+        <h3 data-i18n="turnAria">怎么转</h3>
+        <div class="thirds" role="group" aria-label="怎么转" data-i18n-label="turnAria"><button class="subtle" data-turn="step" data-i18n="turnStep">一格一格转</button><button class="subtle" data-turn="smooth" data-i18n="turnSmooth">顺滑地转</button><button class="subtle" data-turn="four" data-i18n="turnFour">四个方向</button></div>
+        <button id="saving" class="subtle wide" aria-pressed="false" data-i18n="saving">省电模式</button>
+        <p class="muted" data-i18n="savingHint">省电模式：房间平时静止，有变化才更新。</p>
+      </section>
+      <section id="look-panel" class="sheet look-panel" tabindex="-1" aria-label="选择你的形象" data-i18n-label="lookAria" hidden>
+        <div class="sheet-head"><h2 data-i18n="myLook">我的形象</h2><button id="look-done" class="primary" data-i18n="lookDone">完成</button></div>
+      </section>
+      <p id="notice" role="status"></p>
     </div>
     <p id="pip-note" hidden><span data-i18n="pipNote">正在小窗中显示</span> <button id="pip-back" class="subtle" data-i18n="pipBack">收回</button></p>
-    <section class="controls">
-      <button id="join" class="subtle" hidden><span data-i18n="join">加入朋友的番茄钟</span><span id="join-left" class="left" translate="no"></span></button>
-      <p id="hint" data-i18n="hint" hidden>专注时保持这个页面开着</p>
-      <p id="notice" role="status"></p>
-      <input id="link" class="link" type="url" aria-label="邀请链接" data-i18n-label="linkLabel" readonly hidden>
-    </section>
   </main>
 </body>
 </html>
