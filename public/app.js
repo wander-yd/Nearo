@@ -1,4 +1,4 @@
-import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
+import { createRoom, modes, radios, seats as seatDefaults } from '/room/room.js';
 import { createDay, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
@@ -1270,7 +1270,7 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: pickedRadio, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
@@ -1852,6 +1852,12 @@ function myPet() {
   return pets.includes(pickedPet) ? pickedPet : wearing().hair === 'long' ? 'capybara' : 'cat';
 }
 
+// The radio in the room is a matter of taste too, so each of you sees your own.
+const radioKey = 'body-doubling:radio';
+let pickedRadio = null;
+try { pickedRadio = localStorage.getItem(radioKey); } catch {}
+if (!radios.includes(pickedRadio)) pickedRadio = radios[0];
+
 const lookPanel = byId('look-panel');
 // One row of choices: the part of the look it changes, its label, and each choice as [value, text or colour].
 const lookRows = [
@@ -1863,7 +1869,8 @@ const lookRows = [
   ['shirt', 'lookShirt', shirts.map((colour, i) => [i, 'shirt' + i, colour])],
   ['hood', 'lookHood', [[true, 'hoodUp'], [false, 'hoodDown']]],
   ['extras', 'lookExtras', extras.map(name => [name, name])],
-  ['pet', 'lookPet', pets.map(name => [name, name])], // not part of the look: kept on this device
+  ['pet', 'lookPet', pets.map(name => [name, name])], // this and the radio are not part of the look: kept on this device
+  ['radio', 'lookRadio', radios.map(name => [name, 'radio-' + name])],
 ];
 const lookButtons = lookRows.flatMap(([part, label, choices]) => {
   const row = document.createElement('div'), title = document.createElement('span'), list = document.createElement('div');
@@ -1913,7 +1920,7 @@ function showLookChoice() {
   const look = wearing();
   for (const { button, part, value } of lookButtons) {
     if (part === 'preset') continue; // a starting point, not something you wear
-    const on = part === 'pet' ? value === myPet() : part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
+    const on = part === 'pet' ? value === myPet() : part === 'radio' ? value === pickedRadio : part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
     button.setAttribute('aria-pressed', String(on));
     if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
   }
@@ -1947,6 +1954,12 @@ lookPanel.addEventListener('click', event => {
   if (choice.part === 'pet') {
     pickedPet = choice.value;
     try { localStorage.setItem(petKey, pickedPet); } catch {}
+    render();
+    return showLookChoice();
+  }
+  if (choice.part === 'radio') {
+    pickedRadio = choice.value;
+    try { localStorage.setItem(radioKey, pickedRadio); } catch {}
     render();
     return showLookChoice();
   }

@@ -21,6 +21,9 @@ export const plan = {
   plant: { at: [8.05, 9.3], size: .8 },
 };
 
+// The radios to choose from; the first is the usual one, and the one in the stored pictures of the room.
+export const radios = ['tapes', 'boombox', 'wooden'];
+
 // Things on the walls that can be tapped. The page has an element for each, with its
 // name in data-object; room.js lays it over the thing. at: the middle, [x, height, y];
 // size: [length along the wall, height]; wall: 1 to 4 as in furniture.js, it hides together with it.

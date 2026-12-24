@@ -246,6 +246,24 @@ test('you pick the animal that keeps you company, and it stays yours', async () 
   await named('水豚');
 });
 
+test('you pick the radio in your room, and it stays yours', async () => {
+  const path = roomPath(), a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  const chosen = page => page.evaluate(() => document.querySelector('#look-panel [data-radio][aria-pressed=true]').dataset.radio);
+  await openPanel(a, 'look');
+  assert.equal(await chosen(a), 'tapes');
+  await a.click('#look-panel [data-radio=boombox]');
+  assert.equal(await chosen(a), 'boombox');
+  await a.reload();
+  await roomReady(a);
+  await openPanel(a, 'look');
+  assert.equal(await chosen(a), 'boombox');
+  await openPanel(b, 'look');
+  assert.equal(await chosen(b), 'tapes'); // your friend keeps their own
+});
+
 test('a sip shows on both screens for a moment, then the status is back', async () => {
   const path = roomPath();
   const a = await user(), b = await user();
