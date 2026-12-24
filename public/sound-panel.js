@@ -1,5 +1,6 @@
 // The sound panel: a round button and a volume bar for each sound of the room,
-// a cassette for each song, and a small player that stays in reach below them.
+// a cassette for each song, and a small player that stays in reach below them:
+// one row for the music and one for the room, each with its own pause and volume.
 import { kinds, songs } from './sounds.js';
 
 // Line drawings on a 24 by 24 grid.
@@ -37,6 +38,8 @@ const icons = {
 const cassettes = { 'lofi-b': ['#28335f', '#d88a4c'], 'song-chill': ['#5d8a79', '#e6cf9b'], 'song-moody': ['#8a6aa8', '#e0a6b4'] }; // the case and its label
 const player = { play: 'M6 3l15 9-15 9z', pause: 'M5 4h5v16H5zM14 4h5v16h-5z', back: 'M12 5v14L2 12zM22 5v14l-10-7z', next: 'M12 5v14l10-7zM2 5v14l10-7z' };
 
+const parts = { music: ['soundSongs', '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>'], room: ['soundRoom', icons.rain] }; // name and icon of each row
+
 const drawing = inside => `<svg viewBox="0 0 24 24" aria-hidden="true">${inside}</svg>`;
 const reel = x => `<g class="reel"><circle cx="${x}" cy="31" r="7" fill="#f5e8d5"/><path d="M${x} 25v12M${x - 6} 31h12" stroke="#251b15" stroke-width="2"/></g>`;
 const cassette = ([shell, label]) => `<svg viewBox="0 0 96 62" aria-hidden="true"><rect x="1" y="1" width="94" height="60" rx="6" fill="${shell}" stroke="#6d5544" stroke-width="2"/><rect x="9" y="7" width="78" height="38" rx="3" fill="${label}"/><path d="M14 13h68" stroke="${shell}" stroke-width="3"/><rect x="20" y="20" width="56" height="22" rx="11" fill="#251b15"/>${reel(33)}${reel(63)}<path d="M24 61l4-10h40l4 10" fill="#251b15"/></svg>`;
@@ -55,6 +58,7 @@ export function mountSoundPanel(box, sounds, t) {
     return kinds[kind].length < 2 ? text : `<label class="sound-pick">${text}${drawing('<path d="M6 9.5l6 6 6-6"/>')}<select data-kind="${kind}" data-i18n-label="${kindText(kind)}">${kinds[kind].map(file => `<option value="${file}" data-i18n="${fileText(file)}"></option>`).join('')}</select></label>`;
   };
   const allow = (what, icon, text) => `<button class="row" data-allow="${what}" role="switch" aria-checked="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span data-i18n="${text}"></span><span class="switch" aria-hidden="true"></span></button>`;
+  const skips = `<button data-do="back" data-i18n-label="soundBack">${drawing(`<path d="${player.back}"/>`)}</button><button data-do="next" data-i18n-label="soundNext">${drawing(`<path d="${player.next}"/>`)}</button>`;
   box.innerHTML = `
     <div class="sound-tabs" role="tablist"><button id="sound-tab-room" role="tab" aria-controls="sound-room" data-i18n="soundRoom"></button><button id="sound-tab-songs" role="tab" aria-controls="sound-songs" data-i18n="soundSongs"></button></div>
     <div id="sound-room" role="tabpanel" aria-labelledby="sound-tab-room">
@@ -62,11 +66,11 @@ export function mountSoundPanel(box, sounds, t) {
     </div>
     <div id="sound-songs" class="sound-tiles" role="tabpanel" aria-labelledby="sound-tab-songs" hidden>${songs.map(song => `<div class="sound-tile" data-song="${song}"><button class="sound-tape" data-i18n-label="${fileText(song)}">${cassette(cassettes[song])}</button><span data-i18n="${fileText(song)}" aria-hidden="true"></span></div>`).join('')}</div>
     <div class="card">${allow('alerts', '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>', 'soundAlerts')}${allow('actions', '<path d="M5 8h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2.500 2.500 0 0 1 0 5h-2M9 5V3M12.500 5V3"/>', 'soundActions')}</div>
-    <div class="sound-player"><button class="sound-round" data-do="pause"></button><div><b></b><small></small></div><button data-do="back" data-i18n-label="soundBack">${drawing(`<path d="${player.back}"/>`)}</button><button data-do="next" data-i18n-label="soundNext">${drawing(`<path d="${player.next}"/>`)}</button><label><span data-i18n="soundVolume"></span><input type="range" min="0" max="1" step=".01"></label></div>`;
+    <div class="sound-player">${Object.entries(parts).map(([part, [, icon]]) => `<div data-part="${part}"><button class="sound-round" data-do="pause"></button><div><div class="sound-now">${drawing(icon)}<b></b></div><input type="range" min="0" max="1" step=".01"></div>${part === 'music' ? skips : ''}</div>`).join('')}</div>`;
   const find = what => box.querySelector(what), all = what => [...box.querySelectorAll(what)];
   const tiles = all('[data-kind].sound-tile').map(tile => ({ kind: tile.dataset.kind, tile, button: tile.querySelector('button'), bar: tile.querySelector('input') }));
   const tapes = all('[data-song]').map(tile => ({ song: tile.dataset.song, tile, button: tile.querySelector('button') }));
-  const pause = find('[data-do=pause]'), title = find('.sound-player b'), about = find('.sound-player small'), volume = find('.sound-player input');
+  const rows = all('[data-part]').map(row => ({ part: row.dataset.part, pause: row.querySelector('button'), title: row.querySelector('b'), bar: row.querySelector('input') }));
   let tab = 'room';
 
   const press = (button, on) => { if (button.getAttribute('aria-pressed') !== String(on)) button.setAttribute('aria-pressed', on); };
@@ -74,7 +78,7 @@ export function mountSoundPanel(box, sounds, t) {
   function draw() {
     const now = sounds.state(), on = Object.keys(kinds).filter(kind => now.kinds[kind].on);
     for (const { kind, tile, button, bar } of tiles) {
-      const sounding = now.playing && now.kinds[kind].on;
+      const sounding = now.playing.room && now.kinds[kind].on;
       tile.classList.toggle('on', sounding);
       press(button, sounding);
       fill(bar, now.kinds[kind].level);
@@ -82,16 +86,19 @@ export function mountSoundPanel(box, sounds, t) {
     }
     for (const select of all('select')) select.value = now.kinds[select.dataset.kind].file;
     for (const { song, tile, button } of tapes) {
-      const sounding = now.playing && now.song === song;
+      const sounding = now.playing.music && now.song === song;
       tile.classList.toggle('on', sounding);
       press(button, sounding);
     }
     for (const button of all('[data-allow]')) button.setAttribute('aria-checked', String(now[button.dataset.allow]));
-    pause.innerHTML = drawing(`<path d="${now.playing ? player.pause : player.play}"/>`);
-    pause.setAttribute('aria-label', t(now.playing ? 'soundPause' : 'soundPlay'));
-    title.textContent = now.song ? t(fileText(now.song)) : t('soundNoSong');
-    about.textContent = on.map(kind => t(kindText(kind))).join(t('soundComma'));
-    fill(volume, now.volume);
+    for (const { part, pause, title, bar } of rows) {
+      const name = t(parts[part][0]);
+      pause.innerHTML = drawing(`<path d="${now.playing[part] ? player.pause : player.play}"/>`);
+      pause.setAttribute('aria-label', t(now.playing[part] ? 'soundPause' : 'soundPlay', name));
+      title.textContent = part === 'music' ? now.song ? t(fileText(now.song)) : name : on.map(kind => t(kindText(kind))).join(t('soundComma')) || name;
+      fill(bar, now.volume[part]);
+      bar.setAttribute('aria-label', t('soundLevel', name));
+    }
     for (const name of ['room', 'songs']) {
       find('#sound-tab-' + name).setAttribute('aria-selected', String(tab === name));
       find('#sound-' + name).hidden = tab !== name;
@@ -101,16 +108,17 @@ export function mountSoundPanel(box, sounds, t) {
   box.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
-    const { kind, song } = button.parentNode.dataset, { allow, do: what } = button.dataset;
+    const { kind, song, part } = button.parentNode.dataset, { allow, do: what } = button.dataset;
     if (kind) sounds.toggle(kind);
     else if (song) sounds.pickSong(song);
     else if (allow) sounds.allow(allow);
-    else if (what === 'pause') sounds.pause();
+    else if (what === 'pause') sounds.pause(part);
     else if (what) sounds.skip(what === 'next' ? 1 : -1);
     else { tab = button.id === 'sound-tab-songs' ? 'songs' : 'room'; draw(); }
   });
   box.addEventListener('input', ({ target }) => {
-    if (target === volume) { sounds.setVolume(Number(target.value)); fill(volume, target.value); }
+    const part = target.closest('[data-part]')?.dataset.part;
+    if (part) { sounds.setVolume(part, Number(target.value)); fill(target, target.value); }
     else if (target.type === 'range') sounds.adjust(target.parentNode.dataset.kind, { level: Number(target.value) });
     else if (target.dataset.kind) sounds.adjust(target.dataset.kind, { file: target.value });
   });
