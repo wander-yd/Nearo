@@ -1,5 +1,5 @@
 import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
-import { createDay } from '/day.js';
+import { createDay, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
@@ -868,9 +868,15 @@ function showOwnLink(say, welcome = false) {
     hint.textContent = t(hint.dataset.i18n);
     const solo = document.getElementById('solo');
     solo.hidden = false;
-    solo.className = accountsOn ? 'primary' : 'subtle';
+    solo.className = 'subtle';
     solo.addEventListener('click', accountsOn ? () => { say('opening'); goHome().catch(() => say('accountError')); } : goToNewRoom);
-    for (const id of ['have-account', 'have-invite']) document.getElementById(id).hidden = !accountsOn;
+    const code = document.getElementById('have-invite');
+    for (const el of [code, document.getElementById('have-account')]) el.hidden = !accountsOn;
+    if (accountsOn) { // whoever was sent here has a code: that comes first
+      document.getElementById('link-view').classList.add('welcome');
+      solo.before(code);
+      code.className = 'button primary';
+    }
     copy.hidden = accountsOn;
   }
   const message = document.getElementById('link-message');
@@ -1107,8 +1113,8 @@ const atHome = accountsOn && location.pathname === homePath();
   if (accountsOn) label.dataset.i18n = 'oldRooms';
   label.textContent = t(label.dataset.i18n);
   document.getElementById('invite').hidden = accountsOn;
-  document.getElementById('room-name-row').hidden = atHome;
-  document.getElementById('go-home').hidden = !accountsOn || atHome;
+  document.getElementById('room-name-row').hidden = accountsOn; // only rooms without accounts still have names to give
+  document.getElementById('old-room').hidden = document.getElementById('go-home').hidden = !accountsOn || atHome;
   document.getElementById('go-home').addEventListener('click', () => { location.href = '/'; });
   old.addEventListener('click', () => { location.href = '/?list'; });
 }
@@ -1317,6 +1323,19 @@ function updatePet(index, state, friendName) {
   return said ? text : undefined;
 }
 
+// Until you are paired, the animal in the other chair holds up the invitation.
+const askPair = byId('ask-pair');
+function showAsk(friendHere, friendName) {
+  if (!accountsOn) return;
+  const { pair, asks = [] } = pairing ?? {}, invite = friendName ? t('inviteName', friendName) : t('inviteOther');
+  setText(byId('pair-who'), pair ? partnerName() : invite);
+  byId('pairing').classList.toggle('alone', !pair);
+  askPair.hidden = Boolean(pair) || friendHere;
+  setText(askPair, asks.length ? t('someoneWants') : '+ ' + invite);
+  const { scene } = seats[1 - seat];
+  if (askPair.parentNode !== scene) scene.append(askPair);
+}
+
 // Both in one corner of the room: lean the two name tags apart so neither is covered.
 function spreadTags() {
   const [a, b] = seats.map(({ scene }) => ({ at: scene.getBoundingClientRect(), tag: scene.querySelector('.bubble') }));
@@ -1370,7 +1389,7 @@ function render() {
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(byId('me-name'), myName || t('you'));
-  setText(byId('me-sub'), friendHere ? t('withFriend', friendName || t('friend')) : t('alone'));
+  showAsk(friendHere, friendName);
   setText(byId('lang-value'), languages[lang][0]);
   setText(plain.me, t('you'));
   setText(plain.mine, mine.words && state === 'idle' ? mine.emoji + ' ' + myText : myText);
@@ -1687,6 +1706,10 @@ function describeDay(kind) {
   return { label: known === 'custom' ? words : text, emoji, colour: dayColours[known], order: Object.keys(dayColours).indexOf(known) };
 }
 const dayPanel = byId('day-panel');
+function showFocused() {
+  noteDay();
+  setText(byId('day-value'), elapsed(totals(day.today()).get('focus') ?? 0));
+}
 const dayWheel = createDayWheel(dayPanel, {
   t,
   language: () => languages[lang][1],
@@ -1916,7 +1939,7 @@ function sayPairing(key) {
 }
 function drawPairing() {
   const pair = pairing?.pair, asks = pairing?.asks ?? [];
-  setText(byId('pairing-now'), pair ? t('pairedWith', partnerName()) : t('notPaired'));
+  setText(byId('pairing-now'), t(pair ? 'paired' : asks.length ? 'someoneWants' : 'notPaired'));
   const el = (tag, text, props) => Object.assign(document.createElement(tag), { textContent: text }, props);
   const button = (key, action, look = 'subtle') => {
     const made = el('button', t(key), { className: look + ' wide' });
@@ -2035,7 +2058,7 @@ async function putOut(code) {
 }
 if (accountsOn) {
   byId('pairing').hidden = false;
-  byId('pairing').addEventListener('click', () => { pairingStep = ''; sayPairing(); drawPairing(); readPairing().then(drawPairing, () => {}); });
+  for (const door of [byId('pairing'), askPair]) door.addEventListener('click', () => { pairingStep = ''; sayPairing(); drawPairing(); readPairing().then(drawPairing, () => {}); });
   langListeners.push(drawPairing);
   drawPairing();
 }
@@ -2142,6 +2165,7 @@ function showSheet(name, from) {
   if (openSheet === lookPanel) dress(true);
   if (openSheet === dayPanel) dayWheel.draw();
   if (name === 'album') showAlbum();
+  if (name === 'menu') showFocused();
   stage.classList.toggle('airing', name === 'view');
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
