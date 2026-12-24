@@ -40,6 +40,7 @@ const sources = Object.entries({
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
   '/sounds.js': ['sounds.js', 'text/javascript'],
   '/sound-panel.js': ['sound-panel.js', 'text/javascript'],
+  '/look-panel.js': ['look-panel.js', 'text/javascript'],
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
@@ -501,8 +502,8 @@ async function handleApi(request, response, path) {
     if (method !== 'PUT') return reply(response, 405);
     const data = await readJson(request, response);
     if (data === undefined) return;
-    // A page still open from before there were two looks would wipe the second one.
-    const look = 'slot' in Object(data) ? cleanSaved(data) : null;
+    // A page still open from before there were outfits would wipe all but two of them.
+    const look = 'outfits' in Object(data) ? cleanSaved(data) : null;
     if (!look) return reply(response, 400);
     await saveInOrder(request, account, 'look', () => db.setLook(account, look));
     return reply(response, 204);
