@@ -1,16 +1,23 @@
-// The photo album behind the picture on the wall: a Google Drive folder each
-// person picks for themselves. The link stays in this browser. It names a private
-// folder, so it is never sent to the server, the friend or the account.
+// The photo album behind the picture on the wall: a Google Drive folder or a Google
+// Photos album each person picks for themselves. The link stays in this browser. It
+// opens private photos, so it is never sent to the server, the friend or the account.
 const key = 'body-doubling:album';
 
-// The folder link inside the pasted text, or '' when there is none. Only what
-// opens the folder is kept, so nothing but Google Drive can ever be opened.
+// Which addresses count, and the one part of what follows them that is needed to get in.
+const kinds = [
+  { origin: 'https://drive.google.com', path: /^\/drive\/(?:u\/\d+\/)?(?:mobile\/)?folders\/[\w-]+$/, needs: 'resourcekey' }, // folders shared before 2021
+  { origin: 'https://photos.google.com', path: /^\/(?:u\/\d+\/)?(?:share|album)\/[\w-]+$/, needs: 'key' }, // shared albums
+  { origin: 'https://photos.app.goo.gl', path: /^\/[\w-]+$/ }, // what the Photos app copies
+];
+
+// The album link inside the pasted text, or '' when there is none. Only what opens
+// the album is kept, so nothing but these two services can ever be opened.
 export function cleanAlbum(text) {
-  const url = URL.parse(/https:\/\/\S+/.exec(text ?? '')?.[0] ?? '');
-  const [, account, folder] = /^\/drive\/(u\/\d+\/)?(?:mobile\/)?folders\/([\w-]+)\/?$/.exec(url?.pathname ?? '') ?? [];
-  if (!folder || url.origin !== 'https://drive.google.com') return '';
-  const old = url.searchParams.get('resourcekey'); // folders shared before 2021 need it
-  return url.origin + '/drive/' + (account ?? '') + 'folders/' + folder + (old ? '?resourcekey=' + encodeURIComponent(old) : '');
+  const url = URL.parse(/https:\/\/\S+/.exec(text ?? '')?.[0] ?? ''), path = url?.pathname.replace(/\/$/, '');
+  const kind = kinds.find(({ origin, path: fits }) => origin === url?.origin && fits.test(path));
+  if (!kind) return '';
+  const pass = kind.needs && url.searchParams.get(kind.needs);
+  return url.origin + path.replace('/mobile/', '/') + (pass ? '?' + kind.needs + '=' + encodeURIComponent(pass) : '');
 }
 
 let link = '';
