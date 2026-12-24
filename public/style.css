@@ -138,8 +138,6 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sheet-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; margin-bottom: 14px; }
 .sheet-head h2 { grid-column: 2; grid-row: 1; text-align: center; }
 .sheet-head [data-close] { grid-column: 3; }
-.look-panel .sheet-head { grid-template-columns: 1fr auto; }
-.look-panel .sheet-head h2 { grid-column: 1; text-align: start; }
 .sheet .round { width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: none; border: 1px solid var(--line); color: inherit; }
 /* Round choices with a name under them, four in a row. The sound panel uses the same. */
 .circles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 4px; }
@@ -315,8 +313,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sheeted #notice { bottom: auto; top: 12px; }
 
 /* Choosing clothes: the person stays in sight above the panel. */
-.dressing .scene-wrap { inset: 8px 0 58%; }
-.dressing #look-panel { max-height: 57%; }
+.dressing .scene-wrap { inset: 8px 0 calc(var(--sheet, 57%) + 6px); }
 .dressing :is(.bar, .bubble, #ask-pair, #join, #old-room, .room-tools) { display: none; }
 .dressing .room-tools { display: flex; }
 .dressing #near { display: none; }
@@ -340,7 +337,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
   #join:not([hidden]) ~ #notice { bottom: 76px; }
   .segs { display: block; }
   #own-form { min-height: 354px; }
-  .sheet, .dressing #look-panel { animation-name: across; left: auto; right: 104px; top: 16px; bottom: 16px; margin-block: auto; width: 340px; height: fit-content; max-height: calc(100% - 32px); border: 2px solid var(--line); border-radius: 24px; box-shadow: 0 10px 30px #0008; }
+  .sheet { animation-name: across; left: auto; right: 104px; top: 16px; bottom: 16px; margin-block: auto; width: 340px; height: fit-content; max-height: calc(100% - 32px); border: 2px solid var(--line); border-radius: 24px; box-shadow: 0 10px 30px #0008; }
   .dressing #look-panel { right: 16px; width: 380px; }
   .dressing .bar { display: flex; }
   .dressing .bar button { display: none; }
@@ -427,14 +424,24 @@ body.mini { display: block; padding: 0; min-height: 0; }
 #own-link { display: grid; gap: 12px; justify-items: center; }
 #list-notice:empty { display: none; }
 
-.look-row { display: flex; gap: 8px; align-items: start; }
-.look-row + .look-row { margin-top: 10px; }
-.look-row[hidden] { display: none; }
-.look-choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.look-title { flex: none; width: 5.5em; line-height: 44px; font-size: .85rem; color: #c9b8a7; }
+#look-choices { min-height: 224px; }
+.look-panel .sheet-head { margin-bottom: 4px; }
+.look-tabs { display: grid; grid-template-columns: repeat(5, 1fr); margin-bottom: 14px; }
+.sheet .look-tabs button { padding: 8px 0; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: .95rem; white-space: nowrap; }
+.sheet .look-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
+.tiles.bare .tile-picture { display: none; }
+.sheet .tiles.bare button { min-height: 52px; padding: 8px 4px; align-content: center; background: #40352b; }
+.tiles.bare button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
+.look-colours button[aria-pressed=true] { outline: none; color: #fff; font-weight: 700; }
+.look-colours { display: grid; grid-template-columns: repeat(7, 44px); justify-content: space-between; margin-top: 14px; }
+.sheet .look-colours button { width: 44px; min-height: 44px; padding: 0; background: none; border-radius: 50%; display: grid; place-items: center; }
+.look-colours span { width: 36px; height: 36px; border-radius: 50%; border: 2px solid #8d7a68; }
+.look-colours [aria-pressed=true] span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
+:is(.look-colours, .look-tabs) button:focus-visible { outline: 3px solid #ffda99; outline-offset: 3px; }
+.look-more { display: flex; gap: 10px; margin: 14px 0 0; }
+.look-more > * { flex: 1; }
+.look-more .primary { flex: none; }
 #look-panel button:disabled { opacity: .4; cursor: not-allowed; }
-.look-panel button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 2px; }
-.look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
 
 /* Small pictures of yourself with a name under them, four in a row. Lighter behind them, or dark clothes would not show. */
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }

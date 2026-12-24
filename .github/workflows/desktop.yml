@@ -1,0 +1,39 @@
+name: Desktop trial
+
+# Builds the Windows program and tries it on a real Windows desktop.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node desktop/build-page.mjs desktop/build
+      - run: node desktop/resources.mjs desktop/build
+      - run: nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory desktop/sdk -ExcludeVersion
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        working-directory: desktop
+        run: |
+          mkdir out
+          rc /nologo /fo out\nearo.res nearo.rc
+          cl /nologo /std:c++20 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include main.cpp out\nearo.res /Foout\ /Fe:out\Nearo.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib d2d1.lib dwrite.lib windowsapp.lib
+      - name: A Nearo of its own to talk to
+        shell: pwsh
+        run: Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service
+      - run: ./desktop/try.ps1
+      - name: The program, as text
+        shell: pwsh
+        run: |
+          $f = Get-Item desktop/out/Nearo.exe; Write-Host "SIZE $($f.Length) $((Get-FileHash $f).Hash)"
+          Compress-Archive $f desktop/out/Nearo.zip
+          $t = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/desktop/out/Nearo.zip"))
+          Write-Host 'PROGRAM start'; for ($i = 0; $i -lt $t.Length; $i += 8000) { Write-Host $t.Substring($i, [Math]::Min(8000, $t.Length - $i)) }; Write-Host 'PROGRAM end'
