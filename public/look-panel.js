@@ -1,16 +1,17 @@
 // The look panel has two sides, you and your pet, each with a few short tabs. Each choice is a
 // picture of you or the pet wearing it, drawn from the room; hair and shirt colours are plain dots.
-import { extras, hairColours, hairs, hooded, hoodEars, hoodUp, onHead, presets, shirts, tops, withExtra, MOST_OUTFITS, NAME_LENGTH } from './looks.js';
+import { extras, hairColours, hairs, heights, hooded, hoodEars, hoodUp, onHead, presets, shirts, tops, withExtra, MOST_OUTFITS, NAME_LENGTH } from './looks.js';
 import { animals, coats, dressed, loads, styleOf, surprise, toggled, wears } from './pets.js';
 
 const sides = {
-  me: { outfits: 'lookOutfits', hair: 'lookHair', clothes: 'lookTop', hood: 'lookHood', extras: 'lookExtras' },
+  me: { outfits: 'lookOutfits', hair: 'lookHair', face: 'lookFace', clothes: 'lookTop', hood: 'lookHood', extras: 'lookExtras' },
   pet: { animal: 'petAnimal', coat: 'petCoat', load: 'petLoad', wear: 'petWear' },
 };
 // Which square of a picture a button shows: left, top and side.
 const whole = [36, 38, 84], pet = [45, 46, 67.2], cat = [45, 52, 67.2]; // the cat lies low
 // Five in a row they are smaller: 66, or 33 to come close.
 const head = [42, 37, 66], chest = [42, 62, 66], hoods = [42, 28, 66];
+const close = [53, 45, 56]; // just the face, three in a row
 const parts = { headphones: chest, ribbons: chest, charm: [88, 88, 33], scarf: chest };
 const BIG = 336, SMALL = 264; // the square on the button's canvas; whole pixels for the usual crops
 
@@ -74,6 +75,7 @@ export function mountLookPanel(panel, my) {
   }
   const tiles = (...list) => make('div', { className: 'tiles' }, ...list);
   const many = (...list) => make('div', { className: 'tiles many' }, ...list);
+  const few = (...list) => make('div', { className: 'tiles few' }, ...list);
   const person = look => ({ look, pose: 'sit' });
   const look = () => { const { slot, outfits, pet, ...rest } = worn(); return rest; };
   // Without a hood or other things, so a picture shows only the choice it is for.
@@ -133,6 +135,10 @@ export function mountLookPanel(panel, my) {
       many(...hairs.map(hair => tile({ data: { hair }, text: t(hair), square: head, on: () => worn().hair === hair, who: () => person({ ...bare(), hair }), act: () => wearPart({ hair }) }))),
       dots('hairColour', hairColours.map(([colour]) => colour), 'lookHairColour'),
     ],
+    face: () => [few(...['fringe', 'face'].flatMap(part => heights.map(height => tile({
+      data: { [part]: height }, text: t(part + '-' + height), square: close, on: () => worn()[part] === height,
+      who: () => person({ ...bare(), [part]: height }), act: () => wearPart({ [part]: height }),
+    }))))],
     clothes: () => [
       many(...tops.map(top => tile({ data: { top }, text: t(top), square: chest, on: () => worn().top === top, who: () => person({ ...bare(), top }), act: () => wearPart({ top }) }))),
       dots('shirt', shirts, 'lookShirt'),
@@ -239,7 +245,7 @@ export function mountLookPanel(panel, my) {
     open(first = 'me') { turnTo(first); before = []; built = ''; draw(); },
     close() { my.portraits([]); },
     // Hair hides under a hood, so on this tab it comes down, on your own screen only.
-    get hoodless() { return tab === 'hair'; },
+    get hoodless() { return tab === 'hair' || tab === 'face'; },
     get petting() { return side === 'pet'; },
   };
 }

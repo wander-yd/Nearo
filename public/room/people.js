@@ -57,6 +57,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   const own = hood ? undefined : onHead.find(name => look.extras.includes(name)), ownHat = ['beanie', 'beret', 'straw'].includes(own);
   const packed = pose === 'out' && !hood && !ownHat; // going out without a hat or a hood: the pose brings a hat
   const onTop = packed ? undefined : own, hat = ownHat || packed || pose === 'sleep';
+  const lift = { high: .12, middle: .06 }[look.fringe] ?? 0, raised = { high: .13, middle: .07 }[look.face] ?? 0; // the fringe, and the eyes and mouth
   const hips = group(root, [0, .92, 0]), body = group(hips); // the legs hang on the hips, so they stay still while the body leans
   part(new T.CylinderGeometry(.43, .62, 1.05, 9), top, [0, .5, 0], 'top', body);
   part(new T.CylinderGeometry(.6, .55, .16, 9), trim, [0, 0, 0], 'hem', body);
@@ -87,16 +88,16 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     // From the top down: a height, how far round from the nose (in degrees) the skin reaches, then the short sides.
     const rows = [[.63, 0, 0], [.56, 0, 75], [.48, 0, 68], [.4, 0, 61], [.32, 61, 66], [.28, 54, 80], [.2, 51, 89], [.02, 85, 103], [-.12, 112, 110], [-.35, 107, 105]];
     const zone = (x, y, z) => {
-      const round = Math.atan2(Math.abs(x), z) * 180 / Math.PI, row = rows.find(([height]) => y >= height);
+      const round = Math.atan2(Math.abs(x), z) * 180 / Math.PI, row = rows.find(([height]) => y >= height + lift);
       return !row || round < row[1] ? 'skin' : round < row[2] ? 'sides' : 'top';
     };
     for (const [name, colour] of [['top', hair], ['sides', faded(look.hairColour)]]) {
       part(cap(.98, 9, 0, roll, (...at) => zone(...at) === name), colour, [0, HEAD + .005, -.028], 'hair', head);
     }
   } else if (look.hair === 'long') {
-    part(looseCap(false, roll), hair, [0, HEAD + .03, -.02], 'hair', head);
+    part(looseCap(false, roll, 1.03, .07, .38 + lift), hair, [0, HEAD + .03, -.02], 'hair', head);
     if (!hood) {
-      [-.68, -.4, -.13, .15, .42, .7].forEach(x => lock(x, .7, .8 - .55 * x * x, .36, .24, -.45, x * .25));
+      [-.68, -.4, -.13, .15, .42, .7].forEach(x => lock(x, .7 + lift, .8 - .55 * x * x, .36, .24, -.45, x * .25));
       const back = new T.CylinderGeometry(.98, .8, 2, 9, 2, false, Math.PI * .5, Math.PI);
       back.scale(1.06, 1.1, .94);
       part(back, hair, [0, HEAD - .85, -.12], 'hairback', head);
@@ -104,16 +105,16 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     // under a hood the long hair falls in front of the shoulders
     for (const s of [-1, 1]) lock(s * (hood ? .74 : .93), .45, hood ? .5 : .2, 2, .27, -.04, s * -.02, 'lock' + s);
   } else if (look.hair === 'short') {
-    part(looseCap(true, roll), hair, [0, HEAD + .03, -.02], 'hair', head);
+    part(looseCap(true, roll, 1.03, .07, .38 + lift), hair, [0, HEAD + .03, -.02], 'hair', head);
     if (!hood) {
       [-.62, -.3, .04, .36, .66].forEach((x, i) => lock(x, .76, .72 - .5 * x * x, .36 + (i % 2) * .08, .24, -.45, x * .4 + (i % 2 ? -.18 : .12)));
       lock(.05, 1.36, -.05, .5, .17, 0, .5);
       for (const s of [-1, 1]) lock(s * .93, .35, .22, .72, .22, -.05, s * .08);
     }
-  } else if (look.hair !== 'messy') hairstyle(look.hair, { part, lock, head, hair, roll, covered: hood, hat });
+  } else if (look.hair !== 'messy') hairstyle(look.hair, { part, lock, head, hair, roll, covered: hood, hat, lift });
   else {
-    part(looseCap(true, roll, 1.04, .1, .5), hair, [0, HEAD + .03, -.02], 'hair', head);
-    for (const [x, length, tilt] of [[-.66, .56, .12], [-.06, .46, -.2], [.08, .52, .16], [.68, .6, -.12]]) lock(x, .56, .86 - .4 * x * x, length * (hood ? .75 : 1), .15, -.12, tilt);
+    part(looseCap(true, roll, 1.04, .1, .5 + lift / 2), hair, [0, HEAD + .03, -.02], 'hair', head);
+    for (const [x, length, tilt] of [[-.66, .56, .12], [-.06, .46, -.2], [.08, .52, .16], [.68, .6, -.12]]) lock(x, .56 + lift, .86 - .4 * x * x, length * (hood ? .75 : 1), .15, -.12, tilt);
     if (!hood) {
       // loose strands all around, purple ones underneath, and two that stand up
       [-.74, -.5, -.24, .02, .28, .52, .76].forEach((x, i) => lock(x, .86, .74 - .55 * x * x, .42 + (i % 3) * .07, .24, -.6, x * .35 + (i % 2 ? -.3 : .22)));
@@ -168,7 +169,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     for (const s of [-1, 1]) part(new T.BoxGeometry(.07, .08, .08), '#e9a45c', [.46 + s * .085, .52, .62], '', body, { id: 'detail' });
   }
   if (onTop) headwear(onTop, { part, head, roll });
-  if (look.extras.includes('glasses')) glasses(part, head);
+  if (look.extras.includes('glasses')) glasses(part, head, raised);
   if (look.extras.includes('scarf') && pose !== 'out') scarf(part, body);
   // Ribbons grow from under the hood: thin at the top, a drop at the end. They hang, or lie beside someone in a soft seat.
   const hangs = stands || atDesk;
@@ -192,8 +193,8 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     head.add(o);
     marks.push([kind, o]);
   };
-  for (const s of [-1, 1]) { mark('eye', s * .33, -.09); mark('cheek', s * .58, -.24); }
-  mark('mouth', 0, -.27);
+  for (const s of [-1, 1]) { mark('eye', s * .33, -.09 + raised); mark('cheek', s * .58, -.24 + raised); }
+  mark('mouth', 0, -.27 + raised);
   if (look.hair !== 'buzz' && !hood && !hat && !['sleep', 'out'].includes(pose)) mark('shine', -.3, .8, .5);
 
   // arms and legs, each with a second joint

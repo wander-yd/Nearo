@@ -31,26 +31,26 @@ export const looseCap = (short, roll, size = 1.03, rough = .07, line = .38) => c
   : y >= (short ? -.45 : -.6)));
 
 // ---- hair. lock(x, y, z, length, width, tiltX, tiltZ, name): one pointed strand on the head.
-// covered: under a hood only the front shows, and long ends fall over the shoulders. hat: something sits on top.
-export function hairstyle(kind, { part, lock, head, hair, roll, covered, hat }) {
+// lift: how much higher the fringe ends than usual. covered: under a hood only the front shows, and long ends fall over the shoulders. hat: something sits on top.
+export function hairstyle(kind, { part, lock, head, hair, roll, covered, hat, lift = 0 }) {
   const puff = (x, y, z, size, name = 'hair', colour = hair) => part(ball(...size), colour, [x, HEAD + y, z], name, head);
   const back = (height, low) => part(new T.CylinderGeometry(.98, low, height, 9, 2, false, Math.PI * .5, Math.PI).scale(1.06, 1.05, .94), hair, [0, HEAD - height / 2 + .15, -.1], 'hairback', head);
   const sides = (length, width) => { for (const s of [-1, 1]) lock(s * .95, .28, .26, length, width, -.04, s * .02, 'lock' + s); };
 
   if (kind === 'curly') {
-    part(looseCap(false, roll, covered ? 1.03 : 1.04, covered ? .04 : .1), hair, [0, HEAD + .05, -.05], 'hair', head);
-    if (covered) { for (const x of [-.42, -.14, .14, .42]) puff(x, .5, .74 - .5 * x * x, [.18, .17, .12]); return; }
+    part(looseCap(false, roll, covered ? 1.03 : 1.04, covered ? .04 : .1, .38 + lift), hair, [0, HEAD + .05, -.05], 'hair', head);
+    if (covered) { for (const x of [-.42, -.14, .14, .42]) puff(x, .5 + lift, .74 - .5 * x * x, [.18, .17, .12]); return; }
     for (let i = 0; i < 16; i++) { const a = 1 + i * (TURN - 2) / 15; puff(Math.sin(a) * .98, [.05, -.35, hat ? .2 : .4][i % 3], Math.cos(a) * .92, [.36, .34, .36]); }
     if (hat) return;
     for (let i = 0; i < 9; i++) { const a = i * TURN / 9; puff(Math.sin(a) * .62, .86 + i % 2 * .1, Math.cos(a) * .55 - .08, [.36, .32, .36]); }
     puff(0, 1.05, -.05, [.42, .3, .42]);
     return;
   }
-  part(looseCap(false, roll, 1.03, .04), hair, [0, HEAD + .03, -.02], 'hair', head);
+  part(looseCap(false, roll, 1.03, .04, .38 + lift), hair, [0, HEAD + .03, -.02], 'hair', head);
   if (covered) {
     if (kind === 'twin') for (const s of [-1, 1]) lock(s * .74, .45, .5, 1.9, .25, -.04, s * -.02, 'lock' + s);
     if (kind === 'braids') for (const s of [-1, 1]) for (let i = 0; i < 5; i++) puff(s * (.76 - i * .02), -.42 - i * .27, .52 + i * .01, [.22, .19, .2], 'braid' + s + i);
-  } else (kind === 'bob' ? [-.3, .04, .36] : [-.62, -.3, .04, .36, .66]).forEach((x, i) => lock(x, .68, .78 - .52 * x * x, .34, .24, -.45, x * .3 + (i % 2 ? -.12 : .08)));
+  } else (kind === 'bob' ? [-.3, .04, .36] : [-.62, -.3, .04, .36, .66]).forEach((x, i) => lock(x, .68 + lift, .78 - .52 * x * x, .34, .24, -.45, x * .3 + (i % 2 ? -.12 : .08)));
   if (kind === 'braids') for (const s of [-1, 1]) puff(s * .7, covered ? -1.66 : -1.36, covered ? .58 : .5, [.13, .09, .13], 'tie', TIE);
   if (covered) return;
 
@@ -177,9 +177,9 @@ export function headwear(kind, { part, head, roll }) {
     part(ball(.12, .13, .12), '#b84a60', [0, HEAD + 1.1, .14], 'knot', head);
   }
 }
-export function glasses(part, head) {
-  for (const s of [-1, 1]) part(new T.TorusGeometry(.27, .022, 4, 14), '#8a4a3a', [s * .34, HEAD - .07, .88], '', head, { id: 'detail' });
-  part(new T.BoxGeometry(.2, .05, .04), '#4a3a34', [0, HEAD - .03, .95], '', head, { id: 'detail' });
+export function glasses(part, head, up = 0) {
+  for (const s of [-1, 1]) part(new T.TorusGeometry(.27, .022, 4, 14), '#8a4a3a', [s * .34, HEAD - .07 + up, .88], '', head, { id: 'detail' });
+  part(new T.BoxGeometry(.2, .05, .04), '#4a3a34', [0, HEAD - .03 + up, .95], '', head, { id: 'detail' });
 }
 export function scarf(part, body) {
   part(new T.TorusGeometry(.47, .19, 6, 11), '#c8453a', [0, 1, .02], 'scarf', body).rotation.x = Math.PI / 2;

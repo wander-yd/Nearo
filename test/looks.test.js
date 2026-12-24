@@ -6,13 +6,13 @@ import { cleanDecor, setOf, sets, usual } from '../public/decor.js';
 import { animals, cleanPet, coats, dressed, loads, styleOf, surprise, toggled } from '../public/pets.js';
 
 test('looks from the first version get the missing parts filled in', () => {
-  assert.deepEqual(cleanLook({ hair: 'short', shirt: 2 }), { hair: 'short', hairColour: 2, top: 'hoodie', shirt: 2, hood: false, extras: [] });
+  assert.deepEqual(cleanLook({ hair: 'short', shirt: 2 }), { hair: 'short', hairColour: 2, fringe: 'low', face: 'low', top: 'hoodie', shirt: 2, hood: false, extras: [] });
 });
 
 test('anything unknown is dropped', () => {
   for (const bad of [null, 1, 'x', {}, { hair: 'short' }, { hair: 'short', shirt: 99 }, { hair: 'short', shirt: 1.5 }, { hair: 'toString', shirt: 0 }]) assert.equal(cleanLook(bad), null);
-  assert.deepEqual(cleanLook({ ...presets.wander, extras: ['ears', 'ears', 'x', 1], top: 'x', hood: 1, hairColour: -1, more: 'y' }),
-    { hair: 'messy', hairColour: 2, top: 'hoodie', shirt: 6, hood: false, extras: ['ears'] });
+  assert.deepEqual(cleanLook({ ...presets.wander, extras: ['ears', 'ears', 'x', 1], top: 'x', hood: 1, hairColour: -1, fringe: 'x', face: 3, more: 'y' }),
+    { hair: 'messy', hairColour: 2, fringe: 'low', face: 'low', top: 'hoodie', shirt: 6, hood: false, extras: ['ears'] });
   for (const look of Object.values(presets)) assert.deepEqual(cleanLook(look), look);
 });
 

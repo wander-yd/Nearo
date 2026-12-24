@@ -1,9 +1,10 @@
 // What a person can wear, and how looks are checked. Used by the page and the server.
 import { chosen, cleanPet, swapped } from './pets.js';
 
-// A look: { hair, hairColour, top, shirt, hood, extras }. Colours are places in the lists below,
+// A look: { hair, hairColour, fringe, face, top, shirt, hood, extras }. Colours are places in the lists below,
 // so only add to the end of a list, never remove or reorder.
 export const hairs = ['buzz', 'short', 'long', 'messy', 'bob', 'pony', 'twin', 'bun', 'braids', 'curly'];
+export const heights = ['high', 'middle', 'low']; // how far down the fringe comes, and where the eyes and mouth sit
 export const tops = ['hoodie', 'jacket', 'sweater', 'stripes', 'overalls', 'cardigan', 'dress'];
 export const extras = ['ears', 'headphones', 'ribbons', 'charm', 'bear', 'bunny', 'frog', 'fox', 'beanie', 'beret', 'straw', 'flower', 'bow', 'glasses', 'scarf'];
 export const hooded = ['hoodie', 'jacket']; // the others have no hood
@@ -23,9 +24,9 @@ export const hairColours = [
 export const shirts = ['#8fb06a', '#b48aa8', '#7fa6c9', '#e0a066', '#34323d', '#f1ece2', '#40373b', '#d98a9c', '#c8604a', '#3f5a80', '#efc760', '#6f9f94', '#8a6a52'];
 
 export const presets = {
-  black: { hair: 'buzz', hairColour: 0, top: 'hoodie', shirt: 4, hood: true, extras: ['ears'] },
-  white: { hair: 'long', hairColour: 1, top: 'hoodie', shirt: 5, hood: true, extras: ['ears'] },
-  wander: { hair: 'messy', hairColour: 3, top: 'jacket', shirt: 6, hood: false, extras: ['headphones', 'ribbons', 'charm'] },
+  black: { hair: 'buzz', hairColour: 0, fringe: 'low', face: 'low', top: 'hoodie', shirt: 4, hood: true, extras: ['ears'] },
+  white: { hair: 'long', hairColour: 1, fringe: 'low', face: 'low', top: 'hoodie', shirt: 5, hood: true, extras: ['ears'] },
+  wander: { hair: 'messy', hairColour: 3, fringe: 'low', face: 'low', top: 'jacket', shirt: 6, hood: false, extras: ['headphones', 'ribbons', 'charm'] },
 };
 
 const place = (value, list, otherwise) => (Number.isInteger(value) && value >= 0 && value < list.length ? value : otherwise);
@@ -38,6 +39,8 @@ export function cleanLook(look) {
   return {
     hair: look.hair,
     hairColour: place(look.hairColour, hairColours, 2),
+    fringe: heights.includes(look.fringe) ? look.fringe : 'low',
+    face: heights.includes(look.face) ? look.face : 'low',
     top: tops.includes(look.top) ? look.top : 'hoodie',
     shirt,
     hood: look.hood === true,
