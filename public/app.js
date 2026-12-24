@@ -1370,7 +1370,7 @@ function render() {
   pressStatus(state === 'idle');
   offerPhoto(state === 'idle' && myStatus.kind === 'out');
   setText(phase, state === 'idle' ? '' : t(state));
-  setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
+  setText(byId('start-label'), t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
   setText(byId('now-emoji'), mine.emoji);
   setText(byId('now-label'), mine.kind === 'custom' ? mine.words : mine.text);
