@@ -124,10 +124,12 @@ test('people walk to where a status belongs, and power saving puts them there at
   assert.notEqual(there, start);
   await page.click('#view');
   await page.click('#saving');
-  await page.click('[data-status=here]');
-  await until(page, 'at once', start => document.querySelector('.person:not([data-pet])').style.transform === start, start, 900);
-  await page.click('[data-status=cook]');
-  await until(page, 'and back', there => document.querySelector('.person:not([data-pet])').style.transform === there, there, 900);
+  for (const [status, place] of [['here', start], ['cook', there]]) {
+    await page.evaluate(() => window.seen.clear());
+    await page.click(`[data-status=${status}]`);
+    await until(page, status, place => document.querySelector('.person:not([data-pet])').style.transform === place, place);
+    assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
+  }
   assert.deepEqual(page.errors, []);
 });
 
