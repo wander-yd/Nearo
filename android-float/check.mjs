@@ -47,6 +47,7 @@ try {
   adb('wait-for-device');
   shell('settings put global hide_error_dialogs 1');
   shell('pm disable-user --user 0 com.google.android.gms'); // restarts a minute after booting and takes apps down with it
+  shell('settings put global heads_up_notifications_enabled 0'); // they complain about that, on top of the card
   shell('wm size 540x1204'); // POCO M5, at half the pixels
   shell('wm density 220');
   adb('install', '-r', process.argv[2]);
