@@ -3,7 +3,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { launch, newUser, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
+import { buildPage } from '../desktop/build-page.mjs';
+import { launch, newUser, pickStatus, roomPath, roomReady, sleep, startServer, until } from './helpers.js';
 
 let server, browser;
 const open = [];
@@ -32,6 +33,15 @@ async function enter(path, id, desk = false, phone = false) {
   };
 }
 const hex32 = () => randomBytes(16).toString('hex');
+
+test('the desktop gets the room from the site, and only when it has another one', async () => {
+  const page = await (await fetch(server.url + '/app/room.json')).json(), made = buildPage();
+  assert.equal(page.hash, made.hash);
+  assert.ok(page.files['/desk.js'] && page.files['/index.html'] && page.files['/room/animals.js'] && page.files['/vendor/three.core.js']);
+  assert.equal((await fetch(server.url + '/app/room.json?have=' + page.hash)).status, 204);
+  assert.equal((await fetch(server.url + '/app/room.json?have=000000000000')).status, 200);
+});
+
 const state = (status, end = 0, more = {}) => ({ end, name: 'A', status, later: true, ...more });
 
 test('the desktop shares the seat with the page, and both hear what the other chose', async () => {
@@ -137,4 +147,27 @@ test('the page in a browser follows the desktop', async () => {
   await user.click('#start');
   await desk.wait('stopped on the page', m => m.me && m.me.end <= Date.now());
   assert.deepEqual(user.errors, []);
+});
+
+test('the mini window button calls up the desktop program where it is likely there, and opens its own window otherwise', async () => {
+  const path = roomPath(), page = await newUser(browser, { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' });
+  await page.goto(server.url + path);
+  await roomReady(page);
+  const id = await page.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path);
+  await page.evaluate(() => { window.asked = 0; (window.documentPictureInPicture ??= {}).requestWindow = async () => { asked++; throw new Error('only counting'); }; });
+  const press = () => page.evaluate(() => document.getElementById('pip').click()), asked = () => page.evaluate(() => window.asked);
+  await press();
+  assert.equal(await asked(), 1, 'no desktop program: at once');
+  const desk = await enter(path, id, true);
+  await desk.wait('the page is there', m => m.me?.page);
+  await sleep(200);
+  await press();
+  await sleep(300);
+  assert.equal(await asked(), 1, 'waits for the program');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await sleep(1600);
+  assert.equal(await asked(), 1, 'the program answered');
+  await press();
+  await until(page, 'its own window when nothing answers', () => asked === 2);
+  await page.context().close();
 });

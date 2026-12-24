@@ -368,10 +368,10 @@ test('the look chosen last is what every device and the friend show', { skip }, 
     const old = await page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:look')));
 
     // Chosen on another device while this page stays open.
-    const save = await fetch(server.url + '/api/me/look', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ ...old, shirt: 3 }) });
+    const save = await fetch(server.url + '/api/me/look', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ ...old, shirt: 3, pet: { animal: 'rabbit', styles: {} } }) });
     assert.equal(save.status, 204);
     await friend.wait('the new shirt', m => m.friend?.look?.shirt === 3);
-    await desk.wait('the new shirt', m => m.me?.look?.shirt === 3);
+    await desk.wait('the new shirt, and the animal', m => m.me?.look?.shirt === 3 && m.me.pet?.animal === 'rabbit');
     await until(page, 'the new shirt on the open page', () => JSON.parse(localStorage.getItem('body-doubling:look')).shirt === 3);
     await until(page, 'the new shirt in the panel', () => document.querySelector('#look-panel [data-shirt="3"]').getAttribute('aria-pressed') === 'true');
     assert.deepEqual(page.errors, []);
