@@ -18,7 +18,7 @@ const SPARE = .3;
 const repeats = { 'kit-writing-pencil-write': [4, 1.5], 'kit-keyboard-typing-steady-long': [3, 3.3], 'steps-soft': [2, 2.48] };
 
 // What can sound in the background: the files to choose from, the first is the usual one.
-import { createTunes, isList, isTune, numberOf, styleOf } from './tunes.js';
+import { createTunes, isList, isRadio, isTune, numberOf, styleOf } from './tunes.js';
 export const kinds = {
   fire: ['fire-soft', 'fire-low'], rain: ['rain-soft'], heavy: ['ear-rain-heavy'], storm: ['ear-storm'],
   breeze: ['breeze-trees', 'breeze-soft'], gale: ['ear-gale'], birds: ['ear-birds'], night: ['ear-night'],
@@ -82,10 +82,11 @@ export function cleanSounds(kept) {
     alerts: kept?.alerts !== false || kept.chosen !== true,
     chosen: kept?.chosen === true,
     ...cleanQuiet(kept),
+    radios: [...new Set(Array.isArray(kept?.radios) ? kept.radios.filter(isRadio) : [])].slice(0, 30),
     stations: [...new Set(Array.isArray(kept?.stations) ? kept.stations.filter(isList) : firstStations)].slice(0, mostStations),
     ...Object.fromEntries(['liked', 'never'].map(name => [name, (Array.isArray(kept?.[name]) ? kept[name] : []).filter(id => /^\d{1,12}$/.test(id)).slice(0, 500)])), // songs from Jamendo, by number
     actions: kept?.actions === true,
-    song: songs.includes(kept?.song) || isOwn(kept?.song) || isTune(kept?.song) || kept?.song === 'phone' ? kept.song : null,
+    song: songs.includes(kept?.song) || isOwn(kept?.song) || isTune(kept?.song) || isRadio(kept?.song) || kept?.song === 'phone' ? kept.song : null,
     order: orders.includes(kept?.order) ? kept.order : 'all',
     mixes: (Array.isArray(kept?.mixes) ? kept.mixes : starters).map(cleanMix).filter(mix => mix?.on.length).slice(0, MOST_MIXES),
     calm: cleanMix(kept?.calm) ?? { on: [], level: {}, file: {} },
@@ -138,7 +139,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   const sameMix = ({ on }) => on.length === mix().on.length && on.every(kind => mix().on.includes(kind));
   // The songs that follow each other: Nearo's, the ones you picked, or your folder.
   const own = folder => mine.list().filter(song => Boolean(song.path) === folder).map(song => 'own:' + song.id);
-  const album = song => (isTune(song) ? tunes.list(styleOf(song)).map(tune => tune.song) : isOwn(song) ? own(song.startsWith('own:folder/')) : songs);
+  const album = song => (isRadio(song) ? set.radios : isTune(song) ? tunes.list(styleOf(song)).map(tune => tune.song) : isOwn(song) ? own(song.startsWith('own:folder/')) : songs);
   let more = null; // the list of songs like one that was liked, for when this one is over
   function after(song, step) {
     const all = album(song), at = all.indexOf(song), wanted = song => !set.never.includes(numberOf(song));
@@ -270,7 +271,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   let left = null; // where it was paused: { song, at }
   function stream(song, ended) {
     wake().catch(() => {});
-    const tune = isTune(song), plain = tune && walled, player = playerFor(!plain), { audio } = player, events = new AbortController(), { signal } = events, gain = context.createGain(), url = {};
+    const tune = isTune(song), radio = isRadio(song), plain = radio || tune && walled, player = playerFor(!plain), { audio } = player, events = new AbortController(), { signal } = events, gain = context.createGain(), url = {};
     let over = false;
     const finish = () => {
       over = true;
@@ -299,7 +300,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       stop() {
         if (over) return;
         finish();
-        left = { song, at: audio.currentTime };
+        left = radio ? null : { song, at: audio.currentTime };
         gain.gain.setTargetAtTime(0, context.currentTime, .12);
         setTimeout(close, 700);
       },
@@ -327,9 +328,9 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       if (bed?.sound === sound) bed.sound = stream(song, ended);
     }, { signal });
     audio.addEventListener('ended', () => { if (!over) { finish(); close(); left = null; ended(false); } }, { signal });
-    (tune ? tunes.get(song) : mine.ready.then(() => mine.file(song.slice(4)))).then(file => {
+    (radio ? Promise.resolve({ audio: song.slice(6) }) : tune ? tunes.get(song) : mine.ready.then(() => mine.file(song.slice(4)))).then(file => {
       if (over) return;
-      audio.src = tune ? file.audio : url.now = URL.createObjectURL(file);
+      audio.src = file.audio ? file.audio : url.now = URL.createObjectURL(file);
       if (pair?.song === song) {
         // Its list may only have come in now: perhaps the next song is already on.
         if (place(song) >= file.seconds - .5) { sound.stop(); beds.delete('song'); return update(); }
@@ -345,7 +346,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   function lay(name, file, level) {
     const bed = { file, level };
     beds.set(name, bed);
-    if (isOwn(file) || isTune(file)) {
+    if (isOwn(file) || isTune(file) || isRadio(file)) {
       bed.sound = stream(file, wrong => {
         if (beds.get(name) !== bed) return;
         beds.delete(name);
@@ -427,7 +428,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   return {
     // What the panel shows.
     state: () => ({
-      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, stations: set.stations, liked: set.liked, never: set.never, order: set.order, together: pair && { ...pair }, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
+      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, stations: set.stations, radios: set.radios, liked: set.liked, never: set.never, order: set.order, together: pair && { ...pair }, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
       mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
@@ -482,6 +483,15 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       if (!on && !playing.room) return;
       if (on && !playing.room) ownMix().on = []; // it starts with this sound alone, not with what was paused
       this.toggle(kind);
+    },
+    addRadio(song) {
+      set.radios = [song, ...set.radios.filter(other => other !== song)].slice(0, 30);
+      if (set.song !== song || !playing.music) this.pickSong(song);
+    },
+    dropRadio(song) {
+      set.radios = set.radios.filter(other => other !== song);
+      if (set.song === song) { set.song = null; playing.music = false; }
+      update();
     },
     // A list from Jamendo you turned to stays at hand; the one that came first goes when there are too many.
     keepStation(list) {

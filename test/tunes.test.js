@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { cleanShare } from '../public/share.js';
-import { isTune, styles } from '../public/tunes.js';
+import { isRadio, isTune, stationIn, styles } from '../public/tunes.js';
 import { launch, newUser, openPanel, output, roomPath, roomReady, startServer, until } from './helpers.js';
 
 let server, browser, jamendo;
@@ -144,5 +144,23 @@ test('every style is one tap further, and a search becomes a station', async () 
   await page.click('.song-styles [data-style^=find-]');
   await page.click('[data-drop]');
   await until(page, 'the station is gone', () => !document.querySelector('[data-style^=find-]'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('a pasted radio address plays, and stays on this device', async () => {
+  assert.equal(stationIn(' https://radio.example/live '), 'radio:https://radio.example/live');
+  for (const bad of ['http://radio.example/live', 'javascript:alert(1)', 'https://me:secret@radio.example/', 'radio', '']) assert.equal(stationIn(bad), null, bad);
+  assert.ok(!isRadio('radio:http://radio.example/'));
+  assert.equal(cleanShare({ song: 'radio:https://radio.example/live', at: 5 }, 10), null);
+  const page = await enter();
+  await page.route('https://radio.example/**', route => route.fulfill({ contentType: 'audio/wav', body: audio }));
+  await page.click('[data-tape=radio]');
+  await page.fill('.radio-add input', 'https://radio.example/live');
+  await page.press('.radio-add input', 'Enter');
+  await plays(page);
+  await page.screenshot({ path: join(output, 'tunes-radio.png') });
+  assert.equal(await page.textContent('[data-part=music] b'), 'radio.example/live');
+  await page.click('[data-station]');
+  await until(page, 'it is gone', () => !document.querySelector('[data-station]') && window.players.every(one => one.paused));
   assert.deepEqual(page.errors, []);
 });

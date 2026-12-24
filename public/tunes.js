@@ -28,6 +28,16 @@ export const isTune = song => typeof song === 'string' && isList(shape.exec(song
 export const styleOf = song => shape.exec(song)?.[1] ?? null;
 export const numberOf = song => song.slice(song.indexOf('/') + 1);
 
+// A radio station whose address someone pasted, kept as 'radio:' and the address. Only https plays in a page.
+export const isRadio = song => typeof song === 'string' && song.startsWith('radio:') && stationIn(song.slice(6)) === song;
+export function stationIn(text) {
+  const address = String(text).trim();
+  if (address.length > 500 || !/^https:\/\/\S+$/i.test(address) || !URL.canParse(address)) return null;
+  const { href, username, password } = new URL(address);
+  return username || password ? null : 'radio:' + href;
+}
+export const stationName = song => { const { host, pathname } = new URL(song.slice(6)); return host.replace(/^www\./, '') + (pathname === '/' ? '' : pathname); };
+
 // A list, best known first. ask(question) puts a question to Jamendo and gives its answer. Used by the server.
 export async function gather(list, ask) {
   const words = wordsOf(list), [name, more] = list.split('-'), found = new Map();
