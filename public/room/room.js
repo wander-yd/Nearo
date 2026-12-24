@@ -5,6 +5,7 @@ import { camera, overHead, project, spotFor, spots, DIAGONAL, FULL, SHEET, STEP,
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 250, WALK = 125; // fire and breathing; someone walking
+const FEELING = 3000; // how long a wave, a heart or a surprised face lasts
 const TOO_SLOW = 250; // milliseconds for one picture
 const QUARTER = TAU / 4;
 export const modes = ['step', 'smooth', 'four'];
@@ -20,6 +21,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
   let live = null, pictures = false; // neither: still loading
   let now = null; // what app.js last told us: { time, lampOn, seats }
   let angle = DIAGONAL, spin = 0, ease = null, drag = null, dragged = false;
+  const feelings = [{ until: 0 }, { until: 0 }]; // { gesture, mood, until }
   let walking = false, strolled = 0;
   let frame = 0, timer = 0, last = 0, nextBeat = 0, beat = 0, shownAngle = null, changed = true, rough = false, slow = false, turnTimes = [];
 
@@ -47,11 +49,12 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
     }
     walking = false;
     now.seats.forEach((s, i) => {
-      if (s.cat) return void live.seat(i, { cat: true, asleep: s.asleep });
+      if (s.cat) return void live.seat(i, { cat: s.cat, asleep: s.asleep, plans: s.plans });
       if (!moves || settings.dressing === i) walkers[i].settle();
       const { pose, where, walks } = walkers[i].now(t);
       if (walks && moves) walking = true;
-      live.seat(i, { look: s.look, pose }, where);
+      const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
+      live.seat(i, { look: s.look, pose, mood, gesture: walks || pose === 'drink' || pose === 'sip' ? undefined : gesture }, where); // hands full on the way
     });
     live.showPot(now.seats.some(s => s.pose === 'cook'));
   }
@@ -239,6 +242,14 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
       walkers[index].drink(Date.now());
       refresh();
       setTimeout(refresh, DRINK + 50);
+    },
+    // kind: wave or heart, from the person in this seat; the other one smiles. surprised: a face only.
+    react(index, kind) {
+      const until = Date.now() + FEELING;
+      feelings[index] = kind === 'surprised' ? { mood: kind, until } : { gesture: kind, mood: 'happy', until };
+      if (kind !== 'surprised') feelings[1 - index] = { ...(Date.now() < feelings[1 - index].until && feelings[1 - index]), mood: 'happy', until };
+      refresh();
+      setTimeout(refresh, FEELING + 50);
     },
     visit(index, name) { if (idles() && walkers[index].visit(name, Date.now())) refresh(); },
     changeSettings(next) {

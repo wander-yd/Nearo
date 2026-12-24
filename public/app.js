@@ -971,6 +971,7 @@ function playReaction(index, kind) {
     room.drink(index);
     return render();
   }
+  room.react(index, kind === 'heart' ? 'heart' : 'wave');
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
@@ -1240,7 +1241,9 @@ function connect() {
         seat = message.seat;
         if (!lookPanel.hidden) dress(true);
       }
+      const came = friend && !friend.online && message.friend?.online;
       friend = message.friend;
+      if (came) room.react(seat, 'surprised');
       render();
     } else if (message.type === 'react') {
       playReaction(1 - seat, message.kind);
