@@ -1,11 +1,13 @@
 // The room: live 3D where a device manages it, stored pictures where it does not.
 // Screenshots go to test-output/ for a person to look at; they are not compared.
+// npm test runs this file by itself after the others: drawing 3D without a graphics chip
+// keeps every processor core busy, and next to other browsers it runs out of time.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
-import { launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
+import { closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
 
 let server, plain, withGl;
 
@@ -106,6 +108,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   assert.ok(await colours(page) > 30);
   await openPanel(page, 'menu');
   await page.click('#saving');
+  await closePanel(page);
   await sleep(1500);
   const before = await drawn(page), first = await look(page);
   await sleep(1500);
@@ -118,10 +121,11 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await sleep(1000);
   assert.notEqual(await look(page), turned, 'closer');
   await page.screenshot({ path: join(output, 'room-live-near.png') });
+  await openPanel(page, 'turn');
   await page.click('[data-turn=four]');
   await page.reload();
   await until(page, 'settings kept', () => document.querySelector('[data-turn=four]').getAttribute('aria-pressed') === 'true'
-    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-pressed') === 'true');
+    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-checked') === 'true');
   assert.deepEqual(page.errors, []);
 });
 

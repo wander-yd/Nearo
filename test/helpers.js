@@ -114,12 +114,14 @@ export async function until(page, label, fn, arg, timeout = 8000) {
 export const roomReady = page => until(page, 'the room to start', () =>
   !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== '');
 
-// Opens a panel of the room page the way a person does: 'status', 'view', 'menu' or 'look'.
+// Opens a panel of the room page the way a person does: 'status', 'view', 'sound', 'menu', or one
+// that opens from the menu.
 export async function openPanel(page, name) {
   if (await page.isVisible('#' + name + '-panel')) return;
   await closePanel(page);
-  if (name === 'look') await page.click('#menu');
-  await page.click({ status: '#now', view: '#view', menu: '#menu', look: '#look' }[name]);
+  const button = { status: '#now', view: '#view', sound: '#sound', menu: '#menu' }[name];
+  if (!button) await page.click('#menu');
+  await page.click(button ?? `#menu-panel [data-open=${name}]`);
 }
 export async function closePanel(page) {
   const close = page.locator('.sheet:visible :is([data-close], #look-done)');
@@ -132,7 +134,7 @@ export async function pickStatus(page, kind) {
 
 // Sets the name a person shows to their friend.
 export async function setMyName(page, name) {
-  await openPanel(page, 'menu');
+  await openPanel(page, 'me');
   await page.fill('#my-name', name);
   await page.press('#my-name', 'Enter');
   await closePanel(page);

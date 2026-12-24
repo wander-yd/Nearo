@@ -85,7 +85,7 @@ test('a room takes the friend\'s name until it is renamed by hand', async () => 
   await setMyName(b, '阿明');
   await nameBecomes(a, '阿明');
 
-  await openPanel(a, 'menu');
+  await openPanel(a, 'me');
   await a.fill('#room-name', '读书会');
   await a.press('#room-name', 'Enter');
   await setMyName(b, '明明');

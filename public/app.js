@@ -1,5 +1,10 @@
 import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
+import { createDay } from '/day.js';
+import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
+import { album, cleanAlbum, keepAlbum } from '/album.js';
+import { createAlarm, createSounds } from '/sounds.js';
+import { mountSoundPanel } from '/sound-panel.js';
 import { cleanCustom, cleanStatus, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -969,7 +974,38 @@ try {
   for (const key of ['near', 'saving']) if (typeof kept?.[key] === 'boolean') viewSettings[key] = kept[key];
 } catch {}
 let clockOff = 0; // how far the server's clock is ahead of this device's
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff });
+
+// ---- Sounds. Everyone hears only what they turned on themselves.
+let drawSounds = () => {};
+const sounds = createSounds(() => drawSounds());
+drawSounds = mountSoundPanel(byId('sounds'), sounds, t);
+applyStatic();
+drawSounds();
+langListeners.push(drawSounds);
+const alarm = createAlarm(() => render());
+const steps = [null, null];
+// What someone is seen doing in the 3D room. A sip has its own way, see playReaction.
+function hearDoing(index, what, before) {
+  steps[index]?.stop();
+  steps[index] = what === 'walk' ? sounds.action('walk') : null;
+  if (what === 'cook') sounds.action('cook');
+  else if (what === 'read' || what === 'focus') sounds.action('page');
+  else if (what === 'sip' && Date.now() >= drinksUntil[index]) sounds.action('drink');
+  else if (before === 'walk' && ['sit', 'rest', 'eat', 'phone', 'laptop'].includes(what)) sounds.action('sit');
+}
+// Rings when a focus or a break ran out by itself, not when someone ended it.
+let heard = { end, state: null };
+function hearTime(state, now) {
+  const was = heard;
+  heard = { end, state };
+  sounds.setFocus(state === 'focus');
+  alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? end : end + breakLength);
+  if (!was.state || was.state === state || was.end !== end) return;
+  const over = state === 'break' ? end : end + breakLength;
+  if (now - over < 90_000) sounds.alert(state === 'break' ? 'end' : 'back'); // later than that, it is old news
+}
+
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing });
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
   setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
@@ -1053,7 +1089,9 @@ function updateScene(lampOn) {
   const time = timeOfDay();
   stage.dataset.time = time;
   stage.dataset.weather = air.weather;
-  room.show({ time, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
+  const now = new Date();
+  // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
+  room.show({ time, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
@@ -1123,8 +1161,11 @@ onNewVersion = version => { waitingVersion = version; };
 function render() {
   const now = Date.now();
   const state = stateFor(end, now);
+  hearTime(state, now);
+  noteDay();
+  dayWheel.keepUp();
   if (waitingVersion) {
-    if (state !== 'focus' && !pipWindow && !openSheet) return reloadFor(waitingVersion);
+    if (state !== 'focus' && !pipWindow && !openSheet && !sounds.ringing()) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
   // The timer shows only during a focus and its break; otherwise you are just together.
@@ -1199,9 +1240,11 @@ function playReaction(index, kind) {
   if (kind === 'drink') {
     drinksUntil[index] = Date.now() + 4000;
     room.drink(index);
+    sounds.action('drink');
     return render();
   }
   room.react(index, kind === 'heart' ? 'heart' : 'wave');
+  if (index !== seat) sounds.alert(kind === 'heart' ? 'heart' : 'wave');
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
@@ -1453,6 +1496,34 @@ function giveHeld(state) {
   if (heart) playReaction(1 - seat, 'heart');
 }
 
+// ---- Your day: how long you did what, on the wheel behind the clock on the wall.
+const day = createDay();
+const ownDay = 'custom:'; // a status you wrote yourself is kept with its emoji and words
+// The break after a focus is rest, too.
+const timerAt = time => ({ focus: 'focus', break: 'rest', idle: null })[stateFor(end, time)];
+function noteDay() {
+  const { kind, custom } = myStatus;
+  day.note({ timerAt, turns: end ? [end, end + breakLength] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
+}
+// Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
+function describeDay(kind) {
+  if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
+  let custom = null;
+  if (kind.startsWith(ownDay)) try { custom = JSON.parse(kind.slice(ownDay.length)); } catch {}
+  const { kind: known, emoji, words, text } = statusText({ status: custom ? 'custom' : kind, custom });
+  return { label: known === 'custom' ? words : text, emoji, colour: dayColours[known], order: Object.keys(dayColours).indexOf(known) };
+}
+const dayPanel = byId('day-panel');
+const dayWheel = createDayWheel(dayPanel, {
+  t,
+  language: () => languages[lang][1],
+  today: () => { noteDay(); return day.today(); },
+  describe: describeDay,
+  length: ms => elapsed(ms) || t('dayUnderMinute'),
+});
+langListeners.push(() => { if (!dayPanel.hidden) dayWheel.draw(); });
+
 // ---- Looks. Kept in this browser; the one you wear is sent to the friend.
 // savedLooks is null until someone picks a look: their seat keeps its default until then.
 let savedLooks = storedLook();
@@ -1620,6 +1691,7 @@ function connect() {
       friend = message.friend;
       gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
+      if (came && stateFor(end, Date.now()) !== 'focus') sounds.alert('came');
       render();
     } else if (message.type === 'react') {
       const { kind } = message;
@@ -1631,6 +1703,7 @@ function connect() {
     friend = null;
     render();
     const messages = { 4003: 'full', 4004: 'otherTab', 4005: 'busy' };
+    if (event.code === 4004) day.stop();
     if (messages[event.code]) {
       showNotice(messages[event.code]);
       return;
@@ -1756,6 +1829,8 @@ function showSheet(name, from) {
   stage.classList.add('sheeted');
   opener?.setAttribute('aria-expanded', 'true');
   if (openSheet === lookPanel) dress(true);
+  if (openSheet === dayPanel) dayWheel.draw();
+  if (name === 'album') showAlbum();
   stage.classList.toggle('airing', name === 'view');
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
@@ -1770,13 +1845,42 @@ function closeSheet(refocus) {
   if (refocus) opener?.focus({ preventScroll: true });
 }
 
+// ---- The album: a tap on the picture on the wall opens it, or asks for its link first.
+const albumLink = byId('album-link'), albumMessage = byId('album-message');
+function showAlbum() {
+  const link = album();
+  for (const el of [byId('album'), byId('album-open')]) {
+    if (link) el.href = link;
+    else el.removeAttribute('href');
+  }
+  byId('album-open').hidden = !link;
+  byId('album-remove').hidden = !link;
+  albumLink.value = link;
+  setText(albumMessage, '');
+}
+byId('album-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const link = cleanAlbum(albumLink.value);
+  if (!link) return setText(albumMessage, t('albumBad'));
+  keepAlbum(link);
+  showAlbum();
+  closeSheet(true);
+  showNotice('albumSaved');
+});
+byId('album-remove').addEventListener('click', () => {
+  keepAlbum('');
+  showAlbum();
+  albumLink.focus();
+});
+showAlbum();
+
 stage.addEventListener('pointerdown', event => { press = { x: event.clientX, y: event.clientY }; }, true);
 stage.addEventListener('click', event => {
   const slipped = event.detail && press && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 6;
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep) return;
+  if (!asleep || event.target.closest('button[data-object]')) return; // things on the walls answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);
@@ -1786,7 +1890,7 @@ stage.addEventListener('click', event => {
   if (target.closest('[data-close]')) return closeSheet(true);
   const button = target.closest('[data-open]');
   if (button) return openSheet === byId(button.dataset.open + '-panel') ? closeSheet(true) : showSheet(button.dataset.open, button);
-  if (!target.closest('button, .sheet, .seat, .bar')) rest();
+  if (!target.closest('button, a, .sheet, .seat, .bar')) rest();
 });
 stage.addEventListener('input', stir);
 // With a keyboard the buttons must be there to be reached.

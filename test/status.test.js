@@ -125,7 +125,7 @@ test('waves wait until the focus ends, and the sender is told', async () => {
   // Asked for them at once: no waiting.
   await a.click('#start');
   await openPanel(a, 'view');
-  await a.click('[data-see=later][data-value=false]');
+  await a.click('[data-see=now]');
   await statusIs(b, seat, '专注中');
   await until(b, 'can wave again', () => !document.querySelector('[data-kind=wave]').disabled);
   await b.click('.person.wavable .hit');
@@ -139,10 +139,10 @@ test('what you see is chosen per status and stays on this device', async () => {
   await roomReady(page);
   await pick(page, 'laptop');
   await openPanel(page, 'view');
-  assert.ok(await page.isHidden('[data-see=later]'), 'waves only wait during a focus');
-  await page.click('[data-see=time][data-value=false]');
+  assert.ok(await page.isHidden('[data-see=now]'), 'waves only wait during a focus');
+  await page.click('[data-see=time]');
   assert.ok(await page.isHidden('#wall'));
-  await page.click('[data-see=room][data-value=false]');
+  await page.click('[data-see=room]');
   assert.ok(await page.isHidden('#scene') && await page.isVisible('#plain'));
   assert.equal(await page.textContent('#plain-mine'), '用电脑');
   await pick(page, 'rest');

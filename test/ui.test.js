@@ -30,6 +30,7 @@ async function user(options) {
 // Buttons, fields and texts that stick out of the window or their own box. A long
 // status on its button ends in dots on purpose.
 const overflowing = page => page.evaluate(() => [...document.querySelectorAll('#stage *')].filter(el => {
+  if (el.matches('.sheet')) for (const slide of el.getAnimations()) slide.finish();
   if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest('#scene, #now, .hills, .seat:not(.open)')) return false;
   const box = el.getBoundingClientRect();
   return box.left < -1 || box.right > innerWidth + 1 || (el.matches('button, .sheet, .seat') && el.scrollWidth > el.clientWidth + 1);
@@ -106,9 +107,9 @@ for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { 
     await a.fill('#own-words', '一二三四五六七八九十一二三四五六七八九十');
     await a.click('#own-form .primary');
     for (const lang of ['zh', 'hant', 'en']) {
-      await openPanel(a, 'menu');
-      await a.click(`#menu-panel [data-lang=${lang}]`);
-      for (const panel of ['menu', 'status', 'view', 'look', null]) {
+      await openPanel(a, 'lang');
+      await a.click(`#lang-panel [data-lang=${lang}]`);
+      for (const panel of ['menu', 'me', 'turn', 'status', 'view', 'look', null]) {
         if (panel) await openPanel(a, panel); else await closePanel(a);
         assert.deepEqual(await overflowing(a), [], lang + ' ' + panel);
         if (panel !== 'look') await a.screenshot({ path: join(output, `ui-${name.replaceAll(' ', '-')}-${lang}-${panel ?? 'room'}.png`) });
@@ -142,8 +143,8 @@ test('the language is picked in the menu and kept', async () => {
   await roomReady(page);
   assert.equal(await page.textContent('#start'), '開始專注', 'a Taiwanese browser starts in Traditional');
   assert.equal(await page.getAttribute('html', 'lang'), 'zh-Hant');
-  await openPanel(page, 'menu');
-  await page.click('#menu-panel [data-lang=en]');
+  await openPanel(page, 'lang');
+  await page.click('#lang-panel [data-lang=en]');
   assert.equal(await page.textContent('#start'), 'Start focus');
   await page.reload();
   await roomReady(page);
@@ -178,4 +179,22 @@ test('a break counts down and offers to start focus early', async () => {
 
 test('no console errors', () => {
   for (const page of users) if (!page.isClosed()) assert.deepEqual(page.errors, []);
+});
+
+test('the light, weather and time of day change only your own view and stay after a reload', { timeout: 30_000 }, async () => {
+  const page = await user(phone);
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  await openPanel(page, 'view');
+  await page.click('[data-weather=rain]');
+  await page.click('.seg [data-time=evening]');
+  await page.fill('#light', '30');
+  await until(page, 'the room to stay in sight above the panel', () => {
+    const { bottom, height } = document.querySelector('#scene canvas').getBoundingClientRect(); // the picture has an empty edge
+    return bottom - height * .025 <= document.getElementById('view-panel').getBoundingClientRect().top + 1;
+  });
+  await page.reload();
+  await roomReady(page);
+  assert.deepEqual(await page.evaluate(() => ({ weather: document.getElementById('stage').dataset.weather, time: document.getElementById('stage').dataset.time, light: document.getElementById('light').value })), { weather: 'rain', time: 'evening', light: '30' });
+  assert.deepEqual(page.errors, []);
 });

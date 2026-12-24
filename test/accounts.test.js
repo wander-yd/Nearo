@@ -113,7 +113,7 @@ test('whether a room name is automatic follows the account', { skip }, async () 
 
   page = await open(one, path);
   await roomReady(page);
-  await openPanel(page, 'menu');
+  await openPanel(page, 'me');
   await page.fill('#room-name', '读书会');
   await page.press('#room-name', 'Enter');
   await page.waitForTimeout(500);
@@ -166,7 +166,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
 
   await holdFirst('/api/me/rooms', async () => {
     for (const name of ['旧房间', '新房间']) {
-      await openPanel(page, 'menu');
+      await openPanel(page, 'me');
       await page.fill('#room-name', name);
       await page.press('#room-name', 'Enter');
     }
