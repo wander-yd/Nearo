@@ -260,7 +260,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sheet .tiles .rhythm-new { grid-template-rows: 1fr; background: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
 .focus-switches { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
 .sheet .focus-switches button { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 50px; padding: 8px 10px; border-radius: 16px; font-size: .9rem; font-weight: 700; text-align: start; white-space: nowrap; }
-.focus-switches button:disabled { opacity: .5; cursor: default; }
+.focus-switches button:disabled { opacity: .7; cursor: default; }
 .sheet [data-focus=friend] { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-bottom: 14px; padding: 8px 14px; border-radius: 16px; font-weight: 700; text-align: start; }
 [data-focus=friend][aria-pressed=true]:not(:focus-visible) { outline: none; box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 [data-focus=friend-name] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
