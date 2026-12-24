@@ -18,6 +18,9 @@ for (let row = 0; row < 12; row++) {
   }
 }
 
+// Each person's coat and shoes. They are gone while that person is out.
+export const outdoor = [0, 1].map(() => group(scene));
+
 // ---- walls: planks below a rail, soft colour above. side 1 and 3 run along y, 2 and 4 along x.
 const RAIL = 2.35;
 function buildWall(side, id, planks, paint, flat) {
@@ -62,8 +65,8 @@ onWall(3, () => {
   box(W - .34, 7, 2.12, .16, .2, .2, brass, flat);
   // two coats on hooks
   box(W - .16, 3.15, 4.0, .16, 3.2, .25, darkWood, flat);
-  soft(W - .62, 3.45, 2.2, .5, 1, 1.9, '#4a4857', .12, flat);
-  soft(W - .58, 4.9, 2.4, .46, .9, 1.7, '#efe6d6', .12, flat);
+  soft(W - .62, 3.45, 2.2, .5, 1, 1.9, '#4a4857', .12, { ...flat, to: outdoor[0], own: true });
+  soft(W - .58, 4.9, 2.4, .46, .9, 1.7, '#efe6d6', .12, { ...flat, to: outdoor[1], own: true });
 });
 onWall(4, () => {
   buildWall(4, 'wallb', ['#9a7455', '#8e694b'], '#949d88', true);
@@ -191,10 +194,11 @@ for (const [i, colour] of ['#4f7f9a', '#e0b050', '#a8483f'].entries()) {
 }
 
 // ---- two pairs of shoes under the coats, next to the door
-for (const [y, colour, sole] of [[4.05, '#33323c', '#77758a'], [5, '#efe6d6', '#c9a27a']]) for (const s of [0, .36]) {
-  box(8.95, y + s, 0, .74, .27, .1, sole, { flat: true });
-  soft(8.97, y + s + .01, .08, .7, .25, .2, colour, .05);
-  soft(9.35, y + s + .01, .2, .3, .25, .22, colour, .05);
+for (const [i, [y, colour, sole]] of [[4.05, '#33323c', '#77758a'], [5, '#efe6d6', '#c9a27a']].entries()) for (const s of [0, .36]) {
+  const own = { to: outdoor[i], own: true };
+  box(8.95, y + s, 0, .74, .27, .1, sole, { flat: true, ...own });
+  soft(8.97, y + s + .01, .08, .7, .25, .2, colour, .05, own);
+  soft(9.35, y + s + .01, .2, .3, .25, .22, colour, .05, own);
 }
 
 // ---- plant
