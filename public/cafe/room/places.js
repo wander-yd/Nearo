@@ -1,6 +1,7 @@
 // The café's seats and measures. What does not depend on the furniture comes from the home.
 import { STEP, TAU, camera as homeCamera } from '../../room/places.js';
-export { CAT, DIAGONAL, FULL, SHEET, STEP, TAU, TILE, objectBox, overHead, project } from '../../room/places.js';
+export { CAT, DIAGONAL, SHEET, STEP, TAU, TILE, objectBox, overHead, project } from '../../room/places.js';
+export const FULL = { width: 232, height: 234 }; // the roof is a little higher than at home
 
 // Where the two tables stand, and what can be tapped; see ../../room/places.js.
 export const plan = { window: [6.9, 3.6], wall: [5.9, 7.2] };
