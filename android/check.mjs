@@ -110,7 +110,7 @@ try {
   await until('the typed code', () => page.run(`document.getElementById('pair-input').value.replace(/\\D/g, '').length === 8`), 10_000);
   shot('1-typing');
   await page.tap('#pair-submit');
-  await until('the linked room list', () => page.run(`location.search === '?list' && document.querySelectorAll('#room-list li').length > 0`));
+  await until('the account\'s home', () => page.run(`location.pathname.startsWith('/r/') && !document.getElementById('room-view').hidden && !!localStorage.getItem('body-doubling:token')`));
   say('linking with the code works');
 
   await page.run(`location.href = ${JSON.stringify(path)}`);
