@@ -4,6 +4,7 @@
 // keeps every processor core busy, and next to other browsers it runs out of time.
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
@@ -311,5 +312,35 @@ test('the look panel shows you and your pet wearing each choice', { timeout: 120
     const pictures = await page.evaluate(() => [...document.querySelectorAll('#look-choices .tile-picture canvas')].map(canvas => canvas.toDataURL()));
     assert.equal(new Set(pictures).size, pictures.length, tab + ': each looks different');
   }
+  assert.deepEqual(page.errors, []);
+});
+
+test('the café seats four, whatever they wear, in the same picture code', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.route('**/__cafe', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__cafe');
+  const seen = await page.evaluate(async () => {
+    const view = await import('/cafe/room/view.js'), { presets } = await import('/looks.js');
+    if (!view.start()) throw new Error('no 3D here: ' + view.report);
+    const shoot = () => {
+      view.moveAll(1);
+      view.draw({ angle: Math.PI / 4, width: 244, height: 236 });
+      const copy = Object.assign(document.createElement('canvas'), { width: view.canvas.width, height: view.canvas.height });
+      copy.getContext('2d').drawImage(view.canvas, 0, 0);
+      return copy.toDataURL();
+    };
+    view.setLight('evening', true);
+    const pictures = [shoot()];
+    for (const i of [0, 1, 2, 3]) { // Wander has the most parts, and every part needs a number of its own
+      view.seat(i, { look: presets.wander, pose: ['eat', 'laptop', 'phone', 'focus'][i], gesture: 'wave' });
+      pictures.push(shoot());
+    }
+    const [black, white] = [presets.black, presets.white];
+    [black, white, presets.wander, { ...black, hood: false }].forEach((look, i) => view.seat(i, { look, pose: ['focus', 'laptop', 'eat', 'sit'][i] }));
+    pictures.push(shoot());
+    return pictures;
+  });
+  assert.equal(new Set(seen).size, seen.length, 'each person who sits down changes the picture');
+  await writeFile(join(output, 'cafe.png'), Buffer.from(seen.at(-1).split(',')[1], 'base64'));
   assert.deepEqual(page.errors, []);
 });

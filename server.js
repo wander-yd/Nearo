@@ -53,6 +53,10 @@ const sources = Object.entries({
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
   ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'people', 'animals', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
+  // The café is drawn by the same code from its own folder, so that the files in it find the café's furniture and seats.
+  ...Object.fromEntries(['shapes', 'clock', 'motion', 'people', 'animals', 'pixels', 'view'].map(name => ['/cafe/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
+  ...Object.fromEntries(['places', 'furniture'].map(name => ['/cafe/room/' + name + '.js', ['cafe/room/' + name + '.js', 'text/javascript']])),
+  ...Object.fromEntries(['looks', 'pets'].map(name => ['/cafe/' + name + '.js', [name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),

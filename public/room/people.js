@@ -511,7 +511,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       quick = 2;
     }
     if (gesture === 'wave' && pose !== 'sleep') { // the arm people see first, wide enough to stay clear of the big head
-      const i = 1 - slot, side = slot ? 1 : -1;
+      const i = 1 - slot % 2, side = slot ? 1 : -1;
       hand(i, [side * 1.42, 1.34 + Math.round(Math.sin(s * TURN * 1.3)) * .12, .3], .1);
       hx = -.2; hz = side * .16; body.rotation.z = side * .1;
       quick = 2;

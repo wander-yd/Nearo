@@ -2,6 +2,7 @@
 // number, so pixels.js can tell where one thing ends and the next begins.
 // Coordinates: x and y run along the floor (0 to 10), h is height.
 import * as T from '/vendor/three.module.js';
+import { seats } from './places.js';
 
 T.ColorManagement.enabled = false; // colours stay exactly as written
 export { T };
@@ -13,12 +14,13 @@ export function dice(seed) {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 }
 
+// The first number of each person's head, and the number of their hood. The home seats two, the café four.
+export const heads = [200, 206, 216, 222].slice(0, seats.length), hoods = [233, 235, 231, 232].slice(0, seats.length);
+
 // Object numbers pixels.js treats in a special way. Everything else gets the next free one.
 const ids = {
-  p0head: 200, 'p0ear1': 201, 'p0ear-1': 202, 'p0hand1': 203, 'p0hand-1': 204, p0hair: 205,
-  p1head: 206, 'p1ear1': 207, 'p1ear-1': 208, 'p1hand1': 209, 'p1hand-1': 210, p1hair: 211,
+  ...Object.fromEntries(heads.flatMap((head, i) => [...['head', 'ear1', 'ear-1', 'hand1', 'hand-1', 'hair'].map((name, k) => ['p' + i + name, head + k]), ['p' + i + 'hoodup', hoods[i]]])),
   wall: 212, wallb: 213, floor: 214,
-  p0hoodup: 233, p1hoodup: 235,
   detail: 236, // small things that must survive the pixel step
   sky: 246, hill: 247, moon: 248, flame1: 249, flame2: 250, candle: 251, shade: 252, // give light themselves
 };
@@ -28,7 +30,7 @@ function numberFor(name) {
   if (name in ids) return ids[name];
   if (free.length) return (ids[name] = free.pop());
   if (next === 200) next = 215;
-  if (next >= 233) throw new Error('too many objects in the room');
+  if (next >= (heads[2] ?? 233)) throw new Error('too many objects in the room');
   return (ids[name] = next++);
 }
 export const objectCount = () => next - free.length;
