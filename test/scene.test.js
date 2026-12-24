@@ -93,6 +93,11 @@ const parts = {
     view.seat(0, null); view.seat(1, null);
     for (const radio of ['boombox', 'wooden']) { view.showRadio(radio); seen['radio ' + radio] = shot(); }
     view.showRadio('tapes');
+    const { parts, usual, sets } = await import('/decor.js');
+    for (const [part, choices] of Object.entries(parts)) for (const choice of choices.slice(1)) { view.showDecor({ ...usual, [part]: choice }); seen[part + ' ' + choice] = shot(); }
+    view.showDecor(sets.blue); seen['everything blue'] = shot();
+    view.showDecor(usual);
+    if (shot() !== seen.empty) seen['the usual decor again'] = seen.empty; // fails below: it should look as at first
     view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
     for (const time of ['night', 'evening', 'day']) for (const weather of ['rain', 'snow']) for (const beat of [1, 2]) { // falling outside the window
