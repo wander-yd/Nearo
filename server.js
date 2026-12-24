@@ -14,6 +14,7 @@ import { gather, isList } from './public/tunes.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
 
+const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
 const linkPattern = /^\/f\/[a-f0-9]{16}$/;
@@ -335,12 +336,12 @@ async function handleApi(request, response, path) {
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
-    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled, tunes: Boolean(process.env.JAMENDO_ID) });
+    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled, tunes: Boolean(jamendoId) });
   }
   if (path.startsWith('/api/tunes/')) {
     const style = path.slice('/api/tunes/'.length);
     if (method !== 'GET') return reply(response, 405);
-    if (!process.env.JAMENDO_ID || !isList(style)) return reply(response, 404);
+    if (!jamendoId || !isList(style)) return reply(response, 404);
     if (limited(request, 'tunes', 60, 10 * 60_000)) return reply(response, 429);
     return tunesOf(style).then(songs => reply(response, 200, { songs }), () => reply(response, 502));
   }
@@ -710,7 +711,7 @@ async function askTunes(style) {
     // Jamendo allows 35,000 questions a month, for everyone together.
     if (tunesAsked.day !== day) tunesAsked = { day, times: 0 };
     if (++tunesAsked.times > 1000) throw new Error('enough for today');
-    const url = (process.env.JAMENDO_URL || 'https://api.jamendo.com/v3.0/') + question + '&client_id=' + encodeURIComponent(process.env.JAMENDO_ID);
+    const url = (process.env.JAMENDO_URL || 'https://api.jamendo.com/v3.0/') + question + '&client_id=' + encodeURIComponent(jamendoId);
     return (await fetch(url, { signal: AbortSignal.timeout(10_000) })).json();
   });
   if (/^(like|find)-/.test(style)) return songs; // the best first
