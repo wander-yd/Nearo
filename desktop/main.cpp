@@ -768,8 +768,11 @@ static void show() {
 }
 
 int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
-  CreateMutexW(nullptr, TRUE, L"NearoDesk");
-  if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+  HANDLE only = CreateMutexW(nullptr, TRUE, L"NearoDesk");
+  if (GetLastError() == ERROR_ALREADY_EXISTS) { // one that is already open, maybe an older version, makes way
+    if (HWND other = FindWindowW(L"NearoDesk", nullptr)) PostMessageW(other, WM_CLOSE, 0, 0);
+    if (WaitForSingleObject(only, 8000) == WAIT_TIMEOUT) return 0;
+  }
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   PWSTR local = nullptr;
   SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local);

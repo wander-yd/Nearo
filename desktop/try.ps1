@@ -63,7 +63,7 @@ Try-It 'signin' "look=floor" 14
 Write-Host "RESULT signed in: $(Friend 'seen' | ConvertTo-Json -Compress)"
 Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $home_\account -Pattern (Friend 'token').token -SimpleMatch -Quiet))"
 [void](Friend 'say?status=eat'); Start-Sleep 1
-On-Card 150 90; Picture 'card'
+On-Card 150 90; On-Card 150 90; Picture 'card'
 
 # ---- choosing on the card. The nine places of the third row are 244/8 wide.
 On-Card (12 + 30.5 * 5 + 15) 84; Click; Start-Sleep 1
@@ -99,9 +99,11 @@ Write-Host "RESULT saver: $(Friend 'seen' | ConvertTo-Json -Compress) pictures $
 Write-Host "RESULT saver after a change: $((Get-ChildItem $home_\pictures).Count) pictures, $((Use).mb) MB"
 [void](Friend 'say?react=heart'); Start-Sleep 1; Picture 'changed'
 On-Card 150 90; Picture 'savercard'; Write-Host "RESULT saver with the card: $((Use).mb) MB"
+[void][Win]::SetCursorPos(5, 5); Start-Sleep 2; $p.Refresh(); Write-Host "RESULT saver after the card: $((Use).mb) MB"
 [void](Friend 'leave'); Start-Sleep 14; On-Card 150 90; Picture 'left'
 [void](Friend 'restart'); Start-Sleep 14; [void](Friend 'say?status=here'); Start-Sleep 1
 Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json -Compress)"
+$old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
 Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
 Stop-Process $p

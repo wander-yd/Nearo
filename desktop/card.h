@@ -177,6 +177,7 @@ static void showCard(bool on) {
   } else if (!on && cardShown) {
     cardShown = false; under = 0;
     ShowWindow(card, SW_HIDE);
+    paper.Reset(); letters.Reset(); // memory that is only needed while it shows
   }
 }
 static void announce(const wstring &what) { news = what; newsUntil = GetTickCount64() + 6000; if (cardShown) drawCard(); }

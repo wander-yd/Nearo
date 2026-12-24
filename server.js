@@ -676,7 +676,7 @@ function join(ws, code, id, phone, account, closed, desk) {
     if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
     if (typeof away !== 'boolean') return;
     if (desk) {
-      Object.assign(person, { end, status: cleanStatus(status, custom), changed: Date.now() });
+      Object.assign(person, { end, status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
       person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
       if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(look) });
       tellPage();
