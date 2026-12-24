@@ -3,6 +3,7 @@ package app.nearo;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -11,11 +12,13 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -27,6 +30,8 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.File;
+import java.io.IOException;
 
 /** Shows the Nearo site and nothing else. Every other address goes to its own app, never to a browser. */
 public class MainActivity extends Activity {
@@ -42,6 +47,8 @@ public class MainActivity extends Activity {
   private SharedPreferences prefs;
   private boolean failed;
   private boolean visible;
+  /** Waits for a photo while the camera or the gallery is open. */
+  private ValueCallback<Uri[]> picking;
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
@@ -62,12 +69,12 @@ public class MainActivity extends Activity {
     WebSettings settings = web.getSettings();
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
-    // Lets the page know it runs in this app.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp");
+    // Lets the page know it runs in this app, and what the app can do: from 2 on, photos.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/2");
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
     web.setWebViewClient(new Client());
-    web.setWebChromeClient(new WebChromeClient()); // needed for confirm()
+    web.setWebChromeClient(new Chrome());
     root.addView(web);
     addCover();
     setContentView(root);
@@ -125,11 +132,64 @@ public class MainActivity extends Activity {
     String scheme = String.valueOf(uri.getScheme());
     if (scheme.equals("https") || scheme.equals("http")) view.addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER);
     if ("drive.google.com".equals(uri.getHost())) view.setPackage("com.google.android.apps.docs");
+    if ("photos.app.goo.gl".equals(uri.getHost()) || "photos.google.com".equals(uri.getHost())) view.setPackage("com.google.android.apps.photos");
     try {
       startActivity(view);
     } catch (ActivityNotFoundException | SecurityException nobody) {
       Toast.makeText(this, R.string.no_app, Toast.LENGTH_LONG).show();
     }
+  }
+
+  /** Also needed for confirm(). */
+  private class Chrome extends WebChromeClient {
+    // The phone's own camera app takes the photo, so Nearo needs no camera permission.
+    @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+      picked(null); // an earlier question that never got its answer
+      Intent camera = camera();
+      Intent open = camera;
+      if (!params.isCaptureEnabled() || camera == null) {
+        Intent gallery = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+        open = Intent.createChooser(gallery, null);
+        if (camera != null) open.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera });
+      }
+      picking = callback;
+      try {
+        startActivityForResult(open, 1);
+      } catch (ActivityNotFoundException | SecurityException nobody) {
+        picked(null);
+        Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_LONG).show();
+      }
+      return true;
+    }
+  }
+
+  /** Asks the camera app for one photo, into an empty file of ours. */
+  private Intent camera() {
+    File shot = Shot.file(this);
+    try {
+      shot.delete();
+      if (!shot.createNewFile()) return null;
+    } catch (IOException full) {
+      return null;
+    }
+    Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, Shot.ADDRESS);
+    camera.setClipData(ClipData.newRawUri(null, Shot.ADDRESS));
+    return camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+  }
+
+  /** The page gets its answer, also when it is nothing: otherwise it never asks again. */
+  private void picked(Uri photo) {
+    ValueCallback<Uri[]> page = picking;
+    picking = null;
+    if (page != null) page.onReceiveValue(photo == null ? null : new Uri[] { photo });
+  }
+
+  @Override protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    Uri chosen = data == null ? null : data.getData();
+    if (result != RESULT_OK) picked(null);
+    else if (chosen != null && !Shot.ADDRESS.equals(chosen) && "content".equals(chosen.getScheme())) picked(chosen); // from the gallery
+    else picked(Shot.file(this).length() > 0 ? Shot.ADDRESS : null);
   }
 
   private class Client extends WebViewClient {
@@ -183,7 +243,7 @@ public class MainActivity extends Activity {
   }
 
   // Off screen or locked: the phone rings for a running timer, and with none
-  // running a waiting update can be installed.
+  // running a waiting update can be installed, unless a photo is being taken.
   @Override protected void onStop() {
     super.onStop();
     visible = false;
@@ -195,7 +255,10 @@ public class MainActivity extends Activity {
       try {
         long end = (long) Double.parseDouble(value);
         if (end > System.currentTimeMillis()) TimerEnd.schedule(this, end);
-        else Update.installIfReady(this);
+        else if (picking == null) {
+          Shot.file(this).delete(); // the page has long read it
+          Update.installIfReady(this);
+        }
       } catch (NumberFormatException unknown) { /* the page did not answer */ }
     });
   }
