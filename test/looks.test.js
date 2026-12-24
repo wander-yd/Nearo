@@ -1,7 +1,7 @@
 // Looks are checked the same way in the page and on the server.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanLook, cleanSaved, presets, MOST_OUTFITS } from '../public/looks.js';
+import { cleanLook, cleanSaved, hoodUp, presets, withExtra, MOST_OUTFITS } from '../public/looks.js';
 import { animals, cleanPet, coats, dressed, loads, styleOf, surprise, toggled } from '../public/pets.js';
 
 test('looks from the first version get the missing parts filled in', () => {
@@ -55,4 +55,13 @@ test('one hat at a time, and a surprise is always something new that the animal 
     }
   }
   assert.deepEqual(dressed({ animal: 'cat', styles: {} }, { load: 'cake' }).styles.cat, { coat: 'grey', load: 'cake', wear: [] });
+});
+
+test('one kind of ears and one thing on the head at a time, and a hood only on clothes that have one', () => {
+  const look = { ...presets.black, extras: ['fox', 'ears', 'bow', 'straw', 'scarf', 'headphones', 'glasses'] };
+  assert.deepEqual(cleanLook(look).extras, ['ears', 'headphones', 'straw', 'glasses']);
+  assert.deepEqual(withExtra(['ears', 'beret'], 'bear'), ['bear', 'beret']);
+  assert.deepEqual(withExtra(['ears', 'beret'], 'beret'), ['ears']);
+  assert.ok(hoodUp(presets.black));
+  assert.ok(!hoodUp({ ...presets.black, top: 'dress' }));
 });

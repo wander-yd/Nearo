@@ -9,6 +9,9 @@ const CALM = 375; // between pictures while only the fire burns and people breat
 const FEELING = 3000; // how long a wave, a heart or a surprised face lasts
 const TOO_SLOW = { standard: 80, fine: 250 }; // milliseconds for one picture
 const QUARTER = TAU / 4;
+// The stored pictures have only these hairstyles; the others borrow the closest one.
+const borrowed = { bob: 'short', pony: 'long', twin: 'long', bun: 'short', braids: 'long', curly: 'messy' };
+const stored = hair => borrowed[hair] ?? hair;
 export const modes = ['step', 'smooth', 'four'];
 // How much the room draws. Each part can be changed alone; a preset is only a handy set of them.
 export const graphics = { detail: ['standard', 'fine'], motion: ['off', 'few', 'many'], fire: ['off', 'on'] };
@@ -90,7 +93,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   }
   // Pictures come in layers: the empty room, rain or snow in the window, another radio, then whoever sits in each chair.
   function drawPictures(a, enlarge) {
-    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...(now.radio && now.radio !== radios[0] ? [`${now.time}-${now.radio}`] : []), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat ? (s.cat === 'capybara' ? s.cat : 'cat') : s.look.hair}`)]; // the newer animals have no stored pictures
+    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...(now.radio && now.radio !== radios[0] ? [`${now.time}-${now.radio}`] : []), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat ? (s.cat === 'capybara' ? s.cat : 'cat') : stored(s.look.hair)}`)]; // the newer animals have no stored pictures
     const images = names.map(sheet);
     if (!images.every(image => image.complete && image.naturalWidth)) return false;
     const i = ((Math.round((a - DIAGONAL) / STEP) % SHEET.angles) + SHEET.angles) % SHEET.angles, { width: w, height: h } = SHEET;
@@ -248,7 +251,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let wanted = [], painting = 0;
   // Where there is no 3D room: pictures made beforehand, one row for each hairstyle.
   async function storedTile({ look, does }) {
-    const row = Object.assign(new Image(), { src: '/room/pictures/tiles-' + look.hair + '.webp' });
+    const row = Object.assign(new Image(), { src: '/room/pictures/tiles-' + stored(look.hair) + '.webp' });
     await row.decode();
     const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), to = copy.getContext('2d');
     to.imageSmoothingEnabled = false;

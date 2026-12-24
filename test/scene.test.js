@@ -66,9 +66,11 @@ const parts = {
     for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
   },
   'every look': async add => {
-    const { cleanLook, extras, hairColours, hairs, shirts, tops } = await import('/looks.js');
-    for (const hair of hairs) for (const top of tops) for (const hood of [false, true]) add([hair, top, hood].join(' '), { look: cleanLook({ hair, top, hood, shirt: 0 }), pose: 'sit' });
-    for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: extra === 'ears', extras: [extra] }), pose: 'sit' });
+    const { cleanLook, extras, hairColours, hairs, hoodEars, shirts, tops } = await import('/looks.js');
+    // A hood hides all of a ponytail and a bun, so under it they are the same as a bob.
+    for (const hair of hairs) for (const hood of ['pony', 'bun'].includes(hair) ? [false] : [false, true]) add([hair, hood].join(' '), { look: cleanLook({ hair, hood, shirt: 0 }), pose: 'sit' });
+    for (const top of tops.slice(1)) add(top, { look: cleanLook({ hair: 'short', top, shirt: 0 }), pose: 'sit' });
+    for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: hoodEars.includes(extra), extras: [extra] }), pose: 'sit' });
     hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
     for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
   },
@@ -299,7 +301,7 @@ test('the look panel shows you and your pet wearing each choice', { timeout: 120
   await page.goto(server.url + roomPath());
   await until(page, 'the 3D room', () => document.querySelector('[data-kind=live]'), null, 60_000);
   await openPanel(page, 'look');
-  for (const tab of ['outfits', 'hair', 'clothes', 'extras', 'animal', 'coat', 'load', 'wear']) {
+  for (const tab of ['outfits', 'hair', 'clothes', 'hood', 'extras', 'animal', 'coat', 'load', 'wear']) {
     if (tab === 'animal') await page.click('#look-panel [data-side=pet]');
     await page.click(`[data-tab=${tab}]`);
     await until(page, tab + ' pictures', () => [...document.querySelectorAll('#look-choices .tiles button:not(.tile-new) .tile-picture')].every(picture => picture.firstChild), null, 30_000);
