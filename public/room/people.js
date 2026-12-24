@@ -1,6 +1,6 @@
 // The two people. Looks and poses are separate: a look picks the
 // hair and colours, a pose turns the same joints.
-import { T, shape, soft, group, joinParts, dice } from './shapes.js';
+import { T, shape, soft, brick, group, joinParts, dice } from './shapes.js';
 import { hairColours, shirts } from '../looks.js';
 import { handTo, hold, soften, track } from './motion.js';
 

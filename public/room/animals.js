@@ -2,17 +2,12 @@
 // Every animal takes: slot, the seat (0 or 1); asleep, while you focus; plans, what the friend said they
 // would do before they left (sleep or out); style, { coat, load, wear }.
 // A nightcap or a travel hat takes the place of the animal's own things.
-import { T, shape, group, joinParts } from './shapes.js';
+import { T, shape, brick, group, joinParts } from './shapes.js';
 
 const TURN = Math.PI * 2, brass = '#efb552', INK = '#2e1a20';
 const PIXEL = 1 / 12.4; // breathing moves by whole pixels, so nothing shimmers
 
 const ball = (x, y, z) => new T.IcosahedronGeometry(1, 2).scale(x, y, z);
-const brick = (x, y, z, square = .62) => {
-  const g = new T.IcosahedronGeometry(1, 3), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...[p.getX(i) , p.getY(i), p.getZ(i)].map((v, k) => Math.sign(v) * Math.abs(v) ** square * [x, y, z][k]));
-  return g;
-};
 function nightcap(part, cap) {
   part(new T.CylinderGeometry(.4, .46, .17, 9), '#f7f0e2', [0, 0, 0], 'brim', cap);
   part(new T.ConeGeometry(.37, .62, 9), '#4f6fa8', [0, .34, 0], 'cap', cap);
