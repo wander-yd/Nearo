@@ -23,7 +23,7 @@ net.createServer(from => {
   lines.add(from); from.on('close', () => lines.delete(from));
   const to = net.connect(3998, '127.0.0.1'); let first = true, line = '';
   from.on('data', d => { if (first) { line = d.toString('latin1').split('\r\n')[0].replace(/id=.*/, ''); log('desktop asks', line); first = false; } });
-  from.pipe(to); to.pipe(from);
+  from.on('data', d => setTimeout(() => to.writable && to.write(d), 500)); to.pipe(from); // a real network's delay
   for (const s of [from, to]) { s.on('error', e => log('error', line, e.code)); s.on('close', () => { from.destroy(); to.destroy(); }); }
   from.on('close', () => log('desktop closed', line));
 }).listen(3997);
