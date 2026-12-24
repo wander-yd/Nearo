@@ -30,8 +30,12 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Shows the Nearo site and nothing else. Every other address goes to its own app, never to a browser. */
 public class MainActivity extends Activity {
@@ -47,7 +51,9 @@ public class MainActivity extends Activity {
   private SharedPreferences prefs;
   private boolean failed;
   private boolean visible;
-  /** Waits for a photo while the camera or the gallery is open. */
+  // What the page asked the phone for.
+  private static final int PHOTO = 1, FILES = 2, FOLDER = 3;
+  /** Waits for files while the camera, the gallery or the music picker is open. */
   private ValueCallback<Uri[]> picking;
 
   @Override protected void onCreate(Bundle state) {
@@ -69,10 +75,14 @@ public class MainActivity extends Activity {
     WebSettings settings = web.getSettings();
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
-    // Lets the page know it runs in this app, and what the app can do: from 2 on, photos.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/2");
+    // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music and passkeys.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/3");
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
+    // Fingerprint sign-in; the site vouches for this app in assetlinks.json.
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+      WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
+    }
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());
     root.addView(web);
@@ -142,25 +152,41 @@ public class MainActivity extends Activity {
 
   /** Also needed for confirm(). */
   private class Chrome extends WebChromeClient {
-    // The phone's own camera app takes the photo, so Nearo needs no camera permission.
     @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-      picked(null); // an earlier question that never got its answer
-      Intent camera = camera();
-      Intent open = camera;
-      if (!params.isCaptureEnabled() || camera == null) {
-        Intent gallery = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
-        open = Intent.createChooser(gallery, null);
-        if (camera != null) open.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera });
+      picked(); // an earlier question that never got its answer
+      List<String> types = new ArrayList<>();
+      for (String list : params.getAcceptTypes()) for (String type : list.split(",")) types.add(type.trim());
+      Intent open;
+      int request;
+      if (types.contains(Songs.FOLDER)) {
+        open = Songs.folder();
+        request = FOLDER;
+      } else if (types.stream().anyMatch(type -> type.startsWith("audio/"))) {
+        open = Songs.files().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+        request = FILES;
+      } else {
+        open = photo(params.isCaptureEnabled());
+        request = PHOTO;
       }
       picking = callback;
       try {
-        startActivityForResult(open, 1);
+        startActivityForResult(open, request);
       } catch (ActivityNotFoundException | SecurityException nobody) {
-        picked(null);
+        picked();
         Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_LONG).show();
       }
       return true;
     }
+  }
+
+  /** The camera, or a choice between it and the gallery. The phone's own camera app takes the photo, so Nearo needs no camera permission. */
+  private Intent photo(boolean now) {
+    Intent camera = camera();
+    if (now && camera != null) return camera;
+    Intent gallery = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+    Intent choice = Intent.createChooser(gallery, null);
+    if (camera != null) choice.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera });
+    return choice;
   }
 
   /** Asks the camera app for one photo, into an empty file of ours. */
@@ -178,18 +204,28 @@ public class MainActivity extends Activity {
   }
 
   /** The page gets its answer, also when it is nothing: otherwise it never asks again. */
-  private void picked(Uri photo) {
+  private void picked(Uri... files) {
     ValueCallback<Uri[]> page = picking;
     picking = null;
-    if (page != null) page.onReceiveValue(photo == null ? null : new Uri[] { photo });
+    if (page != null) page.onReceiveValue(files == null || files.length == 0 ? null : files);
   }
 
   @Override protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
     Uri chosen = data == null ? null : data.getData();
-    if (result != RESULT_OK) picked(null);
+    if (result != RESULT_OK) picked();
+    else if (request == FILES) picked(Songs.chosen(data));
+    else if (request == FOLDER) {
+      if (chosen == null || picking == null) { picked(); return; }
+      ValueCallback<Uri[]> asked = picking;
+      new Thread(() -> {
+        Uri[] songs = Songs.inside(this, chosen);
+        runOnUiThread(() -> { if (picking == asked) picked(songs); });
+      }).start();
+    }
     else if (chosen != null && !Shot.ADDRESS.equals(chosen) && "content".equals(chosen.getScheme())) picked(chosen); // from the gallery
-    else picked(Shot.file(this).length() > 0 ? Shot.ADDRESS : null);
+    else if (Shot.file(this).length() > 0) picked(Shot.ADDRESS);
+    else picked();
   }
 
   private class Client extends WebViewClient {
@@ -243,7 +279,7 @@ public class MainActivity extends Activity {
   }
 
   // Off screen or locked: the phone rings for a running timer, and with none
-  // running a waiting update can be installed, unless a photo is being taken.
+  // running a waiting update can be installed, unless a photo is being taken or music picked.
   @Override protected void onStop() {
     super.onStop();
     visible = false;
