@@ -25,7 +25,7 @@ jobs:
         run: |
           mkdir out
           rc /nologo /fo out\nearo.res nearo.rc
-          cl /nologo /std:c++17 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include main.cpp out\nearo.res /Foout\ /Fe:out\Nearo.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib d2d1.lib dwrite.lib windowsapp.lib
+          cl /nologo /std:c++20 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include main.cpp out\nearo.res /Foout\ /Fe:out\Nearo.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib d2d1.lib dwrite.lib windowsapp.lib
       - name: A Nearo of its own to talk to
         shell: pwsh
         run: Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service
