@@ -227,10 +227,10 @@ try {
   assert.deepEqual(failures, []);
 } catch (error) {
   console.log(error.stack);
-  try { console.log(shell('dumpsys package installs | tail -60')); } catch {}
+  try { console.log(shell('dumpsys package installs | head -12'), shell('logcat -d -s Nearo'), shell('dumpsys activity activities | grep -iE "resumed|app.nearo" | head -20')); } catch {}
   try { shot('failed'); } catch {}
   try { console.log('page:', await page.run(`location.href + ' | ' + document.body.innerText.slice(0, 600)`)); } catch {}
-  try { console.log(adb('logcat', '-d').split('\n').filter(line => /nearo|PackageInstaller|AndroidRuntime/i.test(line) && !/ziparchive/.test(line)).slice(-120).join('\n')); } catch {}
+  try { console.log(adb('logcat', '-d').split('\n').filter(line => /nearo|PackageInstaller|AndroidRuntime/i.test(line) && !/ziparchive|AppsFilter/.test(line)).slice(-120).join('\n')); } catch {}
   process.exitCode = 1;
 } finally {
   page?.close();

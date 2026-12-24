@@ -61,6 +61,7 @@ public class Update extends BroadcastReceiver {
 
   static void installIfReady(Context context) {
     Context app = context.getApplicationContext();
+    Log.i("Nearo", "Update waiting: " + file(app).exists() + (busy ? ", busy" : "") + (question != null ? ", asked" : ""));
     if (busy || question != null || !file(app).exists()) return;
     busy = true;
     new Thread(() -> {

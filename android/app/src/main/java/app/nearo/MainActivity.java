@@ -11,6 +11,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -186,8 +187,10 @@ public class MainActivity extends Activity {
   @Override protected void onStop() {
     super.onStop();
     visible = false;
+    Log.i("Nearo", "Off screen");
     if (web == null || web.getUrl() == null || !isNearo(Uri.parse(web.getUrl()))) return;
     web.evaluateJavascript(TIMER_END, value -> {
+      Log.i("Nearo", "Timer ends at " + value);
       if (visible) return;
       try {
         long end = (long) Double.parseDouble(value);
