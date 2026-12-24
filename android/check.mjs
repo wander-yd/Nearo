@@ -75,9 +75,12 @@ async function press(what, timeout = 20_000) {
 }
 const cameraOnTop = () => /topResumedActivity.*camera/i.test(shell('dumpsys activity activities'));
 // A button of the page's kind that asks the phone's camera for a photo.
-async function openCamera() {
-  await page.run(`(() => { document.getElementById('test-shot')?.remove(); const i = Object.assign(document.createElement('input'), { id: 'test-shot', type: 'file', accept: 'image/*' }); i.setAttribute('capture', 'environment'); i.style = 'position:fixed;top:40%;left:10%;z-index:99999;font-size:24px;background:red'; document.body.append(i); window.shot = null; i.onchange = async () => { const { shrink } = await import('/photos.js'); const file = i.files[0]; try { const small = await shrink(file); window.shot = { from: file.size, to: small.size, exif: new TextDecoder('latin1').decode(await small.arrayBuffer()).includes('Exif') }; } catch (error) { window.shot = { error: String(error), size: file?.size }; } }; i.oncancel = () => { window.shot = 'none'; }; })()`);
+async function askForPhoto(capture) {
+  await page.run(`(() => { document.getElementById('test-shot')?.remove(); const i = Object.assign(document.createElement('input'), { id: 'test-shot', type: 'file', accept: 'image/*' }); if (${capture}) i.setAttribute('capture', 'environment'); i.style = 'position:fixed;top:40%;left:10%;z-index:99999;font-size:24px;background:red'; document.body.append(i); window.shot = null; i.onchange = async () => { const { shrink } = await import('/photos.js'); const file = i.files[0]; try { const small = await shrink(file); window.shot = { from: file.size, to: small.size, exif: new TextDecoder('latin1').decode(await small.arrayBuffer()).includes('Exif') }; } catch (error) { window.shot = { error: String(error), size: file?.size }; } }; i.oncancel = () => { window.shot = 'none'; }; })()`);
   await page.tap('#test-shot');
+}
+async function openCamera() {
+  await askForPhoto(true);
   await until('the camera', cameraOnTop, 20_000);
 }
 
@@ -192,6 +195,16 @@ try {
   const photo = await until('the photo in the page', () => page.run('window.shot'), 30_000);
   console.log('photo:', photo);
   assert.ok(photo.to > 0 && !photo.exif, JSON.stringify(photo));
+  });
+
+  await part('the gallery opens too', async () => {
+  await askForPhoto(false);
+  await until('the choice of camera or gallery', () => !onTop(), 20_000);
+  await sleep(2500);
+  shot('3-gallery');
+  shell('input keyevent 4');
+  await until('Nearo again', onTop, 10_000);
+  await until('the page to hear there is none', () => page.run(`window.shot === 'none'`), 10_000);
   });
 
   await part('Android closing Nearo behind the camera does no harm', async () => {
