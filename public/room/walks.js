@@ -13,10 +13,10 @@ const points = {
   fireLeft: [2.8, 1.2], fireRight: [2.7, 3.95], table: [3.75, 4.6], shelf: [2.35, 7.95], // places to stand
   hearth: [3.6, 2.9], middle: [3.6, 5.6], corner: [3.3, 6.65], byChair: [3.1, 6.1], passage: [3, 7.7],
   sofaLeft: [5.15, 2.9], sofaRight: [7.25, 2.9], side: [7.6, 4.4], sideFront: [7.4, 6.2],
-  deskLeft: [3.95, 6.75], deskRight: [6.05, 6.75],
+  deskLeft: [3.95, 6.75], deskRight: [6.05, 6.75], outLeft: [7.6, 5.9], outRight: [7.6, 7.6],
 };
 const ways = `fireLeft-hearth fireRight-hearth fireRight-middle hearth-table table-middle hearth-middle hearth-sofaLeft sofaLeft-sofaRight
-  sofaRight-side side-sideFront sideFront-deskRight deskRight-deskLeft deskLeft-corner corner-middle corner-byChair byChair-middle
+  sofaRight-side side-outLeft outLeft-sideFront sideFront-outRight sideFront-deskRight deskRight-deskLeft deskLeft-corner corner-middle corner-byChair byChair-middle
   byChair-passage passage-shelf`.split(/\s+/).map(way => way.split('-'));
 const front = { chair: 'byChair' }; // the point in front of a seat; the others have the seat's own name
 
