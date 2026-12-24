@@ -25,6 +25,8 @@ Nearo 的新画面用「合并版」风格：房间、人物和动作都是 3D �
 | `room.js` | 转动，以及什么时候画 |
 | `pictures/` | 给不能显示 3D 的设备用的图片，每个时段 40 个角度；`-rain`、`-snow` 只有窗外的雨雪，`-boombox`、`-wooden` 只有换掉的收音机 |
 
+咖啡厅（最多四个人）在 `public/cafe/room/`，只有自己的 `places.js`（座位）和 `furniture.js`（家具和灯光）。其他文件跟小屋共用：服务器把 `public/room/` 的文件也放在 `/cafe/room/` 下面，所以它们会读到咖啡厅的家具。改 `people.js`、`pixels.js`、`view.js` 或 `shapes.js` 时，两个地方都要看。
+
 改了房间、人物或灯光之后，运行 `npm run pictures` 重新产生 `pictures/`，需要几分钟。这些图片只有固定造型：每种发型一套衣服，不会跟着换颜色。
 
 ## 步骤
