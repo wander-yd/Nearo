@@ -62,8 +62,8 @@ test('the clock on the wall opens your day, and nothing about it leaves the brow
   await page.click('#start');
   await page.clock.fastForward(40 * minute); // the page slept through the rest of the focus and its break
   await page.clock.runFor(1000);
-  await until(page, 'the clock on the wall', () => !document.querySelector('.room-clock').hidden, undefined, 20_000);
-  await page.click('.room-clock');
+  await until(page, 'the clock on the wall', () => !document.querySelector('[data-object=clock]').hidden, undefined, 20_000);
+  await page.click('[data-object=clock]');
   await page.waitForSelector('#day-panel:visible');
   const rows = () => page.$$eval('.day-list li', items => items.map(item => item.innerText.replace(/\s+/g, ' ').trim()));
   assert.deepEqual(await rows(), ['📖 专注 25 分钟', '🛋️ 休息 5 分钟', '🍜 吃东西 22 分钟']);
@@ -78,6 +78,21 @@ test('the clock on the wall opens your day, and nothing about it leaves the brow
   await page.waitForSelector('#day-panel:visible');
   assert.equal((await rows()).length, 3, 'kept after a reload');
   assert.ok(sent.some(text => text.includes('"status":"eat"')) && !sent.some(text => /spans|since/.test(text)));
+  assert.deepEqual(page.errors, []);
+});
+
+test('the clock cannot be tapped once its wall is turned away, and a drag that starts on it only turns the room', async () => {
+  const page = await newUser(browser, { viewport: { width: 800, height: 700 } });
+  await page.goto(server.url + roomPath());
+  await until(page, 'the clock', () => !document.querySelector('[data-object=clock]').hidden);
+  const { x, y, width, height } = await page.locator('[data-object=clock]').boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 60, y + height / 2, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(await page.isHidden('#day-panel'));
+  for (let i = 0; i < 3; i++) { await page.click('#turn-right'); await page.waitForTimeout(600); }
+  await until(page, 'the clock gone with its wall', () => document.querySelector('[data-object=clock]').hidden);
   assert.deepEqual(page.errors, []);
 });
 

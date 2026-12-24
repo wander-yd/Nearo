@@ -1,9 +1,9 @@
 // The clock on the chimney. Tapping it opens the wheel of your day (day-wheel.js),
 // so its face has a ring in the same colours. The hands show this device's time.
 import { T, box, drum, group, joinParts, onWall, scene, shape } from './shapes.js';
-import { clockAt } from './places.js';
+import { objects } from './places.js';
 
-const face = group(scene, clockAt), hands = [];
+const face = group(scene, objects.clock.at), hands = [];
 face.rotation.z = -Math.PI / 2; // lying drums, turned to look into the room
 onWall(1, () => {
   const to = face, flat = true;

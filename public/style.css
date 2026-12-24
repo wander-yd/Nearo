@@ -233,10 +233,11 @@ body.mini { display: block; padding: 0; min-height: 0; }
 .look-panel button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 2px; }
 .look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
 
-/* The clock on the wall, and the wheel of your day behind it. */
-.room-clock { position: absolute; transform: translate(-50%, -50%); min-height: 0; padding: 0; border-radius: 50%; background: none; }
-.room-clock:hover { background: #ffda9926; }
-.room-clock[hidden] { display: none; }
+/* Things on the walls that can be tapped, and the wheel of your day behind the clock. */
+[data-object] { position: absolute; transform: translate(-50%, -50%); min-height: 0; padding: 0; background: none; }
+[data-object].round { border-radius: 50%; }
+[data-object]:hover { background: #ffda9926; }
+[data-object][hidden] { display: none; }
 .day-wheel svg { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
 .day-wheel text { fill: #f5e8d5; pointer-events: none; }
 .day-face { fill: #171428; }

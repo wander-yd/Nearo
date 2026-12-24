@@ -21,9 +21,12 @@ export const plan = {
   plant: { at: [8.05, 9.3], size: .8 },
 };
 
-// The middle of the clock on the chimney: [x, height, y].
-export const clockAt = [1.18, 4.75, plan.fire];
-export const CLOCK = 1.8; // how wide it is
+// Things on the walls that can be tapped. The page has an element for each, with its
+// name in data-object; room.js lays it over the thing. at: the middle, [x, height, y];
+// size: [width, height]; wall: 1 to 4 as in furniture.js, it hides together with it.
+export const objects = {
+  clock: { wall: 1, at: [1.18, 4.75, plan.fire], size: [1.8, 1.8] },
+};
 
 // Every spot a person can be on. at: [x, height, y], turn: which way they face.
 // A seat also says how far forward people sit, so their feet reach past its front edge,

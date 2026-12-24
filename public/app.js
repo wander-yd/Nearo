@@ -1239,8 +1239,6 @@ const dayWheel = createDayWheel(dayPanel, {
   describe: describeDay,
   length: ms => elapsed(ms) || t('dayUnderMinute'),
 });
-room.clockButton.dataset.open = 'day';
-room.clockButton.dataset.i18nLabel = 'day';
 langListeners.push(() => { if (!dayPanel.hidden) dayWheel.draw(); });
 
 // ---- Looks. Kept in this browser; the one you wear is sent to the friend.
@@ -1543,7 +1541,7 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('.room-clock')) return; // the clock on the wall is there to be looked at
+  if (!asleep || event.target.closest('[data-object]')) return; // things on the walls answer at once
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);
