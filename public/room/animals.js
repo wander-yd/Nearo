@@ -94,9 +94,12 @@ const onBack = {
     part(new T.BoxGeometry(.16, .2, .05), '#7a3420', [.2, .14, .52], 'sauce', pack);
     part(ball(.15, .11, .13), '#fbe9c4', [.18, .32, -.1], 'butter', pack);
   },
-  onigiri(part, pack) {
-    part(new T.CylinderGeometry(.62, .62, .5, 3).rotateX(-Math.PI / 2), '#fffaf0', [0, .34, 0], 'toast', pack);
-    part(new T.BoxGeometry(.46, .44, .56), '#33443c', [0, .2, 0], 'sauce', pack);
+  onigiri(part, pack) { // a plump triangle with round corners
+    const rice = group(pack, [0, .5, 0], -.2), corners = [[-.44, -.3], [.44, -.3], [0, .42]], outline = new T.Shape();
+    corners.forEach(([x, y], i) => outline.absarc(x, y, .24, [Math.PI * 7 / 6, -Math.PI / 2, Math.PI / 6][i], [Math.PI * 3 / 2, Math.PI / 6, Math.PI * 5 / 6][i]));
+    const plump = new T.ExtrudeGeometry(outline, { depth: .34, bevelThickness: .08, bevelSize: .05, bevelSegments: 2, curveSegments: 5 }).translate(0, 0, -.17);
+    part(plump, '#fffaf0', [0, 0, 0], 'toast', rice);
+    part(new T.BoxGeometry(.5, .7, .56), '#2f3d38', [0, -.2, 0], 'sauce', rice);
   },
   pudding(part, pack) {
     part(new T.CylinderGeometry(.42, .58, .5, 12), '#f3cf73', [0, .24, 0], 'toast', pack);

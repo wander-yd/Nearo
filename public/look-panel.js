@@ -147,10 +147,10 @@ export function mountLookPanel(panel, my) {
     animal: () => [tiles(...animals.map(name => petTile('pet', name, () => my.pet().animal === name, () => ({ ...my.pet(), animal: name }))))],
     coat: () => [tiles(...coats[my.pet().animal].map(coat => petTile('coat', coat, () => style().coat === coat, () => dressed(my.pet(), { coat }))))],
     load: () => [tiles(...loads[my.pet().animal].map(load => petTile('load', load, () => style().load === load, () => dressed(my.pet(), { load }))))],
-    // The pictures show each thing on, also when a tap would take it off.
+    // Each picture shows that one thing alone, whatever else the pet has on.
     wear: () => [tiles(
       petTile('wear', 'none', () => !style().wear.length, () => dressed(my.pet(), { wear: [] })),
-      ...wears.map(name => petTile('wear', name, () => style().wear.includes(name), shown => (shown && style().wear.includes(name) ? my.pet() : dressed(my.pet(), { wear: toggled(style().wear, name) })))),
+      ...wears.map(name => petTile('wear', name, () => style().wear.includes(name), shown => dressed(my.pet(), { wear: shown ? [name] : toggled(style().wear, name) }))),
     )],
   };
 
