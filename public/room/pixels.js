@@ -4,6 +4,8 @@
 // 3. fixed light steps, outlines in the object's own colour, fringe and face
 // 4. clean up lone pixels and show
 import * as T from '/vendor/three.module.js';
+import { heads, hoods } from './shapes.js';
+const PEOPLE = heads.length;
 
 // part: 0 writes colour and info together; 1 only colour, 2 only info (for phones that cannot write two pictures at once)
 export function patch(material, u, part = 0) {
@@ -55,12 +57,13 @@ const PICK = HEAD + `uniform sampler2D tIn;uniform int K;out vec4 o;void main(){
 
 const PAINT = HEAD + `
 uniform sampler2D tCol,tInfo,tFace;uniform ivec2 size;uniform int time,weather;uniform float beat;uniform bool lampOn;uniform float uS;
-uniform ivec4 uFace[2];  // mouth x, mouth y, eye y, face towards us
-uniform ivec2 uOrg[2];   // where each face stamp starts
-uniform vec3 uHair[2];
-uniform vec2 uFringe;     // 1 when this person has a fringe
+uniform ivec4 uFace[${PEOPLE}];  // mouth x, mouth y, eye y, face towards us
+uniform ivec2 uOrg[${PEOPLE}];   // where each face stamp starts
+uniform vec3 uHair[${PEOPLE}];
+uniform float uFringe[${PEOPLE}]; // 1 when this person has a fringe
 out vec4 o;
 const int FS=${64};
+const int HEADS[${PEOPLE}]=int[${PEOPLE}](${heads.join()});
 vec3 nightStep(int s){return s<1?vec3(.275,.275,.478):s<2?vec3(.384,.357,.549):s<3?vec3(.549,.471,.580):s<4?vec3(.741,.588,.565):s<5?vec3(.925,.741,.588):vec3(1.,.910,.729);}
 vec3 eveningStep(int s){return s<1?vec3(.400,.300,.440):s<2?vec3(.560,.410,.500):s<3?vec3(.760,.570,.545):s<4?vec3(.950,.740,.590):s<5?vec3(1.05,.880,.680):vec3(1.10,.960,.780);}
 vec3 dayStep(int s){return s<1?vec3(.487,.448,.551):s<2?vec3(.667,.607,.648):s<3?vec3(.845,.788,.753):s<4?vec3(1.,.965,.902):s<5?vec3(1.06,1.035,.981):vec3(1.1);}
@@ -86,7 +89,7 @@ void main(){
   if(evening){if(I==246)a=vec3(.937,.612,.376);if(I==247)a=vec3(.553,.400,.420);if(I==248)a=vec3(1.,.878,.627);}
   if(weather>0&&I>=246&&I<=248)a=outside(I,p);
   bool feat=I==236,em=I>=246&&(I<252||lampOn);
-  bool skin=(I>=200&&I<=204)||(I>=206&&I<=210);
+  bool skin=${heads.map(head => `(I>=${head}&&I<=${head + 4})`).join('||')};
   // light, smoothed inside each face of an object, then put into steps
   float L=0.,W=0.;
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ivec2 q=clamp(p+ivec2(x,y),ivec2(0),size-1);vec4 n=F(tInfo,q);if(abs(n.x-N.x)<.001&&abs(n.w-N.w)<.02){L+=F(tCol,q).a;W+=1.;}}
@@ -96,7 +99,7 @@ void main(){
   else s=int(L>=.16)+int(L>=.30)+int(L>=.46)+int(L>=.64)+int(L>=.86);
   if(skin)s=clamp(s,3,4);
   // a buzz cut or a hood is one smooth surface: two calm steps, or it falls into patches
-  if(((I==205&&uFringe.x<.5)||(I==211&&uFringe.y<.5)||I==233||I==235))s=time==0?clamp(s,2,3):clamp(s,3,4);
+  if(${heads.map((head, i) => `(I==${head + 5}&&uFringe[${i}]<.5)||I==${hoods[i]}`).join('||')})s=time==0?clamp(s,2,3):clamp(s,3,4);
   vec3 c=a*(day?dayStep(s):evening?eveningStep(s):nightStep(s));
   if(skin&&evening)c=a*(s>3?vec3(1.03,.95,.85):vec3(.96,.83,.76));
   if(skin&&time==0)c=a*(s>3?vec3(1.02,.93,.82):vec3(.92,.79,.76));
@@ -112,8 +115,8 @@ void main(){
     if(J!=I&&J!=0&&J!=236&&d-dep(q)>.42){line=true;src=F(tCol,q).rgb;break;}}
   if(line)c=(src*.165+vec3(.165,.094,.133)*.45)*(day?1.05:.85);
   // fringe and face
-  for(int w=0;w<2;w++){
-    int H=w==0?200:206,R=H+5;
+  for(int w=0;w<${PEOPLE};w++){
+    int H=HEADS[w],R=H+5;
     if(I==H&&uFace[w].w>0){
       vec3 tn=day?vec3(1):evening?vec3(.99,.88,.80):vec3(.95,.80,.76);int dx=p.x-uFace[w].x;
       if(abs(dx)<=int(14.*uS)&&p.y>uFace[w].y&&p.y<uFace[w].y+int(18.*uS)){
@@ -155,13 +158,13 @@ export class Pixels {
     this.scene = new T.Scene(); this.cam = new T.Camera();
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.quad = new T.Mesh(g); this.quad.frustumCulled = false; this.scene.add(this.quad);
-    this.face = new Uint8Array(FACE * 2 * FACE * 4);
-    this.tFace = new T.DataTexture(this.face, FACE * 2, FACE); this.tFace.needsUpdate = true;
+    this.face = new Uint8Array(FACE * PEOPLE * FACE * 4);
+    this.tFace = new T.DataTexture(this.face, FACE * PEOPLE, FACE); this.tFace.needsUpdate = true;
     const m = (fragmentShader, uniforms) => new T.RawShaderMaterial({ glslVersion: T.GLSL3, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false,
       uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])) });
     this.vote = m(VOTE, { tCol: null, tInfo: null, K: 4 });
     this.pick = m(PICK, { tIn: null, K: 2 });
-    this.paint = m(PAINT, { tCol: null, tInfo: null, tFace: this.tFace, size: [1, 1], time: 0, weather: 0, beat: 0, lampOn: false, uS: 1, uFace: new Int32Array(8), uOrg: new Int32Array(4), uFringe: new T.Vector2(1, 1), uHair: [new T.Vector3(), new T.Vector3()] });
+    this.paint = m(PAINT, { tCol: null, tInfo: null, tFace: this.tFace, size: [1, 1], time: 0, weather: 0, beat: 0, lampOn: false, uS: 1, uFace: new Int32Array(PEOPLE * 4), uOrg: new Int32Array(PEOPLE * 2), uFringe: heads.map(() => 1), uHair: heads.map(() => new T.Vector3()) });
     this.show = m(SHOW, { tPix: null, size: [1, 1] });
   }
   target(w, h, count, depth) { return new T.WebGLRenderTarget(w, h, { count, depthBuffer: depth, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false }); }

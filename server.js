@@ -13,6 +13,7 @@ import { cleanShare, songLink } from './public/share.js';
 import { gather, isList } from './public/tunes.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
+import { buildPage } from './desktop/build-page.mjs';
 
 const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
@@ -30,6 +31,7 @@ if (roomSecret === defaultSecret) {
 const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
+const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room'];
 const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
@@ -57,8 +59,12 @@ const sources = Object.entries({
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room']
+  ...Object.fromEntries(roomFiles
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
+  // The café is drawn by the same code from its own folder, so that the files in it find the café's furniture and seats.
+  ...Object.fromEntries(roomFiles.filter(name => !['places', 'furniture'].includes(name)).map(name => ['/cafe/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
+  ...Object.fromEntries(['places', 'furniture'].map(name => ['/cafe/room/' + name + '.js', ['cafe/room/' + name + '.js', 'text/javascript']])),
+  ...Object.fromEntries(['looks', 'pets'].map(name => ['/cafe/' + name + '.js', [name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
@@ -86,6 +92,10 @@ const files = new Map(sources.map(([path, raw, type]) => {
   // Text is also kept compressed: the 3D library is 2 MB without it.
   return [path, [body, type.startsWith('text/') ? type + '; charset=utf-8' : type, etag, type.startsWith('text/') ? gzipSync(body) : null]];
 }));
+
+// The room as the Windows program shows it. It asks with the hash of the one it has.
+let deskRoom = null;
+try { const page = buildPage(); deskRoom = { hash: page.hash, body: JSON.stringify(page) }; } catch (error) { console.error('No room for the desktop:', error.message); }
 
 const roomCode = /^[a-f0-9]{24}$/;
 
@@ -599,6 +609,11 @@ const server = createServer((request, response) => {
     handleApi(request, response, path).catch(() => reply(response, 503));
     return;
   }
+  if (path === '/app/room.json' && deskRoom) {
+    if (new URL(request.url, 'http://x').searchParams.get('have') === deskRoom.hash) return reply(response, 204);
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return response.end(request.method === 'HEAD' ? undefined : deskRoom.body);
+  }
   const file = files.get(roomPattern.test(path) || linkPattern.test(path) || ['/pair', '/google', '/invite'].includes(path) ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   // no-cache: the browser may keep a copy but must check it with the server each
@@ -669,9 +684,9 @@ function broadcast(room) {
       mine: person.share ?? null, // your own shared song, with the title that was looked up
       left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
-    if (person.ws) send(person.ws, news);
+    if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk) }); // so the page can call it up
     // The desktop shows what they chose on the page, so it also hears about themselves.
-    if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, ...statusOf(person) } });
+    if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
   }
 }
 
@@ -828,7 +843,8 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     if (person[place] !== ws) return;
     let message;
     try { message = JSON.parse(bytes); } catch { return; }
-    if (message && 'react' in message) {
+    if (!message || typeof message !== 'object') return;
+    if ('react' in message) {
       const kind = message.react;
       if (!['wave', 'heart', 'drink', 'warm', 'toast'].includes(kind)) return;
       const now = Date.now();
@@ -841,7 +857,7 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
       return;
     }
     // A song shown to the other one. Only in memory, and gone when the page closes.
-    if (message && 'share' in message) {
+    if ('share' in message) {
       const now = Date.now(), share = cleanShare(message.share, now);
       if (desk || message.share && !share) return;
       person.share = share?.app ? { ...share, title: '', artist: '' } : share;
@@ -857,8 +873,8 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
       }
       return;
     }
-    if (message && 'decor' in message) return refurnish(code, room, cleanDecor(message.decor));
-    const { away = false, name, look, status, custom, later, ago } = message ?? {};
+    if ('decor' in message) return refurnish(code, room, cleanDecor(message.decor));
+    const { away = false, name, look, status, custom, later, ago } = message;
     const turn = cleanTurn(message, Date.now());
     if (!turn) return;
     if (typeof away !== 'boolean') return;

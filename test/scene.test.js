@@ -4,6 +4,7 @@
 // keeps every processor core busy, and next to other browsers it runs out of time.
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
@@ -66,12 +67,11 @@ const parts = {
     for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
   },
   'every look': async add => {
-    const { cleanLook, extras, hairColours, hairs, heights, hoodEars, shirts, tops } = await import('/looks.js');
+    const { cleanLook, extras, hairColours, hairs, hoodEars, shirts, tops } = await import('/looks.js');
     // A hood hides all of a ponytail and a bun, so under it they are the same as a bob.
     for (const hair of hairs) for (const hood of ['pony', 'bun'].includes(hair) ? [false] : [false, true]) add([hair, hood].join(' '), { look: cleanLook({ hair, hood, shirt: 0 }), pose: 'sit' });
     for (const top of tops.slice(1)) add(top, { look: cleanLook({ hair: 'short', top, shirt: 0 }), pose: 'sit' });
     for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: hoodEars.includes(extra), extras: [extra] }), pose: 'sit' });
-    for (const hair of hairs) for (const fringe of heights) for (const face of heights) if (fringe !== 'low' || face !== 'low') add([hair, fringe, face].join(' '), { look: cleanLook({ hair, fringe, face, shirt: 0 }), pose: 'sit' });
     hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
     for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
   },
@@ -120,6 +120,11 @@ const parts = {
     }
   },
 };
+// Every hair with every height of fringe and face, in three parts because there are so many.
+for (const third of [0, 1, 2]) parts[`every fringe and face, ${third + 1} of 3`] = `async add => {
+  const { cleanLook, hairs, heights } = await import('/looks.js');
+  for (const hair of hairs.filter((_, i) => i % 3 === ${third})) for (const fringe of heights) for (const face of heights) add([hair, fringe, face].join(' '), { look: cleanLook({ hair, fringe, face, shirt: 0 }), pose: 'sit' });
+}`;
 for (const [name, part] of Object.entries(parts)) test(name + ': each draws and looks different', { timeout: 120_000 }, async () => {
   const page = await newUser(withGl);
   await page.route('**/__room', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
@@ -359,5 +364,35 @@ test('the look panel shows you and your pet wearing each choice', { timeout: 120
     // On the face tab the chosen fringe and the chosen eyes are the same picture: you as you are.
     assert.equal(new Set(pictures).size, pictures.length - (tab === 'face' ? 1 : 0), tab + ': each looks different');
   }
+  assert.deepEqual(page.errors, []);
+});
+
+test('the café seats four, whatever they wear, in the same picture code', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.route('**/__cafe', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__cafe');
+  const seen = await page.evaluate(async () => {
+    const view = await import('/cafe/room/view.js'), { presets } = await import('/looks.js');
+    if (!view.start()) throw new Error('no 3D here: ' + view.report);
+    const shoot = () => {
+      view.moveAll(1);
+      view.draw({ angle: Math.PI / 4, width: 244, height: 236 });
+      const copy = Object.assign(document.createElement('canvas'), { width: view.canvas.width, height: view.canvas.height });
+      copy.getContext('2d').drawImage(view.canvas, 0, 0);
+      return copy.toDataURL();
+    };
+    view.setLight('evening', true);
+    const pictures = [shoot()];
+    for (const i of [0, 1, 2, 3]) { // Wander has the most parts, and every part needs a number of its own
+      view.seat(i, { look: presets.wander, pose: ['eat', 'laptop', 'phone', 'focus'][i], gesture: 'wave' });
+      pictures.push(shoot());
+    }
+    const [black, white] = [presets.black, presets.white];
+    [black, white, presets.wander, { ...black, hood: false }].forEach((look, i) => view.seat(i, { look, pose: ['focus', 'laptop', 'eat', 'sit'][i] }));
+    pictures.push(shoot());
+    return pictures;
+  });
+  assert.equal(new Set(seen).size, seen.length, 'each person who sits down changes the picture');
+  await writeFile(join(output, 'cafe.png'), Buffer.from(seen.at(-1).split(',')[1], 'base64'));
   assert.deepEqual(page.errors, []);
 });
