@@ -1482,12 +1482,13 @@ function render() {
   updateScene(focusing);
   photos.float(seats[1 - seat].scene, seats[seat].scene);
   bubbles.place();
+  toastButton.hidden = !canToast(); // also while the card is open
   if (openCard >= 0) placeCard();
 }
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
 let lastReact = 0;
-const menu = byId('react-menu'), myMenu = byId('my-menu'), petMenu = byId('pet-menu'), cardTail = byId('card-tail');
+const menu = byId('react-menu'), toastButton = menu.querySelector('[data-kind=toast]'), myMenu = byId('my-menu'), petMenu = byId('pet-menu'), cardTail = byId('card-tail');
 
 // After a wave or heart, both buttons are disabled for 3 seconds so the
 // cooldown is visible instead of taps being silently ignored.
@@ -1585,7 +1586,7 @@ function showCard(index) {
   closeCard(false);
   const { seat: card, scene, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
-  else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; menu.querySelector('[data-kind=toast]').hidden = !canToast(); }
+  else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; toastButton.hidden = !canToast(); }
   else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; goPet(index); }
   openCard = index;
   card.append(cardTail);
