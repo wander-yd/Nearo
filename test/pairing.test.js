@@ -166,7 +166,7 @@ test('only the two of them can enter their home', { skip }, async () => {
   assert.ok(!rooms.includes(home), 'the room is not kept in the list');
 });
 
-test('the home is the room both used last; other old rooms stay', { skip }, async () => {
+test('the home is the room both used last; other old rooms only open by their link', { skip }, async () => {
   ip = '10.0.0.3';
   const [both1, both2, mine] = [1, 2, 3].map(() => roomPath().slice(3));
   const a = await person('甲', [oldRoom(both1, 900), oldRoom(both2, 500), oldRoom(mine, 999)]);
@@ -178,11 +178,12 @@ test('the home is the room both used last; other old rooms stay', { skip }, asyn
   await page.waitForURL(server.url + '/r/' + both2);
   await roomReady(page);
   await openPanel(page, 'settings');
-  assert.equal((await page.textContent('#my-rooms')).trim(), '旧房间');
-  await page.click('#my-rooms');
-  await page.waitForSelector('#room-list li');
-  assert.deepEqual((await page.locator('#room-list .room-title').allTextContents()).sort(), [mine, both1].map(code => '旧 ' + code.slice(-4)).sort());
-  await page.click('#room-list .enter');
+  assert.ok(await page.isHidden('#my-rooms'), 'no way to old rooms in the menu');
+  await page.goto(server.url + '/?list');
+  await page.waitForURL(server.url + '/r/' + both2);
+  const { rooms } = await call('GET', '/api/me', undefined, a.token);
+  for (const code of [both1, mine]) assert.ok(rooms.some(room => room.code === code), 'an old room is still on the account');
+  await page.goto(server.url + '/r/' + mine);
   await roomReady(page);
   await page.click('#go-home');
   await page.waitForURL(server.url + '/r/' + both2);
