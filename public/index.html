@@ -121,6 +121,7 @@
       <div id="old-room" hidden><span data-i18n="oldRoomNow"></span><button id="go-home" class="primary" hidden data-i18n="goHome">回家</button></div>
       <div id="undo" role="status" hidden><span data-i18n="stopped"></span><button id="undo-stop" data-i18n="undo"></button></div>
       <button id="join" hidden><span data-i18n="join">加入朋友的番茄钟</span><span id="join-left" class="left" translate="no"></span></button>
+      <a id="cafe-go" href="/cafe" hidden><svg class="i" aria-hidden="true"><use href="#i-cup"/></svg><span data-i18n="cafeGo">一起去</span></a>
       <div class="bar">
         <section class="clock" aria-label="专注计时器" data-i18n-label="timerAria">
           <svg class="i cup" aria-hidden="true"><use href="#i-cup"/></svg><svg class="i linked" aria-hidden="true"><use href="#i-link"/></svg>
@@ -193,7 +194,7 @@
       <section id="menu-panel" class="sheet" tabindex="-1" aria-label="菜单" data-i18n-label="menu" hidden>
         <div class="sheet-head"><h2 data-i18n="menu">菜单</h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
         <div class="pair"><button class="who" data-open="me"><span class="face"><svg class="i" aria-hidden="true"><use href="#i-hood"/></svg></span><b id="me-name" translate="no"></b><small data-i18n="nameLook"></small></button><button class="who" id="pairing" data-open="pairing" aria-controls="pairing-panel" aria-expanded="false" hidden><span class="face"><svg class="i" aria-hidden="true"><use href="#i-heart"/></svg></span><b id="pair-who"></b><small id="pairing-now"></small></button></div>
-        <div class="card"><button class="row" id="day" data-open="day"><svg class="i" aria-hidden="true"><use href="#i-wheel"/></svg><span data-i18n="day">今天的时间</span><span id="day-value" class="value"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" id="album-entry" data-open="album"><svg class="i" aria-hidden="true"><use href="#i-frame"/></svg><span data-i18n="album">相册</span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
+        <div class="card"><button class="row" id="day" data-open="day"><svg class="i" aria-hidden="true"><use href="#i-wheel"/></svg><span data-i18n="day">今天的时间</span><span id="day-value" class="value"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><a class="row" id="cafe" href="/cafe" hidden><svg class="i" aria-hidden="true"><use href="#i-cup"/></svg><span data-i18n="cafe">咖啡厅</span><span id="cafe-count" class="value" translate="no"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></a><button class="row" id="album-entry" data-open="album"><svg class="i" aria-hidden="true"><use href="#i-frame"/></svg><span data-i18n="album">相册</span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
         <div class="card"><button class="row" data-open="settings"><svg class="i" aria-hidden="true"><use href="#i-set"/></svg><span data-i18n="settings"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
       </section>
       <section id="settings-panel" class="sheet sub" tabindex="-1" data-i18n-label="settings" hidden>

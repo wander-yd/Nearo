@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
+import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
@@ -64,6 +65,11 @@ const sources = Object.entries({
   // The café is drawn by the same code from its own folder, so that the files in it find the café's furniture and seats.
   ...Object.fromEntries(roomFiles.filter(name => !['places', 'furniture'].includes(name)).map(name => ['/cafe/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   ...Object.fromEntries(['places', 'furniture'].map(name => ['/cafe/room/' + name + '.js', ['cafe/room/' + name + '.js', 'text/javascript']])),
+  '/cafe': ['cafe/index.html', 'text/html'],
+  '/cafe/app.js': ['cafe/app.js', 'text/javascript'],
+  '/cafe/picture.js': ['cafe/picture.js', 'text/javascript'],
+  '/cafe/style.css': ['cafe/style.css', 'text/css'],
+  ...Object.fromEntries(['night', 'evening', 'day'].map(time => ['/cafe/pictures/' + time + '.webp', ['cafe/pictures/' + time + '.webp', 'image/webp']])),
   ...Object.fromEntries(['looks', 'pets'].map(name => ['/cafe/' + name + '.js', [name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
@@ -81,12 +87,12 @@ const sources = Object.entries({
   '/vendor/three.core.js': ['../node_modules/three/build/three.core.js', 'text/javascript'],
 }).map(([path, [file, type]]) => [path, readFileSync(new URL('./public/' + file, import.meta.url)), type]);
 
-// One version for the whole front end. index.html carries it, and open pages
+// One version for the whole front end. Both pages carry it, and open pages
 // compare it with the server's to notice a deploy and reload themselves.
 const hash = sources.reduce((sum, [path, body]) => sum.update(path).update(body), createHash('sha256'));
 const version = hash.digest('base64url').slice(0, 16);
 const files = new Map(sources.map(([path, raw, type]) => {
-  const body = path === '/' ? Buffer.from(raw.toString().replace('__NEARO_VERSION__', version)) : raw;
+  const body = type === 'text/html' ? Buffer.from(raw.toString().replace('__NEARO_VERSION__', version)) : raw;
   // The ETag changes with the content, so a deploy is picked up on the next load.
   const etag = '"' + createHash('sha256').update(body).digest('base64url').slice(0, 22) + '"';
   // Text is also kept compressed: the 3D library is 2 MB without it.
@@ -446,6 +452,7 @@ async function handleApi(request, response, path) {
     const ended = await db.unpair(account);
     if (ended) {
       closeRoom(ended.room, 4007, 'Pairing ended');
+      cafes.close(ended.room, 4007, 'Pairing ended');
       tellPairing(ended.people);
     }
     return reply(response, 204);
@@ -627,12 +634,17 @@ const server = createServer((request, response) => {
 });
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const cafes = createCafes({
+  version, most: maxRooms, cleanName, send,
+  moved: home => { if (rooms.has(home)) broadcast(rooms.get(home)); },
+  atHome: (home, account) => [...rooms.get(home)?.values() ?? []].some(person => person.account === account && person.ws),
+});
 server.on('upgrade', async (request, socket, head) => {
   const url = URL.parse(request.url, 'http://localhost');
   if (!url) return socket.destroy();
   const room = roomPattern.exec(url.pathname)?.[1];
-  const id = url.searchParams.get('id');
-  if (!room || !personId.test(id ?? '')) return socket.destroy();
+  const id = url.searchParams.get('id'), cafe = db.enabled && url.pathname === '/cafe';
+  if (!cafe && (!room || !personId.test(id ?? ''))) return socket.destroy();
   const origin = request.headers.origin;
   if (origin && URL.parse(origin)?.host !== request.headers.host) return socket.destroy();
   const phone = url.searchParams.get('phone') === '1';
@@ -642,6 +654,20 @@ server.on('upgrade', async (request, socket, head) => {
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
   const failed = () => socket.destroy();
   socket.on('error', failed);
+  if (cafe) {
+    let account = null, home = null, saved = null;
+    try {
+      account = await db.accountFor(token);
+      if (account) [home, saved] = await Promise.all([db.sharedHome(account), db.lookOf(account).then(cleanSaved)]);
+    } catch { return socket.destroy(); }
+    socket.off('error', failed);
+    if (socket.destroyed) return;
+    return sockets.handleUpgrade(request, socket, head, ws => {
+      if (home) return cafes.join(ws, { home, account, phone, saved });
+      ws.on('error', () => {});
+      ws.close(4006, 'Not paired');
+    });
+  }
   let account = null, residents = null, saved = null, decor = null;
   if (db.enabled) {
     try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); [saved, decor] = await Promise.all([account ? db.lookOf(account).then(cleanSaved) : null, residents && db.decorOf(room)]); } catch { return socket.destroy(); }
@@ -677,18 +703,21 @@ function broadcast(room) {
   const now = Date.now();
   for (const person of people) {
     if (!devices(person).length) continue;
-    const friend = people.find(other => other !== person && visible(other, now));
+    const cafe = room.closed ? cafes.seenBy(person.code, person.account) : null;
+    // A phone that went to the café in the middle of a focus is there, not away.
+    const friend = people.find(other => other !== person && visible(other, now) && !(cafe?.friend && !devices(other).length));
     const news = {
       type: 'presence',
       version,
       seat: person.seat,
       decor: room.decor,
+      cafe,
       now, // both devices time shared moments by this clock
       friend: friend
         ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...statusOf(friend) }
         : null,
       mine: person.share ?? null, // your own shared song, with the title that was looked up
-      left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
+      left: friend || cafe?.friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
     if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk) }); // so the page can call it up
     // The small rooms show what they chose on the page, so they also hear about themselves.
@@ -790,6 +819,7 @@ function tell(accounts, type) {
 }
 // The look chosen last, on any device, is the one that all of them and the friend show.
 function tellLook(account, saved) {
+  cafes.wears(account, saved);
   for (const room of rooms.values()) {
     const mine = [...room.values()].filter(person => person.account === account);
     for (const person of mine) {
@@ -839,6 +869,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     person.away = false;
   }
   room.set(id, person);
+  if (closed && !small) cafes.wentHome(code, account);
   previous?.close(4004, 'Opened in another tab');
   if (saved && !small) send(ws, { type: 'look', look: saved }); // it may have missed a change
   ws.alive = true;
@@ -938,6 +969,7 @@ setInterval(() => {
       ws.ping();
     }
   }
+  cafes.sweep();
   const now = Date.now();
   for (const [code, room] of rooms) {
     for (const [id, person] of room) {

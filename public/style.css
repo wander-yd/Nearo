@@ -78,8 +78,8 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .scene-wrap:active { cursor: grabbing; }
 .scene-wrap canvas { display: block; max-width: none; pointer-events: none; }
 /* Hidden controls also cannot be reached by the keyboard; any key brings them back. */
-:is(.bar button, #join, #ask-pair, #old-room, .room-tools) { transition: opacity .2s; }
-#stage:not(.awake) :is(.bar button, #join, #ask-pair, #old-room, .room-tools) { opacity: 0; visibility: hidden; }
+:is(.bar button, #join, #cafe-go, #ask-pair, #old-room, .room-tools) { transition: opacity .2s; }
+#stage:not(.awake) :is(.bar button, #join, #cafe-go, #ask-pair, #old-room, .room-tools) { opacity: 0; visibility: hidden; }
 
 .bar { position: absolute; z-index: 2; left: 0; right: 0; bottom: 14px; margin-inline: auto; width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 6px 8px; border: 2px solid transparent; border-radius: 34px; }
 .awake .bar { background: var(--panel); border-color: var(--line); box-shadow: 0 6px 18px #0007; }
@@ -113,6 +113,8 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #stage[data-time=day]:not(.awake) :is(#timer, #wall, .clock .i) { color: #2c2a3a; text-shadow: none; }
 .no-time .clock { display: none; }
 #join { position: absolute; z-index: 2; left: 50%; bottom: 98px; transform: translateX(-50%); max-width: calc(100% - 24px); white-space: nowrap; background: #fffaf0; color: #3a2730; font-weight: 700; box-shadow: 0 6px 18px #0007; }
+#cafe-go { position: absolute; z-index: 2; left: 50%; bottom: 98px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 20px; border-radius: 16px; background: #fffaf0; color: #3a2730; font-weight: 700; text-decoration: none; white-space: nowrap; box-shadow: 0 6px 18px #0007; }
+#cafe-go[hidden] { display: none; }
 #old-room { position: absolute; z-index: 2; left: 50%; top: 72px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; padding: 5px 5px 5px 16px; border-radius: 26px; background: var(--panel); border: 2px solid var(--line); font-size: .9rem; }
 #old-room[hidden] { display: none; }
 #old-room button { min-height: 40px; padding: 4px 16px; border-radius: 20px; }
@@ -142,7 +144,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
   .awake[data-state=break] .nav:not(.mini *) { flex: 1 0 20%; }
   .awake[data-state=break] :is(#more, #start) .label:not(.mini *) { position: static; width: auto; height: auto; clip-path: none; font-size: .95rem; }
   .awake[data-state=break] :is(#start .i, #more .short):not(.mini *) { display: none; }
-  [data-state=break] :is(#join, #undo):not(.mini *) { bottom: 222px; }
+  [data-state=break] :is(#join, #undo, #cafe-go):not(.mini *) { bottom: 222px; }
 }
 
 /* ---- Panels: from below on a phone, on the right on a wide screen. */
@@ -221,7 +223,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sheet .seg.words button[aria-pressed=true] { background: #ebc28b; color: #251b15; }
 /* Cards of rows, as in a phone's settings. */
 .card { background: #3a3027; border-radius: 18px; overflow: hidden; margin-top: 12px; }
-.sheet .row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 54px; padding: 8px 14px; background: none; border-radius: 0; color: inherit; font-size: 1rem; text-align: start; outline-offset: -3px; }
+.sheet .row { text-decoration: none; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 54px; padding: 8px 14px; background: none; border-radius: 0; color: inherit; font-size: 1rem; text-align: start; outline-offset: -3px; }
 .card .row + .row, .card .link + .row { border-top: 1px solid #4b3e32; }
 .row > .i:first-child { color: #ebc28b; }
 .row > span:nth-of-type(1) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -312,7 +314,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 /* Light and weather: the whole room moves up above the panel, so each change can be seen. */
 @media (orientation: portrait) {
   .airing .scene-wrap { inset: 8px 0 calc(var(--sheet) + 4px); }
-  .airing :is(.room-tools, .bar, #join, #ask-pair, #old-room) { display: none; }
+  .airing :is(.room-tools, .bar, #join, #cafe-go, #ask-pair, #old-room) { display: none; }
 }
 
 /* The sound panel. */
@@ -476,12 +478,12 @@ div.pal > svg { opacity: .5; }
 
 #notice { position: absolute; z-index: 5; left: 50%; bottom: 102px; transform: translateX(-50%); width: max-content; max-width: 86%; margin: 0; padding: 8px 14px; border-radius: 10px; background: #fffaf0; color: #3a2730; font-size: .95rem; text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; }
 #notice.shown { opacity: 1; }
-#join:not([hidden]) ~ #notice { bottom: 154px; }
+#join:not([hidden]) ~ #notice, #cafe-go:not([hidden]) ~ #notice { bottom: 154px; }
 .sheeted #notice { bottom: auto; top: 12px; }
 
 /* Choosing clothes: the person stays in sight above the panel. */
 .dressing .scene-wrap { inset: 8px 0 calc(var(--sheet, 57%) + 6px); }
-.dressing :is(.bar, .bubble, #ask-pair, #join, #old-room, .room-tools) { display: none; }
+.dressing :is(.bar, .bubble, #ask-pair, #join, #cafe-go, #old-room, .room-tools) { display: none; }
 .dressing .room-tools { display: flex; }
 .dressing #near { display: none; }
 
@@ -499,9 +501,9 @@ div.pal > svg { opacity: .5; }
   #stage[data-time=day]:not(.no-room) :is(#timer, #wall, .clock .i) { color: #2c2a3a; text-shadow: none; }
   .room-tools { left: 16px; top: auto; bottom: 16px; }
   #old-room { top: 16px; }
-  #join { left: auto; right: 104px; bottom: 16px; transform: none; }
+  :is(#join, #cafe-go) { left: auto; right: 104px; bottom: 16px; transform: none; }
   #notice { bottom: 24px; }
-  #join:not([hidden]) ~ #notice { bottom: 76px; }
+  :is(#join, #cafe-go):not([hidden]) ~ #notice { bottom: 76px; }
   .segs { display: block; }
   #own-form { min-height: 354px; }
   .sheet { animation-name: across; left: auto; right: 104px; top: 16px; bottom: 16px; margin-block: auto; width: 340px; height: fit-content; max-height: calc(100% - 32px); border: 2px solid var(--line); border-radius: 24px; box-shadow: 0 10px 30px #0008; }
@@ -522,7 +524,7 @@ div.pal > svg { opacity: .5; }
 }
 @media (orientation: landscape) and (max-width: 1000px) {
   .sheet { right: 16px; }
-  .sheeted :is(.bar button, .clock, #join) { display: none; }
+  .sheeted :is(.bar button, .clock, #join, #cafe-go) { display: none; }
   .sheeted .bar { background: none; border-color: transparent; box-shadow: none; }
 }
 @media (orientation: landscape) and (max-height: 440px) {
@@ -584,7 +586,7 @@ body.mini { display: block; padding: 0; min-height: 0; }
 .mini .clock { position: static; }
 #stage:is(.mini > *) :is(#timer, #wall) { font-size: 1.3rem; }
 #stage.awake[data-time=day]:is(.mini > *) :is(#timer, #wall, .clock .i) { color: #f5e8d5; } /* on the dark bar */
-.mini :is(.hills, #more, #undo, #sound, #view, #menu, #pip, #near, #ask-pair, #old-room, .under-clock) { display: none; }
+.mini :is(.hills, #more, #undo, #sound, #view, #menu, #pip, #near, #ask-pair, #cafe-go, #old-room, .under-clock) { display: none; }
 .mini .room-tools { left: 6px; top: 6px; bottom: auto; }
 .mini .room-tools button { min-height: 32px; width: 34px; padding: 2px; }
 .mini #join { left: 50%; right: auto; bottom: 64px; transform: translateX(-50%); min-height: 36px; padding: 6px 12px; font-size: .85rem; white-space: nowrap; }
