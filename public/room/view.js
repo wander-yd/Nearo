@@ -91,9 +91,13 @@ export function moveAll(s, tick = 0, few = false) {
       const away = Math.atan2(other.at[0] - at[0], other.at[2] - at[2]) - turn;
       glance = Math.max(-.38, Math.min(.38, (away - Math.round(away / TAU) * TAU) / 2));
     }
-    return who.move({ s, tick, few, together, glance, rise, phase: phase ?? (slow ? Math.min(1, (s + i * 10) % 24 / 4) : 0) });
+    // which way whoever looks at the room is, for the animals
+    const you = Math.PI / 2 - seenFrom - turn;
+    return who.move({ s, you: you - Math.round(you / TAU) * TAU, tick, few, together, glance, rise, phase: phase ?? (slow ? Math.min(1, (s + i * 10) % 24 / 4) : 0) });
   }));
 }
+// Lets the animal in this seat do something now, see pets.js.
+export const play = (index, name, still) => sitting[index].who?.play?.(name, still);
 export function breathe(beat) { burn(beat); moveAll(beat / 4, beat); }
 // What everyone looks like now, to tell whether a new picture would differ.
 export const posture = () => sitting.map(({ who }) => {
@@ -168,11 +172,12 @@ function snap(place, unit) {
 }
 
 // ---- one picture. width and height are the space in room pixels.
-let level = 0;
+let level = 0, seenFrom = Math.PI / 4;
 export function draw({ angle, near, around, width, height, rough = false, shadows = true }) {
   const most = near || around ? [420, 320] : [SHEET.width, SHEET.height]; // no more than the room needs: every pixel costs work and memory
   const w = Math.max(2, Math.min(most[0], Math.floor(width))), h = Math.max(2, Math.min(most[1], Math.floor(height)));
   pixels.resize(w, h);
+  seenFrom = angle;
   const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around);
   toward.set(...t); right.set(...r); up.set(...u);
   view3.position.set(...target).addScaledVector(toward, 34.6);

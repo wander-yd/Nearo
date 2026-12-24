@@ -3,6 +3,7 @@
 import { T, shape, soft, group, joinParts, dice } from './shapes.js';
 import { hairColours, shirts } from '../looks.js';
 import { handTo, hold, soften, track } from './motion.js';
+import { blinks, flick, gaze, petHeart, petTurns, swing } from './pets.js';
 
 const SKIN = '#fbd3ac';
 const HEAD = .86; // height of the middle of the head above the neck
@@ -475,6 +476,7 @@ function suitcase(part, bag) {
 // plans: what the friend said they would do before they left: sleep or out.
 export function cat(slot, asleep, plans = '') {
   const grey = '#8f8580', white = '#f6efe6', root = new T.Group(), body = group(root, [0, .8, .26]);
+  const seat = group(root, [0, .8, .26]); // what stays on the seat when it stretches
   const part = (geometry, colour, at, name, to = body, options) => shape(geometry, colour, at, { to, id: 'c' + slot + name, ...options });
   const ball = (x, y, z) => new T.IcosahedronGeometry(1, 2).scale(x, y, z);
   // a loaf: one long back, chest in front, haunches wider than the shoulders, paws folded under the chest
@@ -482,34 +484,49 @@ export function cat(slot, asleep, plans = '') {
   part(ball(.66, .5, .62), white, [0, .44, -.32], 'body');
   for (const s of [-1, 1]) {
     part(ball(.24, .3, .4), grey, [s * .5, .34, -.36], 'haunch' + s);
-    part(ball(.17, .1, .2), white, [s * .19, .1, .72], 'paw' + s);
   }
+  const paws = group(seat), legs = group(seat); // the legs only show in a stretch
+  for (const s of [-1, 1]) {
+    part(ball(.17, .1, .2), white, [s * .19, .1, .72], 'paw' + s, paws);
+    part(ball(.13, .12, .36), white, [s * .19, .13, .74], 'paw' + s, legs);
+    part(new T.CylinderGeometry(.15, .17, .5, 7), grey, [s * .42, .25, -.48], 'haunch' + s, legs);
+  }
+  legs.visible = false;
   // the toast, held by two straps
   const pack = group(body, [0, .84, -.2]);
   pack.scale.set(.84, .95, .84);
   for (const z of [-.24, .24]) part(new T.BoxGeometry(1.34, .56, .1), '#6a4636', [0, -.3, z], 'strap', pack);
-  part(new T.BoxGeometry(1.12, .24, 1.0), '#d9954f', [0, .09, 0], 'toast', pack);
-  part(new T.BoxGeometry(1.0, .04, .88), '#f0c98a', [0, .22, 0], 'crumb', pack);
-  part(new T.BoxGeometry(.8, .06, .66), '#7a3420', [0, .25, 0], 'sauce', pack);
-  part(new T.BoxGeometry(.16, .2, .05), '#7a3420', [.2, .14, .52], 'sauce', pack);
-  part(ball(.15, .11, .13), '#fbe9c4', [.18, .32, -.1], 'butter', pack);
+  const slice = group(pack); // wobbles
+  part(new T.BoxGeometry(1.12, .24, 1.0), '#d9954f', [0, .09, 0], 'toast', slice);
+  part(new T.BoxGeometry(1.0, .04, .88), '#f0c98a', [0, .22, 0], 'crumb', slice);
+  part(new T.BoxGeometry(.8, .06, .66), '#7a3420', [0, .25, 0], 'sauce', slice);
+  part(new T.BoxGeometry(.16, .2, .05), '#7a3420', [.2, .14, .52], 'sauce', slice);
+  part(ball(.15, .11, .13), '#fbe9c4', [.18, .32, -.1], 'butter', slice);
 
   const REST = asleep ? .46 : .74, head = group(body, [0, REST, .74]);
   // the face looks up and a little towards the first view of the room, or only the top of the head would show
-  head.rotation.y = slot ? .55 : -.55;
+  const AHEAD = slot ? .55 : -.55;
   const face = group(head);
   face.rotation.x = asleep ? -.2 : -.34;
   face.scale.setScalar(1.1);
+  const ears = [], eyes = { open: group(face), shut: group(face), happy: group(face) };
   // one wide skull with cheeks and a small muzzle; grey only over the brow and ears, so the face stays white
   part(ball(.56, .42, .43), white, [0, 0, 0], 'head', face);
   part(ball(.2, .13, .12), white, [0, -.14, .38], 'head', face);
   for (const s of [-1, 1]) {
     part(ball(.2, .16, .2), white, [s * .32, -.12, .2], 'head', face);
     part(ball(.31, .24, .36), grey, [s * .29, .19, -.02], 'patch', face);
-    part(new T.ConeGeometry(.2, .36, 4), grey, [s * .36, .46, -.02], 'ear' + s, face).rotation.z = s * -.26;
-    part(new T.ConeGeometry(.1, .2, 4), '#e0a09a', [s * .355, .43, .11], 'inner' + s, face).rotation.z = s * -.26;
-    part(new T.BoxGeometry(asleep ? .19 : .15, asleep ? .05 : .15, .05), '#2e1a20', [s * .25, .02, .43], '', face, { id: 'detail' });
+    const ear = group(face, [s * .314, .286, 0]);
+    ears.push({ ear, s, rest: s * -.26 });
+    part(new T.ConeGeometry(.2, .36, 4), grey, [0, .18, -.02], 'ear' + s, ear);
+    part(new T.ConeGeometry(.1, .2, 4), '#e0a09a', [0, .15, .11], 'inner' + s, ear);
+    part(new T.BoxGeometry(.15, .15, .05), '#2e1a20', [s * .25, .02, .43], '', eyes.open, { id: 'detail' });
+    part(new T.BoxGeometry(.19, .05, .05), '#2e1a20', [s * .25, .02, .43], '', eyes.shut, { id: 'detail' });
+    for (const [x, y] of [[-.09, -.03], [0, .045], [.09, -.03]]) part(new T.BoxGeometry(.09, .075, .05), '#2e1a20', [s * .25 + x, .02 + y, .43], '', eyes.happy, { id: 'detail' });
   }
+  const mouth = group(face, [0, -.13, .5]); // only in a yawn
+  part(new T.BoxGeometry(.2, .24, .05), '#7c2f35', [0, -.12, 0], '', mouth, { id: 'detail' });
+  part(new T.BoxGeometry(.12, .09, .05), '#e58a86', [0, -.18, .02], '', mouth, { id: 'detail' });
   part(new T.BoxGeometry(.1, .06, .05), '#b8695c', [0, -.09, .51], '', face, { id: 'detail' });
   part(ball(.12, .12, .12), brass, [0, -.4, .34], 'bell', head);
   if (plans === 'sleep') { // nightcap, pillow and a blanket under the toast
@@ -523,8 +540,12 @@ export function cat(slot, asleep, plans = '') {
     part(ball(.37, .22, .37), '#c8453a', [0, .52, 0], 'hat', head);
     part(ball(.09, .09, .09), '#f7efe0', [0, .76, 0], 'bobble', head);
     part(new T.CylinderGeometry(.44, .5, .2, 9), '#4f8a6a', [0, .34, .62], 'scarf');
-    for (const s of [-1, 1]) part(new T.ConeGeometry(.17, .34, 4), grey, [s * .36, .66, .02], 'ear', head).rotation.z = s * -.35;
-    suitcase(part, group(body, [-1.38, -.05, .5], Math.PI / 4 - .3));
+    for (const s of [-1, 1]) {
+      const ear = group(head, [s * .302, .5, .02]);
+      ears.push({ ear, s, rest: s * -.35 });
+      part(new T.ConeGeometry(.17, .34, 4), grey, [0, .17, 0], 'ear', ear);
+    }
+    suitcase(part, group(seat, [-1.38, -.05, .5], Math.PI / 4 - .3));
   }
   // The tail stands between the toast and the back of the seat, and bends to the side only above the toast. Asleep it
   // lies along the cat's side. Keep it in front of z = -.93, where the back of the sofa begins.
@@ -536,15 +557,47 @@ export function cat(slot, asleep, plans = '') {
   part(new T.TubeGeometry(piece(0, .76), 10, .13, 7), grey, null, 'tail', tail);
   part(new T.TubeGeometry(piece(.74, 1), 5, .142, 7), '#6f6562', null, 'tail', tail);
   part(ball(.142, .142, .142), '#6f6562', bend.getPoint(1).toArray(), 'tail', tail);
-  function move({ s = 0 } = {}) {
+  const turns = petTurns('cat', slot, asleep), heart = petHeart(slot, seat);
+  const FRONT = [.1, .6]; // it stretches around its chest: [height, forward]
+  // you: which way whoever looks at the room is, as a turn of the body.
+  function move({ s = 0, few = false, you = 0 } = {}) {
+    let quick = 0;
+    const moving = () => { quick = 2; }, [act, into] = turns.at(s, few), during = name => (act === name ? into : -1);
     const b = Math.sin(s * TURN / 6);
+    const yawn = act === 'yawn' ? hold(into, .2, 2.1, moving) : 0, happy = act === 'happy';
+    const reach = act === 'stretch' ? hold(into, .2, 2.9, moving, .5) : 0; // chest down, back up, paws out
+    const blink = !asleep && blinks(s, slot);
+    if (blink || happy || act === 'ear') moving();
+
+    body.rotation.x = .27 * reach;
+    body.position.set(0, .8 + FRONT[0] - FRONT[0] * Math.cos(body.rotation.x) + FRONT[1] * Math.sin(body.rotation.x), .26 + FRONT[1] - FRONT[0] * Math.sin(body.rotation.x) - FRONT[1] * Math.cos(body.rotation.x));
+    paws.position.z = .4 * reach; // off the edge of the seat
+    legs.visible = reach > .1;
+    legs.position.z = .12 * reach;
+
     head.position.y = REST - (b > 0 ? 0 : PIXEL * .99);
-    if (!asleep) tail.rotation.z = Math.round(b * 2) * .07;
-    return 0;
+    const nuzzle = happy ? hold(into, 0, 2.1, moving) : 0, tilt = act === 'look' ? hold(into, 2, 3.6, moving) : 0;
+    const to = Math.max(-1, Math.min(1, you));
+    head.rotation.set(-.3 * yawn - .3 * reach - .06 * nuzzle, act === 'look' ? gaze(into, AHEAD, -AHEAD * .7, you, moving) : AHEAD + (Math.abs(you) < 2.4 && !asleep ? to - AHEAD : 0) * nuzzle, (slot ? -1 : 1) * (.2 * tilt + (asleep ? .06 : .16) * nuzzle));
+    for (const { ear, s: side, rest } of ears) ear.rotation.z = rest - (side > 0 && act === 'ear' ? .45 * flick(into) : 0) - side * .25 * yawn - side * .12 * nuzzle;
+    mouth.visible = yawn > .15;
+    mouth.scale.y = Math.max(.2, yawn);
+    if (!asleep) tail.rotation.z = happy ? (Math.floor(into * 4) % 2 ? .14 : -.14) : Math.round(b * 2) * .07;
+    if (into > 0) {
+      slice.rotation.z = swing(during('stretch') - .5, .16) || swing(during('stretch') - 2.9, .22) || swing(during('happy') - .1, .1);
+      if (slice.rotation.z) moving();
+    } else slice.rotation.z = 0;
+
+    const closed = asleep || blink || yawn > .5 || reach > .6 || during('look') > 2.4 && during('look') < 3.1; // a slow blink is how a cat smiles
+    eyes.happy.visible = happy && !asleep;
+    eyes.shut.visible = closed && !eyes.happy.visible;
+    eyes.open.visible = !closed && !happy;
+    heart(during('happy'), you, [0, REST + .1, .74], .62);
+    return quick;
   }
   move();
   joinParts(root);
-  return { root, move, head };
+  return { root, move, head, play: turns.play };
 }
 
 // The capybara keeps the other person company, with a yuzu on its head. What makes it one: a blunt brick of a
@@ -567,9 +620,22 @@ export function capybara(slot, asleep, plans = '') {
   part(brick(.42, .33, .34), fur, [0, -.08, .5], 'head', head);
   if (!asleep) part(ball(.5, .5, .5), fur, [0, -.24, -.3], 'head', head); // neck
   part(brick(.36, .24, .12), nose, [0, -.02, .8], 'nose', head);
+  const ears = [], eyes = { open: group(head), shut: group(head) };
+  // hidden inside the muzzle until it chews or yawns
+  const mouth = group(head), jaw = group(head);
+  part(brick(.3, .15, .3), '#7c2f35', [0, -.24, .52], 'mouth', mouth);
+  part(brick(.33, .1, .32), '#a9764e', [0, -.27, .52], 'jaw', jaw);
+  const sprig = group(head, [.1, -.3, .86]); // what it chews on
+  part(new T.BoxGeometry(.07, .07, .5), '#6f9a4a', [0, 0, .25], '', sprig, { id: 'detail' });
+  part(ball(.15, .05, .16), '#86b257', [.1, .03, .5], 'sprig', sprig);
+  part(ball(.13, .05, .14), '#6f9a4a', [-.09, .03, .36], 'sprig', sprig);
+  sprig.rotation.set(-.35, .6, 0);
   for (const s of [-1, 1]) {
-    part(ball(.13, .14, .1), dark, [s * .4, .42, -.2], 'ear' + s, head);
-    part(new T.BoxGeometry(asleep ? .1 : .14, asleep ? .02 : .1, asleep ? .3 : .24), '#2e1a20', [s * .42, .2, .4], '', head, { id: 'detail' });
+    const ear = group(head, [s * .4, .32, -.2]);
+    ears.push({ ear, s });
+    part(ball(.13, .14, .1), dark, [0, .1, 0], 'ear' + s, ear);
+    part(new T.BoxGeometry(.14, .1, .24), '#2e1a20', [s * .42, .2, .4], '', eyes.open, { id: 'detail' });
+    part(new T.BoxGeometry(.1, .02, .3), '#2e1a20', [s * .42, .2, .4], '', eyes.shut, { id: 'detail' });
   }
   const yuzu = group(head, [0, plans === 'sleep' ? .16 : plans ? .3 : 0, 0]); // on top of whatever it wears
   if (plans !== 'sleep') {
@@ -590,11 +656,35 @@ export function capybara(slot, asleep, plans = '') {
     part(new T.CylinderGeometry(.68, .74, .26, 9), '#4f8a6a', [0, 1.0, .02], 'scarf');
     suitcase(part, group(body, [-1.38, -.05, .5], Math.PI / 4 - .3));
   }
-  function move({ s = 0 } = {}) {
+  const turns = petTurns('capybara', slot, asleep), heart = petHeart(slot, body);
+  function move({ s = 0, few = false, you = 0 } = {}) {
+    let quick = 0;
+    const moving = () => { quick = 2; }, [act, into] = turns.at(s, few), during = name => (act === name ? into : -1);
+    const yawn = act === 'yawn' ? hold(into, .2, 2.1, moving) : 0, happy = act === 'happy', blink = !asleep && blinks(s, slot);
+    const nuzzle = happy ? hold(into, 0, 2.1, moving) : 0, tilt = act === 'look' ? hold(into, 2, 3.6, moving) : 0;
+    if (blink || happy || act === 'ear' || act === 'chew') moving();
+    const bite = act === 'chew' && into > .5 && into < 5.8 ? Math.floor(into * 4) % 4 : 0; // down, to one side, up, to the other
+
     head.position.y = high - (Math.sin(s * TURN / 6) > 0 ? 0 : PIXEL * .99);
-    return 0;
+    const to = Math.max(-1, Math.min(1, you));
+    head.rotation.set(-.32 * yawn + (asleep ? 0 : .05 * nuzzle), act === 'look' ? gaze(into, 0, slot ? -.5 : .5, you, moving) : Math.abs(you) < 2.4 && !asleep ? to * nuzzle : 0, (slot ? -1 : 1) * (.12 * tilt + (asleep ? .04 : .1) * nuzzle));
+    jaw.position.set([0, .06, 0, -.06][bite], -.24 * yawn - [0, .13, .07, .13][bite], 0);
+    mouth.position.y = -.12 * yawn;
+    sprig.visible = act === 'chew' && into < 5.2;
+    sprig.scale.z = 1 - Math.floor(Math.max(0, into - .5) / 1.2) * .22; // a little shorter with every few bites
+    sprig.rotation.x = -.35 + (bite % 2 ? .12 : 0);
+    for (const { ear, s: side } of ears) ear.rotation.z = side > 0 && act === 'ear' ? -.6 * flick(into) : side * -.3 * nuzzle;
+    yuzu.rotation.z = swing(during('chew') - .5, .2) || swing(during('look') - 1.2, .2) || swing(during('ear') - .1, .16) || swing(during('yawn') - 2.2, .22) || swing(during('happy') - .1, .24);
+    yuzu.position.x = -yuzu.rotation.z * .4; // rolls around its lowest point
+    if (yuzu.rotation.z) moving();
+
+    const closed = asleep || blink || yawn > .5 || happy;
+    eyes.shut.visible = closed;
+    eyes.open.visible = !closed;
+    heart(during('happy'), you, [0, high + .1, asleep ? .66 : .5], .62);
+    return quick;
   }
   move();
   joinParts(root);
-  return { root, move, head };
+  return { root, move, head, play: turns.play };
 }
