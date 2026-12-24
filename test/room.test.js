@@ -1,7 +1,7 @@
 // Two people in a room: looks reach the friend, and rooms take the friend's name.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, mySeat, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
+import { launch, mySeat, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startFocus, startServer, toBreak, until, pickLook } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -31,15 +31,15 @@ test('a picked look shows on both screens and survives a reload', async () => {
   assert.deepEqual([await seatLook(a, 0), await seatLook(a, 1)], ['buzz #34323d', 'long #f1ece2'], 'default looks');
 
   await openPanel(a, 'look');
-  await a.click('#look-panel [data-hair=long]');
-  await a.click('[data-shirt="2"]');
-  assert.equal(await seatLook(a, seat), 'long #7fa6c9');
+  await pickLook(a, 'hair', 'long');
   assert.equal(await a.getAttribute('#look-panel [data-hair=long]', 'aria-pressed'), 'true');
+  await pickLook(a, 'shirt', 2);
+  assert.equal(await seatLook(a, seat), 'long #7fa6c9');
   await until(b, 'B sees A\'s look', i => document.getElementById('seat' + i + '-scene').dataset.hair === 'long', seat);
   assert.equal(await seatLook(b, seat), 'long #7fa6c9');
 
   await openPanel(b, 'look');
-  await b.click('[data-shirt="3"]');
+  await pickLook(b, 'shirt', 3);
   await until(a, 'A sees B\'s colour', i => document.getElementById('seat' + i + '-scene').style.getPropertyValue('--shirt') === '#e0a066', 1 - seat);
 
   await a.reload();
@@ -47,7 +47,7 @@ test('a picked look shows on both screens and survives a reload', async () => {
   assert.equal(await seatLook(a, seat), 'long #7fa6c9');
 });
 
-test('two looks are kept side by side, and a look from the first version still works', async () => {
+test('outfits are kept side by side, and a look from the first version still works', async () => {
   const page = await user();
   await page.addInitScript(() => { if (!localStorage.getItem('body-doubling:look')) localStorage.setItem('body-doubling:look', '{"hair":"long","shirt":3}'); });
   await page.goto(server.url + roomPath());
@@ -55,17 +55,40 @@ test('two looks are kept side by side, and a look from the first version still w
   const worn = () => seatLook(page, 0);
   assert.equal(await worn(), 'long #e0a066', 'the old look');
   await openPanel(page, 'look');
-  await page.click('[data-preset=black]');
-  await page.click('[data-extras=headphones]');
+  await page.click('[data-outfit="1"]');
+  assert.equal(await worn(), 'messy #40373b', 'the second outfit starts as Wander');
+  await pickLook(page, 'hairColour', 5);
+  await page.click('[data-tab=outfits]');
+  await page.click('[data-outfit="0"]');
+  assert.equal(await worn(), 'long #e0a066', 'changing one leaves the other alone');
+
+  // A ready-made one is added; nothing is replaced.
+  await page.click('[data-do=new]');
+  await page.click('[data-add=black]');
   assert.equal(await worn(), 'buzz #34323d');
-  await page.click('[data-slot="1"]');
-  assert.equal(await worn(), 'messy #40373b', 'the second look starts as Wander');
-  await page.click('[data-hair-colour="5"]');
-  await page.click('[data-slot="0"]');
-  assert.equal(await worn(), 'buzz #34323d');
-  assert.equal(await page.getAttribute('[data-extras=headphones]', 'aria-pressed'), 'true');
-  await page.click('[data-slot="1"]');
-  assert.equal(await page.getAttribute('[data-hair-colour="5"]', 'aria-pressed'), 'true');
+  assert.equal(await page.locator('[data-outfit]').count(), 3);
+  await page.click('[data-do=new]');
+  await page.click('[data-add=copy]');
+  assert.equal(await page.locator('[data-outfit]').count(), 4);
+  assert.equal(await page.locator('[data-do=new]').count(), 0, 'four at most');
+  assert.equal(await page.textContent('[data-outfit="3"]'), '黑猫 2');
+  await page.click('[data-do=rename]');
+  await page.fill('#look-panel input', '周末');
+  await page.press('#look-panel input', 'Enter');
+  assert.equal(await page.textContent('[data-outfit="3"]'), '周末');
+  await page.click('[data-do=remove]');
+  assert.equal(await page.locator('[data-outfit]').count(), 3);
+  await page.click('#look-undo');
+  assert.equal(await page.textContent('[data-outfit="3"]'), '周末', 'undo brings it back');
+  for (let i = 0; i < 6; i++) await page.click('#look-undo');
+  assert.equal(await page.isDisabled('#look-undo'), true);
+  assert.equal(await worn(), 'long #e0a066', 'back to how it was when the panel opened');
+  assert.equal(await page.locator('[data-outfit]').count(), 2);
+  await pickLook(page, 'extras', 'ears');
+  await page.click('[data-tab=clothes]');
+  assert.equal(await page.getAttribute('[data-hood=true]', 'aria-pressed'), 'true', 'cat ears put the hood up');
+  await page.click('[data-tab=outfits]');
+  await page.click('[data-outfit="1"]');
   await page.reload();
   await roomReady(page);
   assert.equal(await worn(), 'messy #40373b', 'kept after a reload');

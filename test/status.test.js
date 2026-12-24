@@ -239,6 +239,7 @@ test('you pick the animal that keeps you company, and it stays yours', async () 
   const other = 1 - await mySeat(a), named = text => until(a, text, ([i, text]) => document.getElementById('seat' + i + '-name').textContent === text, [other, text]);
   await named('小猫');
   await openPanel(a, 'look');
+  await a.click('[data-tab=pet]');
   await a.click('#look-panel [data-pet=capybara]');
   await closePanel(a);
   await named('水豚');
