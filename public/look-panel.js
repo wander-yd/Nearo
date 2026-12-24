@@ -197,5 +197,6 @@ export function mountLookPanel(box, undo, my) {
     close() { tab = 'outfits'; my.portraits([]); },
     // Hair hides under a hood, so on this tab it comes down, on your own screen only.
     get hoodless() { return tab === 'hair'; },
+    get petting() { return tab === 'pet'; },
   };
 }

@@ -1386,6 +1386,8 @@ function render() {
   const friendText = friendHere
     ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
+  // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
+  if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet(), asleep: false, plans: '', visiting: friendHere };
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(byId('me-name'), myName || t('you'));
@@ -1757,7 +1759,10 @@ const lookChoices = mountLookPanel(byId('look-choices'), byId('look-undo'), {
   kept: () => keptLooks().looks,
   keep: looks => saveKeptLooks({ ...keptLooks(), looks }),
   portraits: list => room.portraits(list),
-  looked: () => render(),
+  looked() {
+    render();
+    room.changeSettings({ dressing: lookChoices.petting ? 1 - seat : seat }); // turns to their front
+  },
 });
 langListeners.push(() => { if (openSheet === lookPanel) lookChoices.draw(); });
 applyStatic();
@@ -1766,8 +1771,8 @@ applyStatic();
 function dress(on) {
   if (on && !stage.classList.contains('dressing')) lookChoices.open(); else if (!on) lookChoices.close();
   stage.classList.toggle('dressing', on);
-  room.changeSettings({ dressing: on ? seat : null });
   render();
+  room.changeSettings({ dressing: on ? (lookChoices.petting ? 1 - seat : seat) : null });
 }
 function wear(next) {
   savedLooks = cleanSaved(next);

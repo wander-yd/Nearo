@@ -168,6 +168,7 @@ export function portrait(who) {
   const others = scene.children.filter(o => !o.isLight && o !== sitting[0].spot && o.visible);
   const spot = spotFor(0, who);
   seat(0, who);
+  sitting[0].who.move(0); // eyes open
   setLight('day', true);
   for (const o of others) o.visible = false;
   draw({ angle: Math.PI / 2 - spots[spot].turn + .35, around: spot, width: PORTRAIT, height: PORTRAIT });
