@@ -1,7 +1,7 @@
 // Personal links (/f/...), the welcome page and old room links.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, newUser, roomPath, roomReady, startServer } from './helpers.js';
+import { launch, newUser, openPanel, roomPath, roomReady, startServer } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -13,6 +13,7 @@ const user = async () => {
 const clipboard = page => page.evaluate(() => navigator.clipboard.readText());
 // Copies the page's own personal link from inside a room.
 async function linkOf(page) {
+  await openPanel(page, 'menu');
   await page.click('#invite');
   await page.waitForFunction(() => /已复制|copied/.test(document.getElementById('notice').textContent));
   return clipboard(page);
@@ -35,10 +36,10 @@ test('a first visit shows the welcome page with the personal link', async () => 
   assert.equal(new URL(page.url()).pathname, '/');
   assert.equal(await page.textContent('#own-link h2'), '欢迎来到 Nearo');
   assert.match(await page.inputValue('#own-link-input'), /\/f\/[a-f0-9]{16}$/);
-  await page.locator('.lang-toggle:visible').click();
+  await page.click('#link-view [data-lang=en]');
   assert.equal(await page.textContent('#own-link h2'), 'Welcome to Nearo');
   assert.equal(await page.textContent('#solo'), 'Focus on my own first');
-  await page.locator('.lang-toggle:visible').click();
+  await page.click('#link-view [data-lang=zh]');
 
   await page.click('#solo');
   await page.waitForURL(/\/r\/[a-f0-9]{24}$/);
