@@ -2,7 +2,8 @@ import { createRoom, modes, radios, seats as seatDefaults, graphicPresets, graph
 import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
-import { mountLookPanel, pets } from '/look-panel.js';
+import { mountLookPanel } from '/look-panel.js';
+import { animals, styleOf } from '/pets.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
 import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
@@ -1317,11 +1318,12 @@ function updatePet(index, state, friendName) {
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
   const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
   if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
-  shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
+  const pet = myPet();
+  shown[index] = { cat: pet.animal, style: styleOf(pet), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
   const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
   bubbles.say(index, said ? { emoji: plan.emoji, words: plan.words } : {});
-  const petName = t(myPet() === 'cat' ? 'pet' : 'capybara');
+  const petName = t(pet.animal);
   setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
   sub.hidden = !away;
@@ -1387,7 +1389,7 @@ function render() {
     ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
   // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
-  if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet(), asleep: false, plans: '', visiting: friendHere };
+  if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet().animal, style: styleOf(myPet()), asleep: false, plans: '', visiting: friendHere };
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(byId('me-name'), myName || t('you'));
@@ -1418,7 +1420,7 @@ function render() {
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
 let lastReact = 0;
-const menu = byId('react-menu'), myMenu = byId('my-menu');
+const menu = byId('react-menu'), myMenu = byId('my-menu'), petMenu = byId('pet-menu');
 
 // After a wave or heart, both buttons are disabled for 3 seconds so the
 // cooldown is visible instead of taps being silently ignored.
@@ -1478,6 +1480,7 @@ function showCard(index) {
   const { seat: card, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
   else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; }
+  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; }
   openCard = index;
   card.classList.add('open');
   hit.setAttribute('aria-expanded', 'true');
@@ -1485,12 +1488,13 @@ function showCard(index) {
   updateCooldown();
   if (index === seat) (myMenu.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
   else if (!menu.hidden) (menu.querySelector('button:not(:disabled)') ?? menu).focus({ preventScroll: true });
+  else if (!petMenu.hidden) petMenu.firstChild.focus({ preventScroll: true });
 }
 
 function closeCard(refocus) {
   if (openCard < 0) return;
   const { seat: card, hit } = seats[openCard];
-  menu.hidden = myMenu.hidden = true;
+  menu.hidden = myMenu.hidden = petMenu.hidden = true;
   card.classList.remove('open');
   hit.setAttribute('aria-expanded', 'false');
   openCard = -1;
@@ -1855,26 +1859,23 @@ function applyLook(index, look) {
 }
 
 // The animal that sits with you while the friend is away. It is yours, whichever seat you have
-// and whichever outfit you put on.
-const petKey = 'body-doubling:pet';
-let pickedPet = null;
-try { pickedPet = localStorage.getItem(petKey); } catch {}
+// and whichever outfit you put on, and it is saved with your outfits. Before it could be dressed,
+// only its kind was kept, in this browser.
+let oldPet = null;
+try { oldPet = localStorage.getItem('body-doubling:pet'); } catch {}
 function myPet() {
-  return pets.includes(pickedPet) ? pickedPet : (savedLooks?.outfits[0] ?? seatDefaults[seat].look).hair === 'long' ? 'capybara' : 'cat';
+  if (savedLooks?.pet) return savedLooks.pet;
+  const usual = (savedLooks?.outfits[0] ?? seatDefaults[seat].look).hair === 'long' ? 'capybara' : 'cat';
+  return { animal: animals.includes(oldPet) ? oldPet : usual, styles: {} };
 }
 
 const lookPanel = byId('look-panel');
 const wearing = () => myLook ?? seatDefaults[seat].look;
-const lookChoices = mountLookPanel(byId('look-choices'), byId('look-undo'), {
+const lookChoices = mountLookPanel(lookPanel, {
   t,
   outfits: () => savedLooks ?? cleanSaved({ ...seatDefaults[seat].look, slot: 0 }),
   wear,
   pet: myPet,
-  pickPet(name) {
-    pickedPet = name;
-    try { localStorage.setItem(petKey, name); } catch {}
-    render();
-  },
   kept: () => keptLooks().looks,
   keep: looks => saveKeptLooks({ ...keptLooks(), looks }),
   portraits: list => room.portraits(list),
@@ -1887,9 +1888,9 @@ langListeners.push(() => { if (openSheet === lookPanel) lookChoices.draw(); });
 langListeners.push(drawOwn);
 applyStatic();
 
-// The room comes close to you while you choose, and goes back afterwards.
-function dress(on) {
-  if (on && !stage.classList.contains('dressing')) lookChoices.open(); else if (!on) lookChoices.close();
+// The room comes close to you or your pet (side) while you choose, and goes back afterwards.
+function dress(on, side) {
+  if (on && !stage.classList.contains('dressing')) lookChoices.open(side); else if (!on) lookChoices.close();
   stage.classList.toggle('dressing', on);
   render();
   room.changeSettings({ dressing: on ? (lookChoices.petting ? 1 - seat : seat) : null });
@@ -2271,7 +2272,7 @@ function showSheet(name, from) {
   openSheet.scrollTop = 0;
   stage.classList.add('sheeted');
   opener?.setAttribute('aria-expanded', 'true');
-  if (openSheet === lookPanel) dress(true);
+  if (openSheet === lookPanel) dress(true, from?.dataset.side);
   if (openSheet === dayPanel) dayWheel.draw();
   if (openSheet.id === 'status-panel') openStatus();
   if (name === 'album') {
