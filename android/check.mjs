@@ -78,6 +78,9 @@ try {
   adb('wait-for-device');
   shell('settings put global auto_time 0');
   shell('settings put global hide_error_dialogs 1'); // the slow emulator complains about its own apps
+  // Right after booting, its Google services restart and take open apps down with them.
+  try { shell('am wait-for-broadcast-idle'); } catch { console.log('the emulator is still busy'); }
+  shell('am force-stop com.google.android.apps.nexuslauncher'); // closes its "isn't responding" message
   adb('reverse', 'tcp:3000', 'tcp:3000');
   for (const name of ['com.android.chrome', 'org.chromium.webview_shell']) { try { shell('pm disable-user --user 0 ' + name); } catch {} }
   const browsers = shell('cmd package query-activities -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com');
@@ -87,13 +90,24 @@ try {
   shell('wm density 220');
   adb('install', '-r', first);
   shell('pm grant app.nearo android.permission.POST_NOTIFICATIONS');
-  shell('am start -W -n app.nearo/.MainActivity');
-  page = await connect();
-  await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
-  await sleep(1500);
-  await page.run(`addEventListener('pointerdown', event => { window.probe = event.clientY * devicePixelRatio; }, { once: true })`);
-  shell('input tap 270 1050');
-  top = Math.round(1050 - await until('the first tap', () => page.run('window.probe')));
+  for (let tries = 1; ; tries++) {
+    shell('am start -W -n app.nearo/.MainActivity');
+    page = await connect();
+    try {
+      await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
+      await sleep(1500);
+      await page.run(`addEventListener('pointerdown', event => { window.probe = event.clientY * devicePixelRatio; }, { once: true })`);
+      shell('input tap 270 1050');
+      top = Math.round(1050 - await until('the first tap', () => page.run('window.probe'), 15_000));
+      break;
+    } catch (error) {
+      // Only when Android itself took the app down for its services; a crash of Nearo's own still fails.
+      if (tries === 3 || !/Killing \d+:app\.nearo\/.*depends on provider/.test(shell('logcat -d -s ActivityManager'))) throw error;
+      console.log('Android stopped the app along with its own services; opening it again');
+      page.close();
+      shell('logcat -c');
+    }
+  }
   console.log('the page starts', top, 'pixels down');
   assert.ok(top >= 0 && top < 200, 'a sensible top: ' + top);
   shot('1-code');
