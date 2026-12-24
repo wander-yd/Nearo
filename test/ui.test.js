@@ -69,6 +69,31 @@ for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { 
   });
 }
 
+test('the bar is icons that fit, with their names beside a mouse', async () => {
+  for (const [width, height] of [[360, 640], [393, 851], [740, 360], [1480, 712]]) {
+    const page = await user({ viewport: { width, height }, locale: 'en-US' });
+    await page.goto(server.url + roomPath());
+    await roomReady(page);
+    for (const state of ['idle', 'focus', 'break']) {
+      if (state !== 'idle') await page.click('#start');
+      await until(page, state, wanted => document.getElementById('stage').dataset.state === wanted, state);
+      await page.mouse.move(2, 200);
+      const [out, named] = await page.evaluate(() => {
+        const bar = document.querySelector('.bar').getBoundingClientRect(), buttons = [...document.querySelectorAll('.bar button')].filter(el => el.offsetWidth);
+        return [
+          buttons.filter(el => { const box = el.getBoundingClientRect(); return box.left < bar.left || box.right > bar.right || box.width < 44 || box.height < 44; }),
+          buttons.filter(el => el.querySelector('.label').offsetWidth > 1),
+        ].map(list => list.map(el => el.id));
+      });
+      assert.deepEqual([out, named], [[], []], width + ' ' + state);
+    }
+    assert.equal(await page.textContent('#phase'), strings.en.break, 'still read aloud');
+    if (width < 1000) continue;
+    await page.hover('#sound');
+    assert.ok(await page.locator('#sound .label').evaluate(el => el.offsetWidth) > 20, 'the name beside the mouse');
+  }
+});
+
 test('the buttons hide by themselves, at once on an empty tap, and come back on a tap', async () => {
   const page = await user(phone);
   await page.addInitScript(() => { window.keepControls = false; });

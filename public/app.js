@@ -1368,7 +1368,6 @@ function render() {
   pressStatus(state === 'idle');
   offerPhoto(state === 'idle' && myStatus.kind === 'out');
   setText(phase, state === 'idle' ? '' : state === 'focus' && !turn.up ? t('until', shortTime(turn.end)) : t(state));
-  start.dataset.does = { focus: 'stop', break: again ? 'next' : 'skip', idle: 'start' }[state];
   setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
   more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
