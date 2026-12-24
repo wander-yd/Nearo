@@ -1,7 +1,7 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
-import { flicker, front, light, pot } from './furniture.js';
-import { person, cat, onFeet } from './people.js';
+import { flicker, front, light, outdoor, pot } from './furniture.js';
+import { person, cat, capybara, onFeet } from './people.js';
 import { Pixels, patch, FACE } from './pixels.js';
 import { atDesk, camera, seats, spotFor, spots, CAT, FULL, SHEET } from './places.js';
 
@@ -33,7 +33,7 @@ const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, 
 const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
 const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
-// who: { look, pose } for a person, { cat: true, asleep } for the cat, or null for an empty chair.
+// who: { look, pose } for a person, { cat: 'cat' or 'capybara', asleep, plans } for the cat, or null for an empty chair.
 // where: { at, turn, phase } while they are on their way, else their usual spot for that pose.
 export function seat(index, who, where) {
   const place = sitting[index], key = JSON.stringify(who), name = spotFor(index, who), { at, turn } = where ?? spots[name];
@@ -43,9 +43,9 @@ export function seat(index, who, where) {
   if (place.key === key) return false;
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
-  place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, who.pose, atDesk(name));
+  place.who = !who ? null : who.cat ? (who.cat === 'capybara' ? capybara : cat)(index, who.asleep, who.plans) : person(index, who.look, who.pose, { ...who, atDesk: atDesk(name) });
   if (place.who) {
-    if (onFeet(who.pose)) {
+    if (who.stands ?? onFeet(who.pose)) {
       place.who.root.position.set(0, 0, 0);
       place.who.root.traverse(o => { if (o.isMesh) o.customDistanceMaterial = seeThrough; });
     }
@@ -59,6 +59,8 @@ export function seat(index, who, where) {
 
 // The pot hangs over the fire while someone cooks.
 export const showPot = on => { pot.visible = on; };
+// Someone's coat and shoes by the door.
+export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
 
 export function breathe(beat) {
   sitting.forEach(({ who, phase }, i) => who?.move(phase ?? (beat + i * 9) % 24 / 24));
@@ -100,10 +102,21 @@ function stampFace(slot, w, h, size) {
     for (const i of [-1, 0, 1]) dot(cheek, i, 0, BLUSH, 70);
     for (const i of [-1, 0]) dot(cheek, i, 1, BLUSH, 45);
   }
-  if (mouth.seen > .1) dot(mouth, 0, 0, LIP, 75);
-  if (mouth.seen > .4) dot(mouth, -1, 0, LIP, 75);
+  const { mood } = who.eyes;
+  if (mood === 'happy') { // a smile, and more colour in the cheeks
+    if (mouth.seen > .1) for (const [i, j] of [[-2, 0], [-1, 1], [0, 1], [1, 0]]) if (mouth.seen > .45 || i > -2) dot(mouth, i, j, LIP, 90);
+    for (const cheek of at.cheek) if (cheek.seen > .18) for (const i of [-1, 0, 1]) dot(cheek, i, 0, BLUSH, 95);
+  } else if (mood === 'surprised') {
+    if (mouth.seen > .1) for (const [i, j] of [[-1, 0], [0, 0], [-1, 1], [0, 1]]) dot(mouth, i, j, j ? LIP : INK, 90);
+  } else {
+    if (mouth.seen > .1) dot(mouth, 0, 0, LIP, 75);
+    if (mouth.seen > .4) dot(mouth, -1, 0, LIP, 75);
+  }
   for (const e of eyes) {
     const thin = e.seen < .42;
+    if (mood === 'happy') { for (const [i, j] of [[-2, 1], [-1, 0], [0, -1], [1, 0], [2, 1]]) dot(e, i, j, INK, 100); continue; }
+    if (mood === 'sleepy') { for (const i of [-1, 0, 1]) { dot(e, i, 0, INK, 100); dot(e, i, 1, INK, 100); dot(e, i, 2, IRIS, 100); } dot(e, -2, 0, INK, 100); dot(e, 2, 0, INK, 100); continue; }
+    if (mood === 'surprised') for (const i of [-1, 0, 1]) dot(e, i, -5 - (i === 0 ? 1 : 0), INK, 80);
     if (who.eyes.shut) { for (const [i, j] of [[-2, 0], [-1, 1], [0, 1], [1, 1], [2, 0]]) dot(e, i, j, INK, 100); continue; }
     for (const i of thin ? [0, 1] : [-1, 0, 1]) for (let j = who.eyes.low ? 0 : -2; j < 3; j++) dot(e, i, j, j === 2 ? IRIS : INK, 100);
     if (!who.eyes.low) for (const j of [-2, -1]) dot(e, thin ? 0 : -1, j, 0xfff6e4, 100);
