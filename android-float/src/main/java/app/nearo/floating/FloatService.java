@@ -115,6 +115,7 @@ public class FloatService extends Service {
       flags | LayoutParams.FLAG_LAYOUT_NO_LIMITS | LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
     params.gravity = Gravity.TOP | Gravity.LEFT;
     params.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+    params.setFitInsetsTypes(0); // x and y count from the corner of the screen, not from under the status bar
     params.setTitle("Nearo Float");
     return params;
   }

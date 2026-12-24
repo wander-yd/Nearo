@@ -30,13 +30,18 @@ jobs:
         working-directory: android-float
         run: gradle --console=plain compileDebugJavaWithJavac
       # Drawing the pictures takes minutes without a graphics chip; they only change with the room.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: assets
         with:
           path: android-float/assets
           key: float-${{ hashFiles('public/room/*.js', 'public/looks.js', 'desktop/page/**', 'desktop/build-page.mjs', 'android-float/build-assets.mjs', 'android-float/src/main/java/app/nearo/floating/Scenes.java', 'package-lock.json') }}
       - if: steps.assets.outputs.cache-hit != 'true'
         run: node android-float/build-assets.mjs
+      - if: steps.assets.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: android-float/assets
+          key: ${{ steps.assets.outputs.cache-primary-key }}
       - name: Build
         working-directory: android-float
         run: |

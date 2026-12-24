@@ -58,13 +58,14 @@ try {
   shell('uiautomator dump /sdcard/ui.xml');
   const start = /text="Float"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(shell('cat /sdcard/ui.xml')).slice(1).map(Number);
   await tap(Math.round((start[0] + start[2]) / 2), Math.round((start[1] + start[3]) / 2));
-  shell('am start -W -a android.settings.SETTINGS'); // an app with a list behind the room
+  // Another app behind the room. Not Settings: Android hides floating windows there.
+  shell('am start -W -a android.intent.action.DIAL');
   try { await until('the room', () => room()?.shown); }
   catch (error) { console.log(shell(`dumpsys activity services ${app}`), shell('dumpsys window windows | grep -A25 -i nearo | head -60')); throw error; }
   await sleep(1500);
 
   await part('floats over another app', async () => {
-    assert.match(shell('dumpsys activity activities'), /topResumedActivity.*settings/i);
+    assert.doesNotMatch(/topResumedActivity=.*/.exec(shell('dumpsys activity activities'))[0], /nearo/);
     assert.equal(windows().length, 1);
     shot('1-saver');
   });
