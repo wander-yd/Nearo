@@ -253,7 +253,7 @@ static const wchar_t *poseFor(const wstring &emoji) { // of a status someone wro
   return emoji == L"☕" || emoji == L"🍵" || emoji == L"🧋" ? L"drink" : L"sit";
 }
 struct Person {
-  long long end = 0;
+  long long end = 0, up = 0, rest = BREAK; // as in public/turns.js: up is when a focus without a set length began
   wstring status = L"here", emoji, words, name, look; // emoji and words: their own status; look: as JSON, or empty
   bool away = false, online = false, later = true;
 };
@@ -270,7 +270,8 @@ static long long nowMs() {
   return (long long)(((ULONGLONG)t.dwHighDateTime << 32 | t.dwLowDateTime) / 10000 - 11644473600000ULL);
 }
 enum Timer { IDLE, FOCUSING, RESTING };
-static Timer timerOf(long long end) { long long now = nowMs(); return !end ? IDLE : end > now ? FOCUSING : now - end < BREAK ? RESTING : IDLE; }
+static Timer timerOf(const Person &who) { long long now = nowMs(); return !who.end ? IDLE : who.end > now ? FOCUSING : now - who.end < who.rest ? RESTING : IDLE; }
+static long long restAfter(long long ms) { return (ms <= 25 * 60000 ? 5 : ms <= 50 * 60000 ? 8 : 10) * 60000LL; }
 static const Status &statusNamed(const wstring &kind) {
   for (auto &one : statuses) if (kind == one.kind) return one;
   return statuses[0];
@@ -283,9 +284,9 @@ static wstring clockText(long long ms) {
 }
 static wstring doing(const Person &who, bool withTime = true) {
   long long now = nowMs();
-  switch (timerOf(who.end)) {
-    case FOCUSING: return (who.away ? wstring(L"📱 離開了頁面") : wstring(L"🍅 專注中")) + (withTime ? L" " + clockText(who.end - now) : L"");
-    case RESTING: return L"☕ 休息中" + (withTime ? L" " + clockText(who.end + BREAK - now) : L"");
+  switch (timerOf(who)) {
+    case FOCUSING: return (who.away ? wstring(L"📱 離開了頁面") : wstring(L"🍅 專注中")) + (!withTime ? L"" : !who.up ? L" " + clockText(who.end - now) : &who == &me ? L" " + clockText(now - who.up) : L""); // the friend's minutes are theirs
+    case RESTING: return L"☕ 休息中" + (withTime ? L" " + clockText(who.end + who.rest - now) : L"");
     default: break;
   }
   if (who.status == L"custom") return who.emoji + (who.words.empty() ? L"" : L" " + who.words);
@@ -296,7 +297,7 @@ static wstring mateName() { return mate.name.empty() ? L"對方" : mate.name; }
 
 // One seat of the scene, as page/desk.js wants it.
 static wstring seatOf(const Person &who) {
-  Timer timer = timerOf(who.end);
+  Timer timer = timerOf(who);
   const wchar_t *pose = timer == FOCUSING ? (who.away ? L"phone" : L"focus") : timer == RESTING ? L"stretch" : who.status == L"custom" ? poseFor(who.emoji) : statusNamed(who.status).pose;
   wstring text = L"{\"look\":" + (who.look.empty() ? L"null" : who.look) + L",\"pose\":\"" + pose + L"\"";
   if (timer == IDLE && who.status == L"here" && !saver) text += L",\"free\":true"; // may get up for a walk
@@ -304,7 +305,7 @@ static wstring seatOf(const Person &who) {
   return text + L"}";
 }
 static wstring sceneNow(const wstring &time) {
-  Timer mine = timerOf(me.end);
+  Timer mine = timerOf(me);
   bool asleep = mine == FOCUSING;
   wstring other, plans;
   if (matePresent) other = seatOf(mate);
@@ -312,13 +313,15 @@ static wstring sceneNow(const wstring &time) {
     if (mateLeft && (mate.status == L"sleep" || mate.status == L"out")) plans = mate.status;
     other = wstring(L"{\"pet\":true,\"asleep\":") + (asleep || plans == L"sleep" ? L"true" : L"false") + L",\"plans\":\"" + plans + L"\"}";
   }
-  bool lamp = time != L"day" || mine == FOCUSING || (matePresent && timerOf(mate.end) == FOCUSING);
+  bool lamp = time != L"day" || mine == FOCUSING || (matePresent && timerOf(mate) == FOCUSING);
   wstring own = seatOf(me);
   return L"{\"time\":\"" + time + L"\",\"lampOn\":" + (lamp ? L"true" : L"false") + L",\"seats\":[" + (seat ? other : own) + L"," + (seat ? own : other) + L"]}";
 }
 
 static void readPerson(const JsonObject &from, Person &who) {
   who.end = (long long)numberIn(from, L"end");
+  who.up = (long long)numberIn(from, L"up");
+  who.rest = from.HasKey(L"rest") ? (long long)numberIn(from, L"rest") : BREAK;
   who.status = textIn(from, L"status");
   if (JsonObject custom = partOf(from, L"custom")) { who.emoji = textIn(custom, L"emoji"); who.words = textIn(custom, L"words"); }
   if (from.HasKey(L"name")) who.name = textIn(from, L"name");
@@ -327,13 +330,14 @@ static void readPerson(const JsonObject &from, Person &who) {
   who.online = yesIn(from, L"online");
   if (from.HasKey(L"later")) who.later = yesIn(from, L"later");
 }
+static wstring turnOf(const Person &who) { return L"\"end\":" + std::to_wstring(who.end) + L",\"up\":" + std::to_wstring(who.up) + L",\"rest\":" + std::to_wstring(who.rest); }
 static wstring customOf(const Person &who) { return who.emoji.empty() ? L"null" : L"{\"emoji\":" + inQuotes(who.emoji) + L",\"words\":" + inQuotes(who.words) + L"}"; }
 
 // ---- what you chose is kept, for the next start
 static wstring mineFile() { return folder + L"\\me.json"; }
 static void keepMine() {
   static wstring kept;
-  wstring text = L"{\"end\":" + std::to_wstring(me.end) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + customOf(me) + L",\"name\":" + inQuotes(me.name)
+  wstring text = L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + customOf(me) + L",\"name\":" + inQuotes(me.name)
     + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"mate\":" + inQuotes(mate.name) + L"}";
   if (text != kept && writeFile(mineFile(), utf8(text))) kept = text;
 }
@@ -346,7 +350,7 @@ static void readMine() {
   backAgain();
 }
 static void sendMine() {
-  unsent = !send(L"{\"end\":" + std::to_wstring(me.end) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + (me.status == L"custom" ? customOf(me) : L"null")
+  unsent = !send(L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + (me.status == L"custom" ? customOf(me) : L"null")
     + L",\"name\":" + inQuotes(me.name) + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L"}");
   keepMine();
 }

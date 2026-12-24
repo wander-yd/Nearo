@@ -76,9 +76,10 @@ export const launch = () => chromium.launch();
 export async function newUser(browser, options = {}) {
   const context = await browser.newContext({ locale: 'zh-CN', ...options });
   await context.addInitScript(() => { window.keepControls ??= true; }); // the buttons stay; ui.test.js covers hiding
+  // Pictures of the room keep the tests quick, on every page of this person: without a graphics chip,
+  // trying the 3D room holds a page up for seconds. scene.test.js covers the 3D room.
+  await context.addInitScript(() => { window.roomForce ??= 'pictures'; });
   const page = await context.newPage();
-  // Pictures of the room keep the tests quick; scene.test.js covers the 3D room.
-  await page.addInitScript(() => { window.roomForce ??= 'pictures'; });
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
   page.on('console', message => {
@@ -140,6 +141,31 @@ export async function pickLook(page, part, value) {
 export async function closePanel(page) {
   const close = page.locator('.sheet:visible [data-close]');
   if (await close.count()) await close.click();
+}
+// Starts the rhythm that is already chosen, 25/5 at first.
+export async function startFocus(page) {
+  await page.click('#start');
+  await page.waitForSelector('#focus-panel:visible');
+  await panelStill(page);
+  await page.click('[data-focus=go]');
+  await until(page, 'focusing', () => document.getElementById('stage').dataset.state === 'focus');
+}
+// Changes the stored turn of focus while the page is closed, and comes back. A page that is open would write its own.
+export async function shiftTurn(page, by) {
+  const url = page.url();
+  await page.goto(new URL('/?list', url).href);
+  await page.evaluate(([key, by]) => {
+    const kept = JSON.parse(localStorage.getItem(key));
+    for (const name of Object.keys(by)) kept[name] = Date.now() + by[name];
+    localStorage.setItem(key, JSON.stringify(kept));
+  }, ['body-doubling:' + new URL(url).pathname, by]);
+  await page.goto(url);
+  await roomReady(page);
+}
+// Moves on to just after the end of the focus.
+export async function toBreak(page) {
+  await shiftTurn(page, { end: -1000 });
+  await until(page, 'on a break', () => document.getElementById('stage').dataset.state === 'break');
 }
 export async function pickStatus(page, kind) {
   await openPanel(page, 'status');

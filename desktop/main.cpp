@@ -391,11 +391,18 @@ static void press(int id) {
     const wchar_t *kind = id == WAVE ? L"wave" : L"heart";
     if (!send(wstring(L"{\"react\":\"") + kind + L"\"}")) return;
     wavedAt = GetTickCount64();
-    if (mate.later && timerOf(mate.end) == FOCUSING) announce(L"對方專注結束後會看到");
+    if (mate.later && timerOf(mate) == FOCUSING) announce(L"對方專注結束後會看到");
     else { play(seat, kind); if (plain) announce(id == WAVE ? L"你揮了揮手 👋" : L"你送了愛心 ❤️"); }
-  } else if (id == TIMER) { stopped = timerOf(me.end) == FOCUSING; me.end = timerOf(me.end) == FOCUSING ? now : now + FOCUS; sendMine(); }
+  } else if (id == TIMER) { // as on the page: only a focus without a set length has a break when you stop it
+    stopped = timerOf(me) == FOCUSING;
+    bool counted = stopped && me.up && now - me.up >= 60000;
+    me.rest = counted ? restAfter(now - me.up) : BREAK;
+    me.end = counted ? now : stopped ? 0 : now + FOCUS;
+    me.up = 0;
+    sendMine();
+  }
   else if (id >= OWN_STATUS) {
-    if (timerOf(me.end) == RESTING) me.end = 0; // picking a status ends the break
+    if (timerOf(me) == RESTING) me.end = 0; // picking a status ends the break
     me.status = id == OWN_STATUS ? L"custom" : statuses[id - STATUS_1].kind;
     sendMine();
   }
@@ -514,11 +521,11 @@ static void refresh() { // shows how things are now, in the room and on the card
 static void everySecond() {
   static Timer before = IDLE;
   static bool started = false;
-  Timer now = timerOf(me.end);
+  Timer now = timerOf(me);
   if (started && before == FOCUSING && now != FOCUSING) {
     long long over = nowMs() - me.end;
     if (now == RESTING && over < 5000 && !stopped) {
-      announce(L"專注結束，休息 5 分鐘 ☕");
+      announce(L"專注結束，休息 " + std::to_wstring(me.rest / 60000) + L" 分鐘 ☕");
       if (!pageOpen) MessageBeep(MB_ICONASTERISK); // an open page rings by itself
     }
     if (heldWaves || heldHearts) {
@@ -540,7 +547,7 @@ static void hearNews(const wstring &text) {
     if (kind != L"wave" && kind != L"heart" && kind != L"drink") return;
     if (yesIn(all, L"mine")) return play(seat, kind.c_str());
     if (kind == L"drink") return play(1 - seat, L"drink");
-    if (me.later && timerOf(me.end) == FOCUSING) { (kind == L"wave" ? heldWaves : heldHearts)++; return; }
+    if (me.later && timerOf(me) == FOCUSING) { (kind == L"wave" ? heldWaves : heldHearts)++; return; }
     play(1 - seat, kind.c_str());
     announce(mateName() + (kind == L"wave" ? L" 向你揮手 👋" : L" 送你愛心 ❤️"));
   } else if (type == L"pairing") hangUp(); // it starts again by asking who you are paired with
@@ -553,7 +560,7 @@ static void hearNews(const wstring &text) {
     mateLeft = !friend_ && left;
     if (friend_) readPerson(friend_, mate);
     else if (left) { wstring look_ = mate.look; readPerson(left, mate); mate.look = look_; mate.end = 0; leftAt = (long long)numberIn(left, L"at"); }
-    matePresent = friend_ && (mate.online || (mate.away && timerOf(mate.end) == FOCUSING));
+    matePresent = friend_ && (mate.online || (mate.away && timerOf(mate) == FOCUSING));
     if (mate.name.empty()) mate.name = name;
     if (own) {
       pageOpen = yesIn(own, L"page");
@@ -567,7 +574,7 @@ static void hearNews(const wstring &text) {
         keepMine();
       }
     }
-    if (!before && matePresent && !firstNews && timerOf(me.end) != FOCUSING) { announce(mateName() + L" 來了"); play(seat, L"surprised"); }
+    if (!before && matePresent && !firstNews && timerOf(me) != FOCUSING) { announce(mateName() + L" 來了"); play(seat, L"surprised"); }
     firstNews = false;
     refresh();
   }

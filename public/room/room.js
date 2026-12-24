@@ -1,7 +1,7 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
 import { createWalker, strollAt, DRINK } from './walks.js';
-import { camera, facing, objectBox, objects, overHead, project, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
+import { camera, facing, objectBox, objects, overHead, project, radios, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 250, WALK = 125; // fire and breathing; someone walking
@@ -76,9 +76,9 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     }
     return sheets.get(name);
   }
-  // Pictures come in layers: the empty room, rain or snow in the window, then whoever sits in each chair.
+  // Pictures come in layers: the empty room, rain or snow in the window, another radio, then whoever sits in each chair.
   function drawPictures(a, enlarge) {
-    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat || s.look.hair}`)];
+    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...(now.radio && now.radio !== radios[0] ? [`${now.time}-${now.radio}`] : []), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat || s.look.hair}`)];
     const images = names.map(sheet);
     if (!images.every(image => image.complete && image.naturalWidth)) return false;
     const i = ((Math.round((a - DIAGONAL) / STEP) % SHEET.angles) + SHEET.angles) % SHEET.angles, { width: w, height: h } = SHEET;
@@ -249,6 +249,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     live.setLight(now.time, now.lampOn);
     live.setWeather(now.weather);
     live.setClock(now.clock ?? 610);
+    live.showRadio(now.radio ?? radios[0]);
     now.seats.forEach((s, i) => {
       if (s.visiting) return; // an animal in the place of someone who has not left
       if (s.cat) walkers[i].leaveRoom();
@@ -283,7 +284,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans, visiting }] }
+    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans, visiting }] }
     // plans: 'sleep' or 'out', what the friend who is away said they would do.
     // free: just here, so they may get up for a moment.
     show(state) {
@@ -346,4 +347,4 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   };
 }
 
-export { seats } from './places.js';
+export { radios, seats } from './places.js';

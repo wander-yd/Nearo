@@ -229,7 +229,9 @@ try {
   await part('a locked, sleeping phone still tells that the timer ended', async () => {
   const focusing = () => page.run(`JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end > Date.now()`);
   await page.tap('#start'); // the first tap may only bring the buttons back
-  if (!await focusing()) await page.tap('#start');
+  if (!await page.run(`!document.getElementById('focus-panel').hidden`)) await page.tap('#start');
+  await sleep(700); // the panel slides up
+  await page.tap('[data-focus=go]'); // 25/5, as nothing else was chosen
   await until('focus', focusing, 10_000);
   await sleep(1500);
   console.log('screen kept on while focusing:', /KEEP_SCREEN_ON/.test(shell('dumpsys window windows')));

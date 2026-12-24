@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { browserLanguage, strings } from '../public/strings.js';
-import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, setMyName, sleep, startServer, until } from './helpers.js';
+import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, setMyName, sleep, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -54,7 +54,7 @@ for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { 
     await page.goto(server.url + roomPath());
     await page.waitForSelector('#scene[data-drawn]');
     for (const state of ['idle', 'focus']) {
-      if (state === 'focus') await page.click('#start');
+      if (state === 'focus') await startFocus(page);
       for (const buttons of [true, false]) {
         await page.evaluate(on => document.getElementById('stage').classList.toggle('awake', on), buttons);
         const { room, time, bar, width, height } = await places(page), where = state + (buttons ? ' with buttons' : ' hidden');
@@ -75,14 +75,15 @@ test('the bar is icons that fit, with their names beside a mouse', async () => {
     await page.goto(server.url + roomPath());
     await roomReady(page);
     for (const state of ['idle', 'focus', 'break']) {
-      if (state !== 'idle') await page.click('#start');
+      if (state === 'focus') await startFocus(page);
+      if (state === 'break') await toBreak(page);
       await until(page, state, wanted => document.getElementById('stage').dataset.state === wanted, state);
       await page.mouse.move(2, 200);
       const [out, named] = await page.evaluate(() => {
-        const bar = document.querySelector('.bar').getBoundingClientRect(), buttons = [...document.querySelectorAll('.bar button')].filter(el => el.offsetWidth);
+        const bar = document.querySelector('.bar').getBoundingClientRect(), stage = document.getElementById('stage'), upright = innerHeight > innerWidth, buttons = [...document.querySelectorAll('.bar button')].filter(el => el.offsetWidth);
         return [
           buttons.filter(el => { const box = el.getBoundingClientRect(); return box.left < bar.left || box.right > bar.right || box.width < 44 || box.height < 44; }),
-          buttons.filter(el => el.querySelector('.label').offsetWidth > 1),
+          buttons.filter(el => el.querySelector('.label').offsetWidth > 1 && !(el.matches('#more, #start') && upright && stage.dataset.state === 'break')), // the break card has words
         ].map(list => list.map(el => el.id));
       });
       assert.deepEqual([out, named], [[], []], width + ' ' + state);
@@ -126,7 +127,7 @@ for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { 
     await a.goto(server.url + path);
     await b.goto(server.url + path);
     await setMyName(b, 'Ebby the very long friend name');
-    await b.click('#start');
+    await startFocus(b);
     await until(a, 'a friend to join', () => !document.getElementById('join').hidden);
     await openPanel(a, 'status');
     await a.click('#status-tab-own');
@@ -189,32 +190,36 @@ test('your name is kept', async () => {
   assert.equal(await page.textContent('#seat0-name'), 'Wander（你）');
 });
 
-test('a break counts down and offers to start focus early', async () => {
-  const page = await user(desktop);
+const state = (page, name) => until(page, name, name => document.getElementById('stage').dataset.state === name, name);
+test('a break counts down, can be put off for 5 minutes, and can be skipped', async () => {
+  const page = await user(phone);
   await page.goto(server.url + roomPath());
   await roomReady(page);
+  await startFocus(page);
+  assert.match(await page.textContent('#phase'), /^到 \d\d:\d\d$/);
+  await toBreak(page);
+  assert.match(await page.textContent('#timer'), /^0[45]:\d\d$/);
+  await page.screenshot({ path: join(output, 'focus-break-phone.png') });
+  await page.click('#more');
+  await state(page, 'focus');
+  assert.match(await page.textContent('#timer'), /^0[45]:\d\d$/);
+  await toBreak(page);
   await page.click('#start');
-  await until(page, 'focusing', () => document.getElementById('phase').textContent === '专注中');
-  await page.click('#start');
-  await until(page, 'on a break', () => document.getElementById('phase').textContent === '休息中');
-  const timer = await page.textContent('#timer');
-  assert.match(timer, /^0[45]:\d\d$/, 'break timer ' + timer);
-  assert.equal(await page.textContent('#start'), '提早开始专注');
-  await page.click('#start');
-  await until(page, 'focusing again', () => document.getElementById('phase').textContent === '专注中');
+  await state(page, 'idle');
 });
 
 test('no console errors', () => {
   for (const page of users) if (!page.isClosed()) assert.deepEqual(page.errors, []);
 });
 
-test('the light, weather and time of day change only your own view and stay after a reload', { timeout: 30_000 }, async () => {
+test('the light, weather, time of day and radio change only your own view and stay after a reload', { timeout: 30_000 }, async () => {
   const page = await user(phone);
   await page.goto(server.url + roomPath());
   await roomReady(page);
   await openPanel(page, 'view');
   await page.click('[data-weather=rain]');
   await page.click('.seg [data-time=evening]');
+  await page.click('[data-radio=boombox]');
   await page.fill('#light', '30');
   await until(page, 'the room to stay in sight above the panel', () => {
     const { bottom, height } = document.querySelector('#scene canvas').getBoundingClientRect(); // the picture has an empty edge
@@ -222,7 +227,7 @@ test('the light, weather and time of day change only your own view and stay afte
   });
   await page.reload();
   await roomReady(page);
-  assert.deepEqual(await page.evaluate(() => ({ weather: document.getElementById('stage').dataset.weather, time: document.getElementById('stage').dataset.time, light: document.getElementById('light').value })), { weather: 'rain', time: 'evening', light: '30' });
+  assert.deepEqual(await page.evaluate(() => ({ weather: document.getElementById('stage').dataset.weather, time: document.getElementById('stage').dataset.time, light: document.getElementById('light').value, radio: document.querySelector('[data-radio][aria-pressed=true]').dataset.radio })), { weather: 'rain', time: 'evening', light: '30', radio: 'boombox' });
   await openPanel(page, 'settings');
   await page.click('#saving');
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.weather'), '::before').animationName), 'none', 'power saving keeps the room still');
