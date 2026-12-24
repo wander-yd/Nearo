@@ -1,4 +1,4 @@
-import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
+import { createRoom, modes, radios, seats as seatDefaults } from '/room/room.js';
 import { createDay, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
@@ -1224,20 +1224,21 @@ const seats = [0, 1].map(index => ({
   later: byId('seat' + index + '-scene').querySelector('.bubble-later'),
   sub: byId('seat' + index + '-sub'),
 }));
-// ---- The light, weather and time of day outside. Only on this device.
+// ---- The light, the weather and time of day outside, and the radio. Only on this device.
 const airKey = 'body-doubling:air';
-const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'] };
-const air = { light: 100, weather: 'clear', time: 'auto' };
+const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'], radio: radios };
+const air = { light: 100, weather: 'clear', time: 'auto', radio: radios[0] };
 try {
   const kept = JSON.parse(localStorage.getItem(airKey));
   if (kept?.light >= 0 && kept.light <= 100) air.light = Number(kept.light);
-  for (const part of ['weather', 'time']) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
+  for (const part of Object.keys(airChoices)) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
 } catch {}
-const airButtons = [...stage.querySelectorAll('[data-weather], .seg [data-time]')], lightInput = byId('light');
+const airButtons = [...stage.querySelectorAll('.seg [data-weather], .seg [data-time], .seg [data-radio]')], lightInput = byId('light');
+const airPart = button => Object.keys(airChoices).find(part => part in button.dataset);
 function showAir() {
   lightInput.value = air.light;
   lightInput.style.setProperty('--at', air.light + '%');
-  for (const button of airButtons) button.setAttribute('aria-pressed', String(button.dataset.weather ? button.dataset.weather === air.weather : button.dataset.time === air.time));
+  for (const button of airButtons) button.setAttribute('aria-pressed', String(button.dataset[airPart(button)] === air[airPart(button)]));
 }
 function changeAir(next) {
   Object.assign(air, next);
@@ -1246,7 +1247,7 @@ function changeAir(next) {
   render();
 }
 lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.value) }));
-for (const button of airButtons) button.addEventListener('click', () => changeAir(button.dataset.weather ? { weather: button.dataset.weather } : { time: button.dataset.time }));
+for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
 showAir();
 
 function timeOfDay(date = new Date()) {
@@ -1271,7 +1272,7 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.

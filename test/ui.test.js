@@ -208,13 +208,14 @@ test('no console errors', () => {
   for (const page of users) if (!page.isClosed()) assert.deepEqual(page.errors, []);
 });
 
-test('the light, weather and time of day change only your own view and stay after a reload', { timeout: 30_000 }, async () => {
+test('the light, weather, time of day and radio change only your own view and stay after a reload', { timeout: 30_000 }, async () => {
   const page = await user(phone);
   await page.goto(server.url + roomPath());
   await roomReady(page);
   await openPanel(page, 'view');
   await page.click('[data-weather=rain]');
   await page.click('.seg [data-time=evening]');
+  await page.click('[data-radio=boombox]');
   await page.fill('#light', '30');
   await until(page, 'the room to stay in sight above the panel', () => {
     const { bottom, height } = document.querySelector('#scene canvas').getBoundingClientRect(); // the picture has an empty edge
@@ -222,7 +223,7 @@ test('the light, weather and time of day change only your own view and stay afte
   });
   await page.reload();
   await roomReady(page);
-  assert.deepEqual(await page.evaluate(() => ({ weather: document.getElementById('stage').dataset.weather, time: document.getElementById('stage').dataset.time, light: document.getElementById('light').value })), { weather: 'rain', time: 'evening', light: '30' });
+  assert.deepEqual(await page.evaluate(() => ({ weather: document.getElementById('stage').dataset.weather, time: document.getElementById('stage').dataset.time, light: document.getElementById('light').value, radio: document.querySelector('[data-radio][aria-pressed=true]').dataset.radio })), { weather: 'rain', time: 'evening', light: '30', radio: 'boombox' });
   await openPanel(page, 'settings');
   await page.click('#saving');
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.weather'), '::before').animationName), 'none', 'power saving keeps the room still');

@@ -1,6 +1,6 @@
 // Everything in the cabin that stays put, plus the fire and the lights.
-import { T, scene, moved, shape, box, soft, drum, group, onWall, joinStill, dice } from './shapes.js';
-import { plan } from './places.js';
+import { T, scene, moved, shape, box, soft, drum, group, onWall, joinStill, joinParts, dice } from './shapes.js';
+import { plan, radios } from './places.js';
 const even = (n, tall = 1) => [n, tall, n]; // smaller, but as tall as before
 const byFire = build => moved([0, 2.6], [0, plan.fire], {}, build);
 
@@ -128,17 +128,59 @@ moved([8.8, 1.1], plan.lamp.at, { size: even(plan.lamp.size) }, () => {
   drum(.34, .58, .8, 9, '#ffeeb0', [8.8, 2.3, 1.1], { id: 'shade', flat: true });
 });
 
-// ---- cabinet with a tape radio
+// ---- cabinet with a radio on it
 moved([.8, 6.7], plan.radio.at, { size: [1, 1, plan.radio.size] }, () => {
   soft(.2, 5.2, 0, 1.2, 3, 1.35, '#8f6040', .05);
   for (const y of [5.35, 6.75]) box(1.37, y, .2, .06, 1.25, .95, paleWood);
-  soft(.4, 5.7, 1.35, .8, 2.1, 1.15, '#d8c8a0', .08);
-  for (const [y, colour] of [[6.2, '#b5473f'], [7.3, '#3a2624']]) {
-    drum(.34, .34, .08, 10, colour, [1.22, 2.05, y]).rotation.z = Math.PI / 2;
-    drum(.12, .12, .1, 8, '#fff6e4', [1.24, 2.05, y]).rotation.z = Math.PI / 2;
-  }
-  box(1.18, 5.95, 1.5, .05, 1.6, .1, '#3a2624');
 });
+// One radio for each choice, all in the same place; view.js shows one. They share their object names,
+// since only one is ever seen.
+export const radioModels = Object.fromEntries(radios.map(name => {
+  const to = group(scene, [plan.radio.at[0] - .8, 0, plan.radio.at[1] - 6.7 * plan.radio.size]), own = { to, own: true };
+  to.scale.z = plan.radio.size;
+  to.visible = name === radios[0];
+  const part = (id, more) => ({ ...own, flat: true, id: 'radio ' + id, ...more }), detail = part('', { id: 'detail' });
+  const front = (y, h, wide, tall, colour, options, out = .05) => box(1.2, y, h, out, wide, tall, colour, options);
+  const round = (y, h, r, colour, options, out = .1) => { drum(r, r, out, 12, colour, [1.2, h, y], options).rotation.z = Math.PI / 2; };
+  const body = (wide, tall, colour, edge = .08) => soft(.4, 6.75 - wide / 2, 1.35, .8, wide, tall, colour, edge, part('body', { flat: false }));
+  const handle = h => {
+    for (const y of [5.85, 7.49]) box(.72, y, h, .16, .16, .34, '#2b2a33', part('handle'));
+    box(.72, 5.85, h + .32, .16, 1.8, .16, '#2b2a33', part('handle'));
+  };
+  if (name === 'tapes') { // two tapes with cat ears: black on the left, white on the right
+    body(2.5, 1.25, '#c9604f');
+    ['#efb552', '#f3e6c6', '#4f8a86'].forEach((colour, k) => box(.98, 7 + k * .3, 2.58, .16, .2, .1, colour, part('key' + k)));
+    for (const [y, colour, reel] of [[7.32, '#2b2a33', '#f3e6c6'], [6.18, '#fbf3e6', '#3b2a26']]) {
+      const tape = part('tape' + (y > 7));
+      front(y - .47, 1.52, .94, .62, colour, tape);
+      for (const s of [-1, 1]) {
+        front(y + s * .33 - .13, 2.12, .26, .19, colour, tape);
+        front(y + s * .22 - .08, 1.76, .16, .17, reel, detail, .08);
+      }
+    }
+    handle(2.55);
+  }
+  if (name === 'boombox') { // a tape between two loudspeakers
+    body(2.5, 1.2, '#4f8a86');
+    for (const y of [5.93, 7.57]) {
+      round(y, 1.98, .37, '#2b2a33', part('speaker' + (y > 7)), .08);
+      round(y, 1.98, .15, '#8d8a96', part('cone' + (y > 7)), .14);
+    }
+    front(6.4, 1.6, .7, .56, '#f3e6c6', part('tape'));
+    for (const y of [6.51, 6.85]) front(y, 1.8, .14, .15, '#2b2a33', detail, .08);
+    ['#c85a4a', '#efb552', '#f3e6c6'].forEach((colour, k) => front(6.42 + k * .24, 2.28, .17, .13, colour, part('key' + k), .06));
+    handle(2.5);
+  }
+  if (name === 'wooden') { // an old one: a round loudspeaker, a lit dial and two knobs
+    body(2.3, 1.3, '#8a4630', .16);
+    round(7.12, 1.98, .46, '#f0dcae', part('speaker'));
+    round(7.12, 1.98, .2, '#b98660', part('cone'), .16);
+    front(5.8, 2, .72, .42, '#ffe9a8', part('dial'));
+    front(6.02, 2, .1, .42, '#c0392f', detail, .08);
+    for (const y of [5.9, 6.28]) front(y, 1.66, .17, .17, '#f3e6c6', part('key' + (y > 6)), .1);
+  }
+  return [name, to];
+}));
 
 // ---- sofa, with a checked blanket over the armrest
 const pillow = (at, turn) => { const p = soft(-.4, -.12, -.4, .8, .24, .8, brass, .1, { id: 'pillow' }); p.position.set(...at); p.rotation.set(...turn); };
@@ -241,6 +283,10 @@ moved([0, 0], plan.desk.at, {}, () => {
 }
 
 joinStill(scene);
+for (const radio of Object.values(radioModels)) { // each stays apart from the room, so it can be swapped
+  for (const mesh of radio.children) mesh.userData.own = false;
+  joinParts(radio);
+}
 
 // ---- a pot on an iron arm, only there while someone cooks
 export const pot = group(scene, [0, 0, 0]);

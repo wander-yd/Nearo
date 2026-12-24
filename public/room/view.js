@@ -1,6 +1,6 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
-import { flicker, front, light, outdoor, pot } from './furniture.js';
+import { flicker, front, light, outdoor, pot, radioModels } from './furniture.js';
 import { person, cat, capybara, onFeet } from './people.js';
 export { setClock } from './clock.js';
 import { Pixels, patch, FACE } from './pixels.js';
@@ -63,6 +63,9 @@ export function seat(index, who, where) {
 export const showPot = on => { pot.visible = on; };
 // Someone's coat and shoes by the door.
 export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
+
+// The radio on the cabinet, one of `radios` in places.js.
+export const showRadio = chosen => { for (const [name, model] of Object.entries(radioModels)) model.visible = name === chosen; };
 
 export function breathe(beat) {
   paint.beat.value = beat % 5040; // rain and snow fall with it
