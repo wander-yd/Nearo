@@ -174,7 +174,7 @@ try {
   });
   } finally {
     shell('dumpsys deviceidle unforce');
-    shell('cmd alarm set-time ' + Date.now());
+    shell('cmd alarm set-time ' + (Date.now() + 40 * 60_000)); // stays there: the focus and its break are over
     shell('input keyevent 224');
     shell('wm dismiss-keyguard');
   }
@@ -189,7 +189,6 @@ try {
   server.stop = next.stop;
   const { version } = await (await fetch(next.url + '/api/version')).json();
   page = await connect();
-  await page.run(`(() => { const k = 'body-doubling:' + location.pathname, v = JSON.parse(localStorage.getItem(k)); v.end = 0; localStorage.setItem(k, JSON.stringify(v)); location.reload(); })()`);
   await until('the new site', () => page.run(`document.querySelector('meta[name=nearo-version]').content === ${JSON.stringify(version)}`), 120_000);
   say('a changed site shows without reinstalling');
   console.log('timer now:', await page.run(`localStorage.getItem('body-doubling:' + location.pathname) + ' at ' + Date.now()`));
