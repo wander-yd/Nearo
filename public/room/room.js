@@ -53,9 +53,10 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
       if (!moves || settings.dressing === i) walkers[i].settle();
       const { pose, where, walks } = walkers[i].now(t);
       if (walks && moves) walking = true;
-      const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
+      const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: s.mood && pose === 'sit' ? s.mood : pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
       live.seat(i, { look: s.look, pose, mood, gesture: walks || pose === 'drink' || pose === 'sip' ? undefined : gesture }, where); // hands full on the way
     });
+    now.seats.forEach((s, i) => live.showOutdoor(i, s.plans !== 'out')); // out in their own coat and shoes
     live.showPot(now.seats.some(s => s.pose === 'cook'));
   }
 
@@ -70,7 +71,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
   }
   // Pictures come in layers: the empty room, then whoever sits in each chair.
   function drawPictures(a, enlarge) {
-    const names = [now.time, ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat ? 'cat' : s.look.hair}`)];
+    const names = [now.time, ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat || s.look.hair}`)];
     const images = names.map(sheet);
     if (!images.every(image => image.complete && image.naturalWidth)) return false;
     const i = ((Math.round((a - DIAGONAL) / STEP) % SHEET.angles) + SHEET.angles) % SHEET.angles, { width: w, height: h } = SHEET;
@@ -225,7 +226,8 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', lampOn, seats: [{ look, pose, free } or { cat: true, asleep }] }
+    // state: { time: 'day' | 'evening' | 'night', lampOn, seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans }] }
+    // plans: 'sleep' or 'out', what the friend who is away said they would do.
     // free: just here, so they may get up for a moment.
     show(state) {
       const next = JSON.stringify(state);

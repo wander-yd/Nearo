@@ -33,7 +33,7 @@ const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, 
 const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
 const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
-// who: { look, pose } for a person, { cat: true, asleep } for the cat, or null for an empty chair.
+// who: { look, pose } for a person, { cat: 'cat' or 'capybara', asleep, plans } for the cat, or null for an empty chair.
 // where: { at, turn, phase } while they are on their way, else their usual spot for that pose.
 export function seat(index, who, where) {
   const place = sitting[index], key = JSON.stringify(who), name = spotFor(index, who), { at, turn } = where ?? spots[name];

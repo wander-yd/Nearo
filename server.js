@@ -31,7 +31,7 @@ const sources = Object.entries({
   ...Object.fromEntries(['shapes', 'places', 'furniture', 'people', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
-  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat'].map(who => `${time}-${seat}-${who}`))])
+  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
   // The 3D library, straight from its package.
   '/vendor/three.module.js': ['../node_modules/three/build/three.module.js', 'text/javascript'],
@@ -62,7 +62,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing while no timer runs. Only the kind is ever
 // received or passed on; how long it has lasted stays in their own browser.
-const statuses = ['here', 'rest', 'eat', 'cook', 'phone', 'laptop'];
+const statuses = ['here', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out'];
 const cleanStatus = value => (statuses.includes(value) ? value : 'here');
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -366,8 +366,22 @@ function broadcast(room) {
       friend: friend
         ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, status: cleanStatus(friend.status) }
         : null,
+      left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     });
   }
+}
+
+// What people said they were off to do when they left, for whoever stays: room code -> person -> { status, at, name }.
+// Only in memory, for a day at most.
+const said = new Map();
+function remember(code, id, person) {
+  const left = said.get(code) ?? new Map(), status = cleanStatus(person.status);
+  left.delete(id);
+  left.set(id, { status, at: person.seen, name: person.name ?? '' });
+  while (left.size > 2) left.delete(left.keys().next().value);
+  said.delete(code);
+  if (left.size) said.set(code, left);
+  if (said.size > maxRooms) said.delete(said.keys().next().value);
 }
 
 function join(ws, code, id, phone) {
@@ -389,6 +403,8 @@ function join(ws, code, id, phone) {
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
   const previous = person.ws;
   person.ws = ws;
+  Object.assign(person, { id, code });
+  said.get(code)?.delete(id);
   person.phone = phone;
   person.away = false;
   room.set(id, person);
@@ -427,6 +443,7 @@ function join(ws, code, id, phone) {
     person.seen = Date.now();
     // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.
     if (person.phone && person.end > person.seen) person.away = true;
+    remember(code, id, person);
     broadcast(room);
   });
   broadcast(room);
@@ -445,6 +462,10 @@ setInterval(() => {
       if (!person.ws && Date.now() - person.seen > 60 * 60 * 1000) room.delete(id);
     }
     if (!room.size) rooms.delete(code);
+  }
+  for (const [code, left] of said) {
+    for (const [id, { at }] of left) if (Date.now() - at > 24 * 60 * 60 * 1000) left.delete(id);
+    if (!left.size) said.delete(code);
   }
 }, 10_000).unref();
 

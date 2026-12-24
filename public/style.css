@@ -59,7 +59,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-
 .person.wavable .hit { cursor: pointer; pointer-events: auto; }
 .person .bubble { position: absolute; left: -17px; bottom: 6px; width: 34px; height: 30px; display: grid; place-items: center; border-radius: 9px; background: #fffaf0; border: 2px solid #4a3240; font-size: 17px; line-height: 1; }
 .person .bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 7px; height: 7px; background: inherit; border: solid #4a3240; border-width: 0 2px 2px 0; transform: translateX(-50%) rotate(45deg); }
-.person[data-pet] .bubble, .person .heart, .person .wave-hand { display: none; }
+.person[data-pet]:not([data-said]) .bubble, .person .heart, .person .wave-hand { display: none; }
+/* What someone who is away said they would do: a dotted thought bubble over the animal. */
+.person[data-said] .bubble { bottom: 14px; background: #b9aeb4; border-style: dashed; }
+.person[data-said] .bubble::before, .person[data-said] .bubble::after { content: ''; position: absolute; left: 9px; bottom: -11px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #4a3240; background: #b9aeb4; transform: none; }
+.person[data-said] .bubble::after { left: 4px; bottom: -18px; width: 4px; height: 4px; }
 .person .wave-hand, .person .heart { position: absolute; left: 22px; bottom: 6px; font-size: 24px; line-height: 1; }
 .person .wave-hand { left: -48px; }
 .person[data-wave] .wave-hand, .person[data-heart] .heart { display: block; }

@@ -9,11 +9,12 @@ const strings = {
     pip: '小窗', invite: '复制我的链接', roomAria: '双人房间', reactMenu: '和朋友互动',
     wave: '挥手', heart: '送爱心', drink: '喝口水', you: '你', friend: '朋友', myName: '你的名字',
     youNamed: name => name + '（你）', namedHere: name => name + ' 在线',
-    statusAria: '你在做什么', statusHere: '在这里', statusRest: '休息', statusEat: '吃东西', statusCook: '煮饭', statusPhone: '玩手机', statusLaptop: '用电脑',
+    statusAria: '你在做什么', statusHere: '在这里', statusRest: '休息', statusEat: '吃东西', statusCook: '煮饭', statusPhone: '玩手机', statusLaptop: '用电脑', statusSleep: '去睡觉', statusOut: '出门',
     minutes: n => n + ' 分钟', hours: (h, m) => h + ' 小时' + (m ? ' ' + m + ' 分钟' : ''),
     focus: '专注中', break: '休息中', phone: '离开了页面',
     youTag: '（你）', startEarly: '提早开始专注',
-    pet: '小猫', petIdle: '陪着你', petFocus: '在你旁边睡觉', petBreak: '陪你玩', friendOffline: name => name + ' 离线',
+    pet: '小猫', cat: '吐司猫', capybara: '水豚', lookPet: '陪你的动物', petIdle: '陪着你', petFocus: '在你旁边睡觉', petBreak: '陪你玩', friendOffline: name => name + ' 离线', saidAt: (said, time) => ' · ' + said + ' · ' + time,
+    saidRest: '说要去休息', saidEat: '说要去吃东西', saidCook: '说要去煮饭', saidPhone: '说要玩手机', saidLaptop: '说要用电脑', saidSleep: '说要去睡觉', saidOut: '说要出门',
     timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
     together: '🔗 一起专注中', pipNote: '正在小窗中显示', pipBack: '收回',
     join: '加入朋友的番茄钟', hint: '专注时保持这个页面开着', linkLabel: '你的链接',
@@ -53,11 +54,12 @@ const strings = {
     pip: 'Mini window', invite: 'Copy my link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
     wave: 'Wave', heart: 'Send a heart', drink: 'Take a sip', you: 'You', friend: 'Friend', myName: 'Your name',
     youNamed: name => name + ' (you)', namedHere: name => name + ' is here',
-    statusAria: 'What you are doing', statusHere: 'Here', statusRest: 'Resting', statusEat: 'Eating', statusCook: 'Cooking', statusPhone: 'On the phone', statusLaptop: 'On the laptop',
+    statusAria: 'What you are doing', statusHere: 'Here', statusRest: 'Resting', statusEat: 'Eating', statusCook: 'Cooking', statusPhone: 'On the phone', statusLaptop: 'On the laptop', statusSleep: 'Off to bed', statusOut: 'Heading out',
     minutes: n => n + ' min', hours: (h, m) => h + ' h' + (m ? ' ' + m + ' min' : ''),
     focus: 'Focusing', break: 'On a break', phone: 'Stepped away',
     youTag: '(you)', startEarly: 'Start focus now',
-    pet: 'Kitty', petIdle: 'Keeping you company', petFocus: 'Napping beside you', petBreak: 'Playing with you', friendOffline: name => name + ' is offline',
+    pet: 'Kitty', cat: 'Toast cat', capybara: 'Capybara', lookPet: 'Who keeps you company', petIdle: 'Keeping you company', petFocus: 'Napping beside you', petBreak: 'Playing with you', friendOffline: name => name + ' is offline', saidAt: (said, time) => ' · ' + said + ' · ' + time,
+    saidRest: 'said: resting', saidEat: 'said: eating', saidCook: 'said: cooking', saidPhone: 'said: on the phone', saidLaptop: 'said: on the laptop', saidSleep: 'said: off to bed', saidOut: 'said: heading out',
     timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
     together: '🔗 Focusing together', pipNote: 'Showing in the mini window', pipBack: 'Bring back',
     join: 'Join their timer', hint: 'Keep this page open while you focus', linkLabel: 'Your link',
@@ -504,7 +506,7 @@ function stateFor(deadline, now) {
 }
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop' };
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
 const cleanStatus = value => (Object.hasOwn(statusLabels, value ?? '') ? value : 'here');
 
 function elapsed(ms) {
@@ -832,7 +834,7 @@ byId('view').addEventListener('click', () => {
 showViewSettings();
 
 const bubbleFor = { focus: '📖', break: '☕', phone: '📱', away: '🚶' };
-const statusBubbles = { here: '🙂', rest: '🛋️', eat: '🍜', cook: '🍲', phone: '📱', laptop: '💻' };
+const statusBubbles = { here: '🙂', rest: '🛋️', eat: '🍜', cook: '🍲', phone: '📱', laptop: '💻', sleep: '🌙', out: '🧳' };
 
 // Cached up front: these nodes move into the floating window and back.
 const seats = [0, 1].map(index => ({
@@ -863,7 +865,9 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop' };
+const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
+const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
+let left = null; // what the friend said when they left: { status, at, name }
 const shown = [null, null]; // per seat, for the room
 
 const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of their status
@@ -879,7 +883,7 @@ function updateSeat(index, name, state, status, time = '') {
   const idle = state === 'idle';
   const pose = idle && status === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status === 'here' };
+  shown[index] = { pose: idle ? poses[status] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status === 'here', mood: idle && status === 'sleep' ? 'sleepy' : undefined };
   setText(bubble, Date.now() < drinksUntil[index] ? '🥤' : idle ? statusBubbles[status] : bubbleFor[state]);
   setText(nameEl, name);
   setText(statusEl, t(idle ? statusLabels[status] : state));
@@ -889,18 +893,23 @@ function updateSeat(index, name, state, status, time = '') {
   setText(left, time);
 }
 
-// While the friend is away, a cat sits in their chair and follows your state.
+// While the friend is away, your animal sits in their chair and follows your state.
+// If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, name, status, left, sub, seat: card } = seats[index];
+  const { scene, name, status, left: timeLeft, sub, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
-  shown[index] = { cat: true, asleep: state === 'focus' };
+  const said = left?.status in saidLabels ? left.status : '';
+  if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
+  if (said) setText(seats[index].bubble, statusBubbles[said]);
+  shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
-  setText(name, t('pet'));
+  setText(name, t(myPet() === 'cat' ? 'pet' : 'capybara'));
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
-  sub.hidden = !friendName;
-  if (friendName) setText(sub, t('friendOffline', friendName));
-  left.hidden = true;
+  const away = friendName || (said && t('friend'));
+  sub.hidden = !away;
+  if (away) setText(sub, t('friendOffline', away) + (said ? t('saidAt', t(saidLabels[said]), new Date(left.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : ''));
+  timeLeft.hidden = true;
 }
 
 // In the room a new version waits while you focus or use the mini window.
@@ -935,8 +944,8 @@ function render() {
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
   if (friendHere) updateSeat(1 - seat, cleanName(friend?.name) || lastFriendName() || t('friend'), friendState, cleanStatus(friend.status), friendLeft);
-  else updatePet(1 - seat, state, cleanName(friend?.name) || lastFriendName());
-  for (const index of friendHere ? [0, 1] : [seat]) delete seats[index].scene.dataset.pet;
+  else updatePet(1 - seat, state, cleanName(friend?.name) || cleanName(left?.name) || lastFriendName());
+  for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   if (friend) nameFromFriend(cleanName(friend.name));
   applyLook(seat, myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
@@ -1114,7 +1123,8 @@ const statusButtons = [...statusRow.querySelectorAll('button')];
 let myStatus = { kind: 'here', since: Date.now() };
 try {
   const kept = JSON.parse(localStorage.getItem(statusKey));
-  if (Number.isSafeInteger(kept?.since)) myStatus = { kind: cleanStatus(kept.kind), since: Math.min(kept.since, Date.now()) };
+  if (Number.isSafeInteger(kept?.since) && !['sleep', 'out'].includes(kept.kind)) myStatus = // opening the page again means you are back
+    { kind: cleanStatus(kept.kind), since: Math.min(kept.since, Date.now()) };
 } catch {}
 
 // A sip is a moment, not a status: you keep doing what you were doing.
@@ -1152,6 +1162,15 @@ function applyLook(index, look) {
   seats[index].seat.style.setProperty('--dot', colour);
 }
 
+// The animal that sits with you while the friend is away. It is yours, whichever seat you have.
+const petKey = 'body-doubling:pet';
+const pets = ['cat', 'capybara'];
+let pickedPet = null;
+try { pickedPet = localStorage.getItem(petKey); } catch {}
+function myPet() {
+  return pets.includes(pickedPet) ? pickedPet : wearing().hair === 'long' ? 'capybara' : 'cat';
+}
+
 const lookPanel = byId('look-panel');
 // One row of choices: the part of the look it changes, its label, and each choice as [value, text or colour].
 const lookRows = [
@@ -1163,6 +1182,7 @@ const lookRows = [
   ['shirt', 'lookShirt', shirts.map((colour, i) => [i, 'shirt' + i, colour])],
   ['hood', 'lookHood', [[true, 'hoodUp'], [false, 'hoodDown']]],
   ['extras', 'lookExtras', extras.map(name => [name, name])],
+  ['pet', 'lookPet', pets.map(name => [name, name])], // not part of the look: kept on this device
 ];
 const lookButtons = lookRows.flatMap(([part, label, choices]) => {
   const row = document.createElement('div'), title = document.createElement('span'), list = document.createElement('div');
@@ -1190,7 +1210,7 @@ function showLookChoice() {
   const look = wearing();
   for (const { button, part, value } of lookButtons) {
     if (part === 'preset') continue; // a starting point, not something you wear
-    const on = part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
+    const on = part === 'pet' ? value === myPet() : part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
     button.setAttribute('aria-pressed', String(on));
     if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
   }
@@ -1208,6 +1228,12 @@ byId('look-done').addEventListener('click', () => { dress(false); byId('look').f
 lookPanel.addEventListener('click', event => {
   const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
   if (!choice) return;
+  if (choice.part === 'pet') {
+    pickedPet = choice.value;
+    try { localStorage.setItem(petKey, pickedPet); } catch {}
+    render();
+    return showLookChoice();
+  }
   const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
   const look = wearing();
   if (part === 'slot') savedLooks = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
@@ -1222,6 +1248,7 @@ lookPanel.addEventListener('click', event => {
   showLookChoice();
 });
 
+let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
 function connect() {
   const url = new URL(location.pathname, location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1230,6 +1257,7 @@ function connect() {
   ws = new WebSocket(url);
   ws.addEventListener('open', () => {
     retry = 1000;
+    met = false;
     publish();
   });
   ws.addEventListener('message', event => {
@@ -1241,8 +1269,10 @@ function connect() {
         seat = message.seat;
         if (!lookPanel.hidden) dress(true);
       }
-      const came = friend && !friend.online && message.friend?.online;
+      const came = met && !friend?.online && message.friend?.online;
+      met = true;
       friend = message.friend;
+      left = message.left ?? null;
       if (came) room.react(seat, 'surprised');
       render();
     } else if (message.type === 'react') {
