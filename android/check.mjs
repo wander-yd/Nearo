@@ -1,0 +1,240 @@
+// Checks the Android app on a running emulator, against this repo's server.
+// Usage: node android/check.mjs <version 1 debug apk> <version 2 debug apk>
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import { copyApp, output, roomPath, sleep, startServer } from '../test/helpers.js';
+
+const [first, second] = process.argv.slice(2);
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1e8, timeout: 60_000 });
+const shell = command => adb('shell', command);
+const shot = name => writeFileSync(join(output, 'android-' + name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8, timeout: 30_000 }));
+const say = text => console.log('ok - ' + text);
+// The rest still runs when one part fails, so one run shows every problem.
+const failures = [];
+async function part(name, check) {
+  try { await check(); say(name); } catch (error) { failures.push(name); try { shot('failed-' + failures.length); } catch {} console.log('not ok - ' + name + '\n' + error.stack); }
+}
+async function until(label, check, timeout = 60_000) {
+  for (const stop = Date.now() + timeout; Date.now() < stop; await sleep(500)) {
+    try { const value = await check(); if (value) return value; } catch {}
+  }
+  try { shot('failed'); } catch {}
+  throw new Error('timed out waiting for: ' + label);
+}
+const onTop = () => /topResumedActivity.*app\.nearo/.test(shell('dumpsys activity activities'));
+const appVersion = () => /versionCode=(\d+)/.exec(shell('dumpsys package app.nearo'))[1];
+
+// How far the page starts below the top of the screen; measured once, with no keyboard open.
+let top = 0;
+
+// Talks to the page inside the app through its debugging socket.
+async function connect() {
+  const pid = await until('the app to run', () => shell('pidof app.nearo').trim());
+  adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + pid);
+  const target = await until('the page', async () => (await (await fetch('http://localhost:9333/json', { signal: AbortSignal.timeout(5000) })).json()).find(item => item.type === 'page'));
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.on('open', resolve); socket.on('error', reject); });
+  let id = 0;
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const own = ++id;
+    const listen = data => {
+      const message = JSON.parse(data);
+      if (message.id !== own) return;
+      socket.off('message', listen);
+      message.error ? reject(new Error(message.error.message)) : resolve(message.result);
+    };
+    socket.on('message', listen);
+    setTimeout(() => { socket.off('message', listen); reject(new Error('no answer from the page')); }, 15_000).unref();
+    socket.send(JSON.stringify({ id: own, method, params }));
+  });
+  const run = async expression => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: false });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  const tap = async selector => {
+    const { x, y } = await run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: (r.x + r.width / 2) * devicePixelRatio, y: (r.y + r.height / 2) * devicePixelRatio + ${top} }; })()`);
+    // A real finger, so that keyboard focus and "was this a tap?" are real too.
+    shell(`input tap ${Math.round(x)} ${Math.round(y)}`);
+    await sleep(700);
+  };
+  return { run, tap, close: () => socket.close() };
+}
+
+const app = copyApp();
+// The emulator has no graphics chip and dies drawing the 3D room, so the room
+// shows its stored pictures here. The 3D room needs a real phone.
+const index = join(app.dir, 'public/index.html');
+writeFileSync(index, readFileSync(index, 'utf8').replace('<script type="module"', "<script>window.roomForce = 'pictures'; window.keepControls = true;</script>\n  $&"));
+const server = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
+let page;
+try {
+  // Root only to move the clock: nobody waits 25 minutes here.
+  adb('root');
+  await sleep(2000);
+  adb('wait-for-device');
+  shell('settings put global auto_time 0');
+  shell('settings put global hide_error_dialogs 1'); // the slow emulator complains about its own apps
+  adb('reverse', 'tcp:3000', 'tcp:3000');
+  for (const name of ['com.android.chrome', 'org.chromium.webview_shell']) { try { shell('pm disable-user --user 0 ' + name); } catch {} }
+  const browsers = shell('cmd package query-activities -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com');
+  assert.match(browsers, /No activities found/, 'no browser is left on the phone');
+  // The size of the phone it is for (POCO M5), at half the pixels.
+  shell('wm size 540x1204');
+  shell('wm density 220');
+  adb('install', '-r', first);
+  shell('pm grant app.nearo android.permission.POST_NOTIFICATIONS');
+  shell('am start -W -n app.nearo/.MainActivity');
+  page = await connect();
+  await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
+  await sleep(1500);
+  await page.run(`addEventListener('pointerdown', event => { window.probe = event.clientY * devicePixelRatio; }, { once: true })`);
+  shell('input tap 270 1050');
+  top = Math.round(1050 - await until('the first tap', () => page.run('window.probe')));
+  console.log('the page starts', top, 'pixels down');
+  assert.ok(top >= 0 && top < 200, 'a sensible top: ' + top);
+  shot('1-code');
+  say('starts without any browser on the phone, at the 8-digit code');
+
+  // A browser's account with one room, then its code typed into the app.
+  const path = roomPath();
+  const made = await fetch(server.url + '/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ self: 'a'.repeat(32), rooms: [{ code: path.slice(3), id: 'b'.repeat(32), name: 'Test', last: Date.now() }] }) });
+  const { token } = await made.json();
+  assert.ok(token, 'an account: ' + made.status);
+  const { code } = await (await fetch(server.url + '/api/pair', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })).json();
+  await page.tap('#pair-input');
+  shell('input text ' + code);
+  await until('the typed code', () => page.run(`document.getElementById('pair-input').value.replace(/\\D/g, '').length === 8`), 10_000);
+  shot('1-typing');
+  await page.tap('#pair-submit');
+  await until('the linked room list', () => page.run(`location.search === '?list' && document.querySelectorAll('#room-list li').length > 0`));
+  say('linking with the code works');
+
+  await page.run(`location.href = ${JSON.stringify(path)}`);
+  await until('the room', () => page.run(`location.pathname === ${JSON.stringify(path)} && !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== ''`));
+  await sleep(6000);
+  shot('2-room');
+  say('the room opens');
+
+  await part('links outside Nearo, target=_blank too, never load in it', async () => {
+  for (const href of ['https://example.com/', 'https://drive.google.com/drive/folders/x', 'obsidian://open?vault=x']) {
+    await page.run(`(() => { document.getElementById('test-link')?.remove(); const a = Object.assign(document.createElement('a'), { id: 'test-link', href: ${JSON.stringify(href)}, target: '_blank', rel: 'noopener noreferrer', textContent: 'link' }); a.style = 'position:fixed;top:40%;left:40%;z-index:99999;padding:20px;background:red'; document.body.append(a); })()`);
+    await page.tap('#test-link');
+    await sleep(1500);
+    assert.equal(await page.run('location.pathname'), path, href);
+    assert.ok(onTop(), 'Nearo stays on screen after ' + href);
+    if (href.includes('drive')) shot('3-no-app');
+  }
+  await page.run(`document.getElementById('test-link').remove()`);
+  });
+
+  await part('paste works', async () => {
+  // Outside the room's stage, so its own tap handling stays out of this.
+  await page.run(`(() => { const i = Object.assign(document.createElement('input'), { id: 'test-paste' }); i.style = 'position:fixed;top:40%;left:10%;z-index:99999;font-size:20px'; document.body.append(i); })()`);
+  await page.tap('#test-paste');
+  shell('input text nearo-paste');
+  await until('typing in the field', () => page.run(`document.getElementById('test-paste').value === 'nearo-paste'`), 8000);
+  shell('input keycombination 113 29'); // select all
+  shell('input keycombination 113 31'); // copy
+  await sleep(500);
+  await page.run(`document.getElementById('test-paste').value = ''`);
+  shell('input keycombination 113 50'); // paste
+  try { await until('the pasted text', () => page.run(`document.getElementById('test-paste').value === 'nearo-paste'`), 8000); }
+  catch (error) { console.log('field:', await page.run(`JSON.stringify([document.activeElement.id, document.hasFocus(), document.getElementById('test-paste').value])`)); throw error; }
+  finally { await page.run(`document.getElementById('test-paste').remove()`); }
+  shell('input keyevent 111'); // puts the keyboard away
+  await sleep(700);
+  });
+  await page.run(`localStorage.setItem('nearo:album', 'kept')`);
+
+  try {
+  await part('a locked, sleeping phone still tells that the timer ended', async () => {
+  const focusing = () => page.run(`JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end > Date.now()`);
+  await page.tap('#start'); // the first tap may only bring the buttons back
+  if (!await focusing()) await page.tap('#start');
+  await until('focus', focusing, 10_000);
+  await sleep(1500);
+  console.log('screen kept on while focusing:', /KEEP_SCREEN_ON/.test(shell('dumpsys window windows')));
+  shell('input keyevent 223'); // screen off
+  await until('the alarm to be set', () => /app\.nearo/.test(shell('dumpsys alarm')), 10_000);
+  console.log('next alarm:', shell('dumpsys alarm | grep -A4 "Next alarm clock"').trim());
+  shell('dumpsys deviceidle force-idle');
+  shell('cmd alarm set-time ' + (Date.now() + 24.9 * 60_000)); // almost the end of the 25 minutes
+  await until('the notification', () => /NotificationRecord.*app\.nearo/.test(shell('dumpsys notification --noredact')), 40_000);
+  shell('dumpsys deviceidle unforce');
+  shell('input keyevent 224');
+  await sleep(1500);
+  shot('4-locked');
+  shell('wm dismiss-keyguard');
+  await sleep(1500);
+  shell('am start -n app.nearo/.MainActivity');
+  await until('the notification to go away', () => !/NotificationRecord.*app\.nearo/.test(shell('dumpsys notification --noredact')), 10_000);
+  });
+  } finally {
+    shell('dumpsys deviceidle unforce');
+    shell('cmd alarm set-time ' + (Date.now() + 40 * 60_000)); // stays there: the focus and its break are over
+    shell('input keyevent 224');
+    shell('wm dismiss-keyguard');
+  }
+
+  // The site changes: the open app shows it by itself. The app has a new version: it installs itself.
+  page.close();
+  await server.stop();
+  mkdirSync(join(app.dir, 'public/app'), { recursive: true });
+  copyFileSync(second, join(app.dir, 'public/app/nearo.apk'));
+  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 2 }');
+  const next = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
+  server.stop = next.stop;
+  const { version } = await (await fetch(next.url + '/api/version')).json();
+  page = await connect();
+  await until('the new site', () => page.run(`document.querySelector('meta[name=nearo-version]').content === ${JSON.stringify(version)}`), 120_000);
+  say('a changed site shows without reinstalling');
+  console.log('timer now:', await page.run(`localStorage.getItem('body-doubling:' + location.pathname) + ' at ' + Date.now()`));
+  page.close();
+  shell('am force-stop app.nearo');
+  shell('am start -W -n app.nearo/.MainActivity');
+  await sleep(8000);
+  console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
+  assert.equal(appVersion(), '1', 'nothing is installed while Nearo is on screen');
+  // The first time, Android wants to know whether Nearo may install apps: it asks when Nearo is next opened.
+  shell('input keyevent 3'); // home
+  await until('Android to ask', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
+  assert.equal(appVersion(), '1');
+  shell('am start -n app.nearo/.MainActivity');
+  await until('its question on screen', () => /topResumedActivity.*packageinstaller/i.test(shell('dumpsys activity activities')), 15_000);
+  await sleep(1500);
+  shot('5-question');
+  say('the first update asks once');
+  // Once allowed, updates need no tap.
+  shell('am force-stop app.nearo');
+  shell('appops set app.nearo REQUEST_INSTALL_PACKAGES allow');
+  shell('am start -W -n app.nearo/.MainActivity');
+  await until('the download', () => /update\.apk/.test(shell('run-as app.nearo ls cache')), 20_000);
+  shell('input keyevent 3');
+  await until('version 2', () => appVersion() === '2', 40_000);
+  say('after that, the app updates itself without a tap');
+  shell('am start -W -n app.nearo/.MainActivity');
+  page = await connect();
+  await until('the page after the update', () => page.run(`document.readyState === 'complete' && location.pathname !== '/pair'`));
+  assert.equal(await page.run(`localStorage.getItem('nearo:album')`), 'kept');
+  assert.ok(await page.run(`!!localStorage.getItem('body-doubling:self')`));
+  await sleep(4000);
+  shot('6-updated');
+  say('and kept its storage');
+  assert.deepEqual(failures, []);
+} catch (error) {
+  console.log(error.stack);
+  try { console.log(shell('dumpsys package installs | head -12'), shell('logcat -d -s Nearo'), shell('dumpsys activity activities | grep -iE "resumed|app.nearo" | head -20')); } catch {}
+  try { shot('failed'); } catch {}
+  try { console.log('page:', await page.run(`location.href + ' | ' + document.body.innerText.slice(0, 600)`)); } catch {}
+  try { console.log(adb('logcat', '-d').split('\n').filter(line => /nearo|PackageInstaller|AndroidRuntime/i.test(line) && !/ziparchive|AppsFilter/.test(line)).slice(-120).join('\n')); } catch {}
+  process.exitCode = 1;
+} finally {
+  page?.close();
+  await Promise.race([server.stop(), sleep(5000)]);
+  app.remove();
+  process.exit();
+}

@@ -46,6 +46,11 @@ const sources = Object.entries({
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
+  // Lets the Android app open Nearo links tapped in other apps.
+  '/.well-known/assetlinks.json': ['assetlinks.json', 'application/json'],
+  // The Android app itself, and the version it compares itself with.
+  '/app/version.json': ['app/version.json', 'application/json'],
+  '/app/nearo.apk': ['app/nearo.apk', 'application/vnd.android.package-archive'],
   // The 3D library, straight from its package.
   '/vendor/three.module.js': ['../node_modules/three/build/three.module.js', 'text/javascript'],
   '/vendor/three.core.js': ['../node_modules/three/build/three.core.js', 'text/javascript'],

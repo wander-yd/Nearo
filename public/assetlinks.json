@@ -1,0 +1,4 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": { "namespace": "android_app", "package_name": "app.nearo", "sha256_cert_fingerprints": ["D2:A8:CC:57:ED:5B:44:36:A6:60:CB:2F:1C:28:01:4B:9B:2F:15:4F:01:AE:44:86:8D:63:A2:FA:DE:BA:6C:C3"] }
+}]
