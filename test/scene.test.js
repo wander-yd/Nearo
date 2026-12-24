@@ -67,12 +67,11 @@ const parts = {
     for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
   },
   'every look': async add => {
-    const { cleanLook, extras, hairColours, hairs, heights, hoodEars, shirts, tops } = await import('/looks.js');
+    const { cleanLook, extras, hairColours, hairs, hoodEars, shirts, tops } = await import('/looks.js');
     // A hood hides all of a ponytail and a bun, so under it they are the same as a bob.
     for (const hair of hairs) for (const hood of ['pony', 'bun'].includes(hair) ? [false] : [false, true]) add([hair, hood].join(' '), { look: cleanLook({ hair, hood, shirt: 0 }), pose: 'sit' });
     for (const top of tops.slice(1)) add(top, { look: cleanLook({ hair: 'short', top, shirt: 0 }), pose: 'sit' });
     for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: hoodEars.includes(extra), extras: [extra] }), pose: 'sit' });
-    for (const hair of hairs) for (const fringe of heights) for (const face of heights) if (fringe !== 'low' || face !== 'low') add([hair, fringe, face].join(' '), { look: cleanLook({ hair, fringe, face, shirt: 0 }), pose: 'sit' });
     hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
     for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
   },
@@ -121,6 +120,11 @@ const parts = {
     }
   },
 };
+// Every hair with every height of fringe and face, in three parts because there are so many.
+for (const third of [0, 1, 2]) parts[`every fringe and face, ${third + 1} of 3`] = `async add => {
+  const { cleanLook, hairs, heights } = await import('/looks.js');
+  for (const hair of hairs.filter((_, i) => i % 3 === ${third})) for (const fringe of heights) for (const face of heights) add([hair, fringe, face].join(' '), { look: cleanLook({ hair, fringe, face, shirt: 0 }), pose: 'sit' });
+}`;
 for (const [name, part] of Object.entries(parts)) test(name + ': each draws and looks different', { timeout: 120_000 }, async () => {
   const page = await newUser(withGl);
   await page.route('**/__room', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));

@@ -13,7 +13,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 using winrt::Windows::Data::Json::JsonValueType;
 
-static const long long FOCUS = 25 * 60000, BREAK = 5 * 60000;
+static const long long BREAK = 5 * 60000;
 static wstring server = L"https://nearo-app.onrender.com";
 
 static std::string utf8(const wstring &text) {
@@ -242,22 +242,19 @@ static void claim(const wstring &digits) { // answers with SAID_CLAIM: the statu
 }
 
 // ---- what both of you are doing
-struct Status { const wchar_t *kind, *emoji, *name, *pose, *said; };
+struct Status { const wchar_t *kind, *emoji, *name, *said; };
 static const Status statuses[] = { // as in public/status.js and app.js
-  { L"here", L"🙂", L"在這裡", L"sit", L"" }, { L"rest", L"🛋️", L"休息", L"rest", L"說要去休息" }, { L"eat", L"🍜", L"吃東西", L"eat", L"說要去吃東西" },
-  { L"cook", L"🍲", L"煮飯", L"cook", L"說要去煮飯" }, { L"phone", L"📱", L"玩手機", L"phone", L"說要玩手機" }, { L"laptop", L"💻", L"用電腦", L"laptop", L"說要用電腦" },
-  { L"sleep", L"🌙", L"去睡覺", L"sit", L"說要去睡覺" }, { L"out", L"🧳", L"出門", L"sit", L"說要出門" },
+  { L"here", L"🙂", L"在這裡", L"" }, { L"rest", L"🛋️", L"休息", L"說要去休息" }, { L"eat", L"🍜", L"吃東西", L"說要去吃東西" },
+  { L"cook", L"🍲", L"煮飯", L"說要去煮飯" }, { L"phone", L"📱", L"玩手機", L"說要玩手機" }, { L"laptop", L"💻", L"用電腦", L"說要用電腦" },
+  { L"sleep", L"🌙", L"去睡覺", L"說要去睡覺" }, { L"out", L"🧳", L"出門", L"說要出門" },
 };
-static const wchar_t *poseFor(const wstring &emoji) { // of a status someone wrote: ownPose in public/status.js
-  if (emoji == L"📚" || emoji == L"📖") return L"read";
-  return emoji == L"☕" || emoji == L"🍵" || emoji == L"🧋" ? L"drink" : L"sit";
-}
 struct Person {
   long long end = 0, up = 0, rest = BREAK; // as in public/turns.js: up is when a focus without a set length began
-  wstring status = L"here", emoji, words, name, look; // emoji and words: their own status; look: as JSON, or empty
+  wstring status = L"here", emoji, words, name, look, pet; // emoji and words: their own status; look and pet: as JSON, or empty
   bool away = false, online = false, later = true;
 };
 static Person me, mate;
+static wstring decor; // how the home is furnished, as JSON, or empty
 static bool mateHere = false, matePresent = false, pageOpen = false, firstNews = true, unsent = false;
 static bool mateLeft = false; // they said what they were off to do, in `mate`
 static long long leftAt = 0, clockOff = 0;
@@ -298,10 +295,9 @@ static wstring mateName() { return mate.name.empty() ? L"對方" : mate.name; }
 // One seat of the scene, as page/desk.js wants it.
 static wstring seatOf(const Person &who) {
   Timer timer = timerOf(who);
-  const wchar_t *pose = timer == FOCUSING ? (who.away ? L"phone" : L"focus") : timer == RESTING ? L"stretch" : who.status == L"custom" ? poseFor(who.emoji) : statusNamed(who.status).pose;
-  wstring text = L"{\"look\":" + (who.look.empty() ? L"null" : who.look) + L",\"pose\":\"" + pose + L"\"";
-  if (timer == IDLE && who.status == L"here" && !saver) text += L",\"free\":true"; // may get up for a walk
-  if (timer == IDLE && who.status == L"sleep") text += L",\"mood\":\"sleepy\"";
+  const wchar_t *state = timer == FOCUSING ? (who.away ? L"phone" : L"focus") : timer == RESTING ? L"break" : L"idle";
+  wstring text = L"{\"look\":" + (who.look.empty() ? L"null" : who.look) + L",\"state\":\"" + state + L"\"";
+  if (timer == IDLE) text += L",\"kind\":" + inQuotes(who.status) + (who.status == L"custom" ? L",\"emoji\":" + inQuotes(who.emoji) : L"");
   return text + L"}";
 }
 static wstring sceneNow(const wstring &time) {
@@ -311,11 +307,11 @@ static wstring sceneNow(const wstring &time) {
   if (matePresent) other = seatOf(mate);
   else {
     if (mateLeft && (mate.status == L"sleep" || mate.status == L"out")) plans = mate.status;
-    other = wstring(L"{\"pet\":true,\"asleep\":") + (asleep || plans == L"sleep" ? L"true" : L"false") + L",\"plans\":\"" + plans + L"\"}";
+    other = wstring(L"{\"pet\":true,\"mine\":") + (me.pet.empty() ? L"null" : me.pet) + L",\"asleep\":" + (asleep || plans == L"sleep" ? L"true" : L"false") + L",\"plans\":\"" + plans + L"\"}";
   }
   bool lamp = time != L"day" || mine == FOCUSING || (matePresent && timerOf(mate) == FOCUSING);
   wstring own = seatOf(me);
-  return L"{\"time\":\"" + time + L"\",\"lampOn\":" + (lamp ? L"true" : L"false") + L",\"seats\":[" + (seat ? other : own) + L"," + (seat ? own : other) + L"]}";
+  return L"{\"time\":\"" + time + L"\",\"lampOn\":" + (lamp ? L"true" : L"false") + L",\"decor\":" + (decor.empty() ? L"null" : decor) + L",\"seats\":[" + (seat ? other : own) + L"," + (seat ? own : other) + L"]}";
 }
 
 static void readPerson(const JsonObject &from, Person &who) {
@@ -326,10 +322,12 @@ static void readPerson(const JsonObject &from, Person &who) {
   if (JsonObject custom = partOf(from, L"custom")) { who.emoji = textIn(custom, L"emoji"); who.words = textIn(custom, L"words"); }
   if (from.HasKey(L"name")) who.name = textIn(from, L"name");
   if (from.HasKey(L"look")) { JsonObject look = partOf(from, L"look"); who.look = look ? wstring(look.Stringify()) : L""; }
+  if (from.HasKey(L"pet")) { JsonObject pet = partOf(from, L"pet"); who.pet = pet ? wstring(pet.Stringify()) : L""; }
   who.away = yesIn(from, L"away");
   who.online = yesIn(from, L"online");
   if (from.HasKey(L"later")) who.later = yesIn(from, L"later");
 }
+static void readDecor(const JsonObject &from) { if (JsonObject one = partOf(from, L"decor")) decor = one.Stringify(); }
 static wstring turnOf(const Person &who) { return L"\"end\":" + std::to_wstring(who.end) + L",\"up\":" + std::to_wstring(who.up) + L",\"rest\":" + std::to_wstring(who.rest); }
 static wstring customOf(const Person &who) { return who.emoji.empty() ? L"null" : L"{\"emoji\":" + inQuotes(who.emoji) + L",\"words\":" + inQuotes(who.words) + L"}"; }
 
@@ -338,13 +336,13 @@ static wstring mineFile() { return folder + L"\\me.json"; }
 static void keepMine() {
   static wstring kept;
   wstring text = L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + customOf(me) + L",\"name\":" + inQuotes(me.name)
-    + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"mate\":" + inQuotes(mate.name) + L"}";
+    + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"pet\":" + (me.pet.empty() ? L"null" : me.pet) + L",\"decor\":" + (decor.empty() ? L"null" : decor) + L",\"mate\":" + inQuotes(mate.name) + L"}";
   if (text != kept && writeFile(mineFile(), utf8(text))) kept = text;
 }
 static void backAgain() { if (me.status == L"sleep" || me.status == L"out") me.status = L"here"; } // starting it means you are here
 static void readMine() {
   JsonObject kept = nullptr;
-  if (JsonObject::TryParse(wide(readFile(mineFile())), kept)) { readPerson(kept, me); mate.name = textIn(kept, L"mate"); }
+  if (JsonObject::TryParse(wide(readFile(mineFile())), kept)) { readPerson(kept, me); mate.name = textIn(kept, L"mate"); readDecor(kept); }
   if (me.status.empty()) me.status = L"here";
   me.later = true;
   backAgain();

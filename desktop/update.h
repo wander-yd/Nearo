@@ -10,6 +10,7 @@
 enum { SAID_UPDATE = SAID_CLAIM + 1 }; // to `ears`: a checked new program is waiting in updateFile()
 static HANDLE lookNow; // set to look for a new version at once
 static bool updateReady = false;
+static wstring roomGot; // the newest room that was fetched; used by the thread below once it runs
 
 static wstring updateFile() { return folder + L"\\update.exe"; }
 static wstring ownFile() {
@@ -70,6 +71,13 @@ static void keepUpToDate() {
             if (writeFile(updateFile(), program)) tell(SAID_UPDATE, build);
           }
         }
+      }
+    } catch (...) {}
+    try {
+      std::string text;
+      if (fetchFile(L"/app/room.json?have=" + roomGot, text, 20 << 20)) { // no answer when it is the same one
+        wstring hash = readRoom(text, nullptr);
+        if (!hash.empty() && writeFile(roomFile(), text)) tell(SAID_ROOM, 0, roomGot = hash);
       }
     } catch (...) {}
     WaitForSingleObject(lookNow, 6 * 3600 * 1000);

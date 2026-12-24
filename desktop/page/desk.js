@@ -2,11 +2,15 @@
 // and the connection to Nearo; it talks to this page in short text messages:
 //   in:  "turn <angle>", "scene <json>", "react <seat> <wave|heart|drink|surprised>", "opacity <0 to 1>"
 //   out: "size <width> <height>" in room pixels, "mask <columns> <rows> <bits>" where something is drawn,
-//        "picture <key> <base64>" for power saving, "ready"
-// A scene: { time, lampOn, seats: [{ look, pose, free, mood } or { pet: true, asleep, plans }] }. A look is null
-// until someone picks one.
-import { DIAGONAL, FULL, STEP, seats as usual, spots } from '/room/places.js';
+//        "heads <x> <y> <x> <y>" just above both heads in room pixels, "picture <key> <base64>" for power saving
+//        (a PNG with the heads of all its sides written behind it), "ready"
+// A scene: { time, lampOn, decor, seats: [{ look, state, kind, emoji } (see poseOf in status.js) or { pet: true, mine, asleep, plans }] }. A look, and
+// mine (your animal, as pets.js keeps it), is null until someone picks one.
+import { camera, DIAGONAL, FULL, overHead, project, seats as usual, spotFor, spots, STEP } from '/room/places.js';
 import { cleanLook } from '/looks.js';
+import { cleanPet, styleOf } from '/pets.js';
+import { cleanDecor } from '/decor.js';
+import { poseOf } from '/status.js';
 
 const { look, saver, key } = desk, duo = look === 'duo';
 const wrap = document.getElementById('room'), canvas = wrap.querySelector('canvas');
@@ -14,13 +18,23 @@ const tell = text => (window.chrome?.webview ? window.chrome.webview.postMessage
 let asked = desk.scene, room = null, view = null;
 
 function scene() {
-  const now = new Date(), { time, lampOn, seats } = JSON.parse(asked);
+  const now = new Date(), { time, lampOn, decor, seats } = JSON.parse(asked);
   const looks = seats.map((who, i) => cleanLook(who.look) ?? usual[i].look);
+  const animal = (who, i) => { // as the site picks it
+    const pet = cleanPet(who.mine) ?? { animal: looks[1 - i].hair === 'long' ? 'capybara' : 'cat', styles: {} };
+    return { cat: pet.animal, style: styleOf(pet), asleep: who.asleep, plans: who.plans };
+  };
+  const person = (who, i) => {
+    const does = poseOf(who.state, who);
+    if (saver) does.free = false; // only one picture
+    if (duo) Object.assign(does, { free: false, pose: { cook: 'eat', out: 'sit' }[does.pose] ?? does.pose }); // no floor, no fire, no door
+    return { ...does, look: looks[i] };
+  };
   return {
-    time, lampOn, weather: 'clear', clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5,
+    time, lampOn, decor: cleanDecor(decor), weather: 'clear', clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5,
     seats: seats.map((who, i) => who.pet
-      ? { cat: looks[1 - i].hair === 'long' ? 'capybara' : 'cat', asleep: who.asleep, plans: who.plans } // as the site picks it
-      : { ...who, look: looks[i], ...(duo && { free: false }), ...(duo && who.pose === 'cook' && { pose: 'eat' }) }), // no floor, no fire
+      ? animal(who, i)
+      : person(who, i)),
   };
 }
 
@@ -65,6 +79,17 @@ function mask() {
   for (let i = 3; i < data.length; i += 4) bits += data[i] > 40 ? 1 : 0;
   if (bits !== lastMask) tell(`mask ${w} ${h} ${lastMask = bits}`);
 }
+// Where the bubble goes. The room moves two empty elements along with the heads.
+let lastHeads = '';
+function tellHeads() {
+  if (document.hidden) return;
+  const at = [0, 1].flatMap(i => {
+    const box = document.getElementById(`seat${i}-scene`).getBoundingClientRect();
+    return [box.left / innerWidth * FULL.width, box.top / innerHeight * FULL.height];
+  }).map(Math.round).join(' ');
+  if (at !== lastHeads) tell('heads ' + (lastHeads = at));
+}
+
 let maskTimer = 0;
 const maskSoon = () => { clearTimeout(maskTimer); maskTimer = setTimeout(mask, 250); };
 
@@ -77,15 +102,18 @@ async function drawAllSides() {
   if (!view.start()) throw new Error('no 3D: ' + view.report);
   const { width: w, height: h } = FULL, all = document.createElement('canvas'), ink = all.getContext('2d');
   all.width = w * ACROSS; all.height = h * ANGLES / ACROSS;
-  view.setLight(s.time, s.lampOn); view.setClock(s.clock);
-  s.seats.forEach((who, i) => { view.seat(i, who.pose === 'read' ? { ...who, stands: false } : who); view.showOutdoor(i, !duo && who.plans !== 'out'); });
+  view.setLight(s.time, s.lampOn); view.setClock(s.clock); view.showDecor(s.decor);
+  s.seats.forEach((who, i) => { view.seat(i, who.pose === 'read' ? { ...who, stands: false } : who); view.showOutdoor(i, !duo && who.plans !== 'out' && who.pose !== 'out'); });
   view.showPot(!duo && s.seats.some(who => who.pose === 'cook'));
   view.breathe(0);
+  const heads = [];
   for (let n = 0; n < ANGLES; n++) {
     view.draw({ angle: DIAGONAL + n * STEP, near: false, width: w, height: h });
     ink.drawImage(view.canvas, n % ACROSS * w, Math.floor(n / ACROSS) * h);
+    const from = camera(DIAGONAL + n * STEP);
+    s.seats.forEach((who, i) => { const [x, y] = project(from, overHead(spots[spotFor(i, who)], who)); heads.push(Math.round(w / 2 + x), Math.round(h / 2 - y)); });
   }
-  tell(`picture ${key} ${all.toDataURL('image/png').split(',')[1]}`);
+  tell(`picture ${key} ${btoa(atob(all.toDataURL('image/png').split(',')[1]) + 'heads ' + heads.join(' '))}`);
 }
 
 // ---- messages from the program
@@ -117,6 +145,7 @@ if (saver) {
   setInterval(() => room.show(scene()), 60000);
   addEventListener('resize', maskSoon);
   setInterval(mask, 5000);
+  setInterval(tellHeads, 400);
   setTimeout(mask, 1500);
   maskSoon();
 }
