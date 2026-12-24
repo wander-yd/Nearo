@@ -64,6 +64,7 @@ export const showPot = on => { pot.visible = on; };
 export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
 
 export function breathe(beat) {
+  paint.beat.value = beat % 5040; // rain and snow fall with it
   sitting.forEach(({ who, phase }, i) => who?.move(phase ?? (beat + i * 9) % 24 / 24));
   flicker(beat);
 }
@@ -146,7 +147,8 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   Object.assign(view3, { left: -cx / unit, right: (w - cx) / unit, bottom: -cy / unit, top: (h - cy) / unit });
   view3.updateProjectionMatrix();
   view3.updateMatrixWorld(true);
-  const shown = v => Math.min(1, Math.max(0, (v + .02) / .16)), c = Math.cos(angle), s = Math.sin(angle);
+  // A wall is there or not: dissolving one seen nearly from its edge leaves a jagged strip.
+  const shown = v => Number(v > .05), c = Math.cos(angle), s = Math.sin(angle);
   walls.value.set(shown(c), shown(s), shown(-c), shown(-s));
   front.position.set(5 + 7.6 * Math.cos(angle + .2), 5.5, 5 + 7.6 * Math.sin(angle + .2));
   sitting.forEach(place => snap(place, unit));
@@ -164,6 +166,9 @@ export function setLight(time, lampOn) {
   paint.time.value = ['night', 'evening', 'day'].indexOf(time);
   paint.lampOn.value = lampOn;
 }
+
+// 'clear', 'rain' or 'snow', as seen through the window
+export const setWeather = weather => { paint.weather.value = Math.max(0, ['clear', 'rain', 'snow'].indexOf(weather)); };
 
 // ---- finds a way of drawing that really shows a picture on this device:
 // 0 everything, 1 without cast shadows, 2 plain passes. False when none does.

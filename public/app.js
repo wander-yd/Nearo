@@ -1263,7 +1263,7 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.

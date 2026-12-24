@@ -54,7 +54,7 @@ void main(){
 const PICK = HEAD + `uniform sampler2D tIn;uniform int K;out vec4 o;void main(){o=F(tIn,ivec2(gl_FragCoord.xy)*K+K/2);}`;
 
 const PAINT = HEAD + `
-uniform sampler2D tCol,tInfo,tFace;uniform ivec2 size;uniform int time;uniform bool lampOn;uniform float uS;
+uniform sampler2D tCol,tInfo,tFace;uniform ivec2 size;uniform int time,weather;uniform float beat;uniform bool lampOn;uniform float uS;
 uniform ivec4 uFace[2];  // mouth x, mouth y, eye y, face towards us
 uniform ivec2 uOrg[2];   // where each face stamp starts
 uniform vec3 uHair[2];
@@ -65,6 +65,18 @@ vec3 nightStep(int s){return s<1?vec3(.275,.275,.478):s<2?vec3(.384,.357,.549):s
 vec3 eveningStep(int s){return s<1?vec3(.400,.300,.440):s<2?vec3(.560,.410,.500):s<3?vec3(.760,.570,.545):s<4?vec3(.950,.740,.590):s<5?vec3(1.05,.880,.680):vec3(1.10,.960,.780);}
 vec3 dayStep(int s){return s<1?vec3(.487,.448,.551):s<2?vec3(.667,.607,.648):s<3?vec3(.845,.788,.753):s<4?vec3(1.,.965,.902):s<5?vec3(1.06,1.035,.981):vec3(1.1);}
 int fringe(int i){return i<11?(102841>>(i*2))&3:(1807385>>((i-11)*2))&3;} // hand-set fringe lengths, two bits each
+float dice(float n){return fract(sin(n*12.9898)*43758.5453);}
+// What the window shows while it rains (1) or snows (2): a grey sky without moon or sun, hills, and drops or flakes falling a step per beat.
+vec3 outside(int I,ivec2 p){
+  bool snow=weather==2;ivec2 q=ivec2(floor(vec2(p)/uS));
+  vec3 c=time==2?vec3(.624,.690,.741):time==1?vec3(.455,.357,.471):vec3(.130,.170,.330);
+  if(I==247)c=snow?(time==2?vec3(.890,.914,.937):time==1?vec3(.690,.600,.690):vec3(.420,.480,.660)):(time==2?vec3(.435,.580,.416):time==1?vec3(.365,.275,.345):vec3(.165,.235,.365));
+  float tall=snow?7.:9.,n=floor(float(q.x)/(snow?3.:2.)),fall=float(q.y)+beat*(snow?1.:4.)+floor(dice(n)*tall);
+  float row=floor(fall/tall),at=fall-row*tall;
+  bool hit=snow?at<1.&&(q.x-int(n)*3)==int(dice(n+row*7.)*3.):at<3.&&(q.x&1)==0&&dice(n+row*7.)<.6;
+  if(hit)c=mix(c,snow?vec3(1.):vec3(.80,.87,.95),snow?(time==2&&I==247?0.:.9):.55);
+  return c;
+}
 int id(ivec2 p){if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,size)))return 0;return int(F(tInfo,p).x*255.+.5);}
 float dep(ivec2 p){vec4 n=F(tInfo,p);return n.x<.001?999.:n.y*255.+n.z;}
 void main(){
@@ -72,6 +84,7 @@ void main(){
   bool day=time==2,evening=time==1;
   if(day){if(I==246||I==248)a=vec3(.663,.863,.925);if(I==247)a=vec3(.561,.753,.478);}
   if(evening){if(I==246)a=vec3(.937,.612,.376);if(I==247)a=vec3(.553,.400,.420);if(I==248)a=vec3(1.,.878,.627);}
+  if(weather>0&&I>=246&&I<=248)a=outside(I,p);
   bool feat=I==236,em=I>=246&&(I<252||lampOn);
   bool skin=(I>=200&&I<=204)||(I>=206&&I<=210);
   // light, smoothed inside each face of an object, then put into steps
@@ -95,6 +108,7 @@ void main(){
   // outline: the farther side of an edge goes dark, tinted by the nearer object
   bool line=false;vec3 src=vec3(0);
   if(!feat)for(int k=0;k<4;k++){ivec2 q=p+(k==0?ivec2(0,1):k==1?ivec2(0,-1):k==2?ivec2(1,0):ivec2(-1,0));int J=id(q);
+    if(I>=246&&I<=248&&J>=246&&J<=248)continue; // sky, hill and moon are one view: by day the moon is sky-coloured
     if(J!=I&&J!=0&&J!=236&&d-dep(q)>.42){line=true;src=F(tCol,q).rgb;break;}}
   if(line)c=(src*.165+vec3(.165,.094,.133)*.45)*(day?1.05:.85);
   // fringe and face
@@ -147,7 +161,7 @@ export class Pixels {
       uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])) });
     this.vote = m(VOTE, { tCol: null, tInfo: null, K: 4 });
     this.pick = m(PICK, { tIn: null, K: 2 });
-    this.paint = m(PAINT, { tCol: null, tInfo: null, tFace: this.tFace, size: [1, 1], time: 0, lampOn: false, uS: 1, uFace: new Int32Array(8), uOrg: new Int32Array(4), uFringe: new T.Vector2(1, 1), uHair: [new T.Vector3(), new T.Vector3()] });
+    this.paint = m(PAINT, { tCol: null, tInfo: null, tFace: this.tFace, size: [1, 1], time: 0, weather: 0, beat: 0, lampOn: false, uS: 1, uFace: new Int32Array(8), uOrg: new Int32Array(4), uFringe: new T.Vector2(1, 1), uHair: [new T.Vector3(), new T.Vector3()] });
     this.show = m(SHOW, { tPix: null, size: [1, 1] });
   }
   target(w, h, count, depth) { return new T.WebGLRenderTarget(w, h, { count, depthBuffer: depth, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false }); }

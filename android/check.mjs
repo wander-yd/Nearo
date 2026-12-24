@@ -78,6 +78,12 @@ try {
   adb('wait-for-device');
   shell('settings put global auto_time 0');
   shell('settings put global hide_error_dialogs 1'); // the slow emulator complains about its own apps
+  for (const link of ['https://photos.app.goo.gl/abc', 'https://photos.google.com/share/abc', 'https://drive.google.com/drive/folders/x']) {
+    console.log(link, 'opens in', shell(`cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d ${link}`).trim().split('\n').pop(), '| offered by', shell(`cmd package query-activities --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d ${link}`).trim().replace(/\s+/g, ' '));
+  }
+  // Its Google services restart a minute after booting and take every app that used their fonts down with them.
+  shell('pm disable-user --user 0 com.google.android.gms');
+  shell('am force-stop com.google.android.apps.nexuslauncher'); // closes its "isn't responding" message
   adb('reverse', 'tcp:3000', 'tcp:3000');
   for (const name of ['com.android.chrome', 'org.chromium.webview_shell']) { try { shell('pm disable-user --user 0 ' + name); } catch {} }
   const browsers = shell('cmd package query-activities -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com');
@@ -110,7 +116,7 @@ try {
   await until('the typed code', () => page.run(`document.getElementById('pair-input').value.replace(/\\D/g, '').length === 8`), 10_000);
   shot('1-typing');
   await page.tap('#pair-submit');
-  await until('the linked room list', () => page.run(`location.search === '?list' && document.querySelectorAll('#room-list li').length > 0`));
+  await until('the account\'s home', () => page.run(`location.pathname.startsWith('/r/') && !document.getElementById('room-view').hidden && !!localStorage.getItem('body-doubling:token')`));
   say('linking with the code works');
 
   await page.run(`location.href = ${JSON.stringify(path)}`);

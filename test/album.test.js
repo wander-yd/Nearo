@@ -1,4 +1,4 @@
-// The picture on the wall that opens a person's own Google Drive folder. Its link
+// The picture on the wall that opens a person's own Google Drive folder or Google Photos album. Its link
 // is private: it stays in this browser and is never sent anywhere by Nearo.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,6 +56,18 @@ test('only a Google Drive folder counts as an album', () => {
   }
 });
 
+test('a Google Photos album counts too', () => {
+  const short = 'https://photos.app.goo.gl/AbC123xYz', long = 'https://photos.google.com/share/AF1Qip_a-B?key=c2VjcmV0';
+  assert.equal(cleanAlbum(short), short);
+  assert.equal(cleanAlbum('See our album! ' + short + '?utm=1'), short);
+  assert.equal(cleanAlbum(long + '&pli=1'), long);
+  assert.equal(cleanAlbum('https://photos.google.com/u/0/album/AF1Qip_a-B'), 'https://photos.google.com/u/0/album/AF1Qip_a-B');
+  for (const bad of ['https://photos.app.goo.gl/', 'https://goo.gl/abc', 'https://other.app.goo.gl/abc', 'http://photos.app.goo.gl/abc', 'https://photos.google.com/', 'https://photos.google.com/settings',
+    'https://photos.google.com.evil.example/share/abc', 'https://photos.app.goo.gl@evil.example/abc']) {
+    assert.equal(cleanAlbum(bad), '', bad);
+  }
+});
+
 test('the first tap asks for the link, the next one opens the folder', async () => {
   const page = await user(roomPath(), phone);
   await page.touchscreen.tap(...await middle(page, '#album-first'));
@@ -100,6 +112,17 @@ test('the link is never sent to the server or the friend', async () => {
   assert.equal(page.sent.some(text => text.includes('secret-Folder')), false);
   assert.equal((await friend.content()).includes('secret-Folder'), false);
   assert.equal(await friend.getAttribute('#album', 'href'), null, 'each person has their own');
+});
+
+test('a Google Photos link can be saved and opened, and is never sent', async () => {
+  const page = await user(), photos = 'https://photos.app.goo.gl/secretAlbum1';
+  await page.context().route('https://photos.app.goo.gl/**', route => route.fulfill({ body: 'photos' }));
+  await save(page, photos);
+  await page.waitForSelector('#album-panel', { state: 'hidden' });
+  const opens = page.context().waitForEvent('page');
+  await page.mouse.click(...await middle(page, '#album'));
+  await (await opens).waitForURL(photos);
+  assert.equal(page.sent.some(text => text.includes('secretAlbum1')), false);
 });
 
 test('a drag, a hidden screen or a wall turned away never opens the folder', async () => {
