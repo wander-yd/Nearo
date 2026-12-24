@@ -412,11 +412,12 @@ body.mini { display: block; padding: 0; min-height: 0; }
 .tiles button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-picture { position: relative; display: grid; place-items: center; justify-self: stretch; height: 84px; border-radius: 16px; background: #8d7a68; overflow: hidden; }
 .tile-picture canvas { position: absolute; left: 50%; top: 0; width: 84px; height: 84px; margin-left: -42px; image-rendering: pixelated; }
-.tiles.bare .tile-picture { height: 12px; }
+.tiles.bare .tile-picture { display: none; }
+.sheet .tiles.bare button { min-height: 52px; padding: 8px 4px; align-content: center; background: #40352b; }
+.tiles.bare button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .tiles button[aria-pressed=true], .look-colours button[aria-pressed=true] { outline: none; color: #fff; font-weight: 700; }
 .tiles [aria-pressed=true] .tile-picture { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .tile-new .tile-picture { background: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
-.tiles.bare .tile-new .tile-picture { font-size: 0; }
 .look-colours { display: grid; grid-template-columns: repeat(7, 44px); justify-content: space-between; margin-top: 14px; }
 .sheet .look-colours button { width: 44px; min-height: 44px; padding: 0; background: none; border-radius: 50%; display: grid; place-items: center; }
 .look-colours span { width: 36px; height: 36px; border-radius: 50%; border: 2px solid #8d7a68; }

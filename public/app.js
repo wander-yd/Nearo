@@ -1733,12 +1733,13 @@ function applyLook(index, look) {
   seats[index].seat.style.setProperty('--dot', colour);
 }
 
-// The animal that sits with you while the friend is away. It is yours, whichever seat you have.
+// The animal that sits with you while the friend is away. It is yours, whichever seat you have
+// and whichever outfit you put on.
 const petKey = 'body-doubling:pet';
 let pickedPet = null;
 try { pickedPet = localStorage.getItem(petKey); } catch {}
 function myPet() {
-  return pets.includes(pickedPet) ? pickedPet : wearing().hair === 'long' ? 'capybara' : 'cat';
+  return pets.includes(pickedPet) ? pickedPet : (savedLooks?.outfits[0] ?? seatDefaults[seat].look).hair === 'long' ? 'capybara' : 'cat';
 }
 
 const lookPanel = byId('look-panel');
