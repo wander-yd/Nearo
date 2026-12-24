@@ -64,6 +64,7 @@ export const showPot = on => { pot.visible = on; };
 export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
 
 export function breathe(beat) {
+  paint.beat.value = beat % 5040; // rain and snow fall with it
   sitting.forEach(({ who, phase }, i) => who?.move(phase ?? (beat + i * 9) % 24 / 24));
   flicker(beat);
 }
@@ -165,6 +166,9 @@ export function setLight(time, lampOn) {
   paint.time.value = ['night', 'evening', 'day'].indexOf(time);
   paint.lampOn.value = lampOn;
 }
+
+// 'clear', 'rain' or 'snow', as seen through the window
+export const setWeather = weather => { paint.weather.value = Math.max(0, ['clear', 'rain', 'snow'].indexOf(weather)); };
 
 // ---- finds a way of drawing that really shows a picture on this device:
 // 0 everything, 1 without cast shadows, 2 plain passes. False when none does.
