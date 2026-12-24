@@ -238,8 +238,11 @@ try {
   });
   await part('comes back after an update of the app', async () => {
     page.close();
+    shell('logcat -c');
     adb('install', '-r', apk);
     await until('the room again', () => room()?.shown, 30_000);
+    await until('its connection', () => /NearoFloat: connected/.test(log()), 30_000); // still busy starting before that
+    await sleep(2000);
   });
   console.log(/TOTAL PSS:.*/.exec(shell('dumpsys meminfo app.nearo:float'))?.[0]);
   await part('dropping it on the ✕ switches it off', async () => {
