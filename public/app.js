@@ -608,7 +608,7 @@ function setupSignIns() {
   const draw = () => {
     addPasskey.textContent = t('add' + passkeyKind);
     const count = ways ? ways.passkeys.length + ways.google.length : 0;
-    setText(byId('account-hint'), ways ? t(count ? 'signInSome' : 'signInNone') : t('linking'));
+    setText(byId('account-hint'), ways ? (count ? '' : t('signInNone')) : t('linking'));
     byId('signin-other').hidden = !ways || count > 0;
     addPasskey.hidden = !ways || !passkeyFits;
     addPasskey.className = (ways?.passkeys.length ? 'subtle' : 'primary') + ' wide';
@@ -927,7 +927,6 @@ function showRoomList(all) {
   if (accountsOn) {
     document.getElementById('rooms-title').dataset.i18n = 'oldRooms';
     document.getElementById('rooms-title').textContent = t('oldRooms');
-    document.getElementById('rooms-hint').hidden = false;
     document.getElementById('list-new-room').hidden = true;
     document.getElementById('rooms-back').hidden = false;
   }
@@ -1981,7 +1980,7 @@ function drawPairing() {
     }, 'bad'), button('unpairKeep', step(''), 'primary')];
   } else if (pair) {
     title = t('pairedWith', partnerName());
-    parts = [hint(t('partnerHint', partnerName())), button('unpair', step('unpair'))];
+    parts = [button('unpair', step('unpair'))];
   } else if (asks.length) {
     title = t('pairing');
     parts = asks.map(({ id, name }) => {
@@ -2006,10 +2005,10 @@ function drawPairing() {
     }, 'primary')];
   } else if (pairingStep === 'unpaired') {
     title = t('unpaired');
-    parts = [hint(t('unpairedHint')), button('inviteAgain', invitation, 'primary')];
+    parts = [button('inviteAgain', invitation, 'primary')];
   } else {
     title = t('notPaired');
-    parts = [hint(t('aloneHint')), button('inviteOther', invitation, 'primary'), button('haveInvite', haveCode)];
+    parts = [button('inviteOther', invitation, 'primary'), button('haveInvite', haveCode)];
   }
   if (pairingStep !== 'invite') inviteLink.hidden = true;
   setText(byId('pairing-title'), title);

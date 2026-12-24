@@ -11,7 +11,6 @@
 <body>
   <main id="rooms-view" hidden>
     <header><h1 id="rooms-title" data-i18n="myRooms">我的房间</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
-    <p id="rooms-hint" class="muted" data-i18n="oldRoomsHint" hidden></p>
     <ul id="room-list"></ul>
     <div class="clock list-actions"><button id="list-new-room" data-i18n="copyMyLink">复制我的链接</button><button id="link-device" class="subtle" data-i18n="linkDevice" hidden>连接其他设备</button><a id="rooms-back" class="muted" href="/" data-i18n="goHome" hidden>回家</a></div>
     <p id="list-notice" class="muted" role="status"></p>
@@ -72,7 +71,6 @@
         <button id="google-first" class="subtle" data-i18n="googleFirst">我第一次用 Nearo</button>
       </div>
       <div id="signin-ways" class="ways">
-        <p class="muted" data-i18n="signInHint"></p>
         <button id="signin-passkey" class="primary" hidden></button>
         <button id="signin-google" class="subtle google" hidden><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg> <span data-i18n="signInGoogle">用 Google 登录</span></button>
         <form id="pair-form" class="ways">
@@ -141,7 +139,6 @@
         <hr>
         <h3 id="see-title"></h3>
         <div class="circles" role="group" data-i18n-label="viewAria"><button data-see="room"><svg class="i" aria-hidden="true"><use href="#i-cabin"/></svg><span data-i18n="seeRoom"></span></button><button data-see="time"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><span data-i18n="clockShown"></span></button><button data-see="now"><svg class="i" aria-hidden="true"><use href="#i-heart"/></svg><span id="see-react"></span></button><button id="all-off"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="onlyStatus"></span></button></div>
-        <p class="muted" data-i18n="seeHint"></p>
       </section>
       <section id="sound-panel" class="sheet" tabindex="-1" aria-label="声音" data-i18n-label="sound" hidden>
         <div class="sheet-head"><h2 data-i18n="sound">声音</h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
@@ -157,6 +154,7 @@
         <div class="sheet-head"><button class="round" data-open="menu" aria-label="返回" data-i18n-label="signInBack"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="settings"></h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
         <div class="card"><button class="row" data-open="lang"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span data-i18n="language"></span><span id="lang-value" class="value"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" data-open="turn"><svg class="i" aria-hidden="true"><use href="#i-spin"/></svg><span data-i18n="turnAria"></span><span id="turn-value" class="value"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" id="saving" role="switch" aria-checked="false"><svg class="i" aria-hidden="true"><use href="#i-leaf"/></svg><span data-i18n="saving"></span><span class="switch" aria-hidden="true"></span></button></div>
         <div class="card"><button class="row" id="invite"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><span data-i18n="invite"></span></button><input id="link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden><button class="row" id="signins" data-open="account" hidden><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><span data-i18n="signIns"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" id="my-rooms"><svg class="i" aria-hidden="true"><use href="#i-door"/></svg><span data-i18n="myRooms"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
+        <a class="muted" href="/sounds/credits.txt" target="_blank" rel="noopener" data-i18n="soundCredits"></a>
       </section>
       <section id="me-panel" class="sheet sub" tabindex="-1" data-i18n-label="nameLook" hidden>
         <div class="sheet-head"><button class="round" data-open="menu" aria-label="返回" data-i18n-label="signInBack"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="nameLook"></h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
@@ -183,7 +181,6 @@
         <div class="day-wheel"></div>
         <p class="muted day-empty"></p>
         <ul class="day-list"></ul>
-        <p class="muted" data-i18n="dayNote">只有你看得到，只记在这台设备上。</p>
       </section>
       <section id="album-panel" class="sheet" tabindex="-1" aria-label="相册" data-i18n-label="album" hidden>
         <div class="sheet-head"><h2 data-i18n="album">相册</h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
@@ -193,7 +190,6 @@
           <div class="own-row"><input id="album-link" type="url" placeholder="https://…" translate="no" autocomplete="off" enterkeyhint="done"><button class="primary" data-i18n="albumSave">保存</button></div>
         </form>
         <p id="album-message" role="alert"></p>
-        <p class="muted" data-i18n="albumHint"></p>
         <button id="album-remove" class="subtle wide" data-i18n="albumRemove" hidden>移除链接</button>
       </section>
       <section id="account-panel" class="sheet sub" tabindex="-1" aria-label="登录方式" data-i18n-label="signIns" hidden>

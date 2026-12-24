@@ -87,7 +87,7 @@ async function room(page, name) {
 async function openSignIns(page) {
   await openPanel(page, 'settings');
   await page.click('#signins');
-  await page.waitForSelector('#account-hint:has-text("账号")');
+  await page.waitForSelector(':is(#account-hint:has-text("账号"), #signin-list li):visible');
 }
 async function addPasskey(page) {
   await openSignIns(page);
