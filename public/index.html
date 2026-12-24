@@ -35,23 +35,40 @@
         <input id="own-link-input" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
         <button id="own-link-copy" data-i18n="copyMyLink">复制我的链接</button>
         <button id="solo" class="subtle" data-i18n="solo" hidden>先自己专注</button>
+        <a id="have-account" class="muted" href="/pair" data-i18n="haveAccount" hidden>已经有账号？登录</a>
       </div>
     </section>
   </main>
   <main id="pair-view" hidden>
-    <header><h1 data-i18n="claimTitle">连接到你的账号</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
-    <form id="pair-form" class="panel">
-      <p class="muted" data-i18n="claimHint"></p>
-      <input id="pair-input" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="1234 5678" translate="no" data-i18n-label="claimHint">
-      <button id="pair-submit" data-i18n="claimSubmit">连接</button>
+    <header><h1 data-i18n="signInTitle">登录 Nearo</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
+    <section class="panel">
+      <div id="signin-new" class="ways" hidden>
+        <p data-i18n="googleNew"></p>
+        <button id="google-have" class="primary" data-i18n="googleHave">我已经有账号</button>
+        <button id="google-first" class="subtle" data-i18n="googleFirst">我第一次用 Nearo</button>
+      </div>
+      <div id="signin-ways" class="ways">
+        <p class="muted" data-i18n="signInHint"></p>
+        <button id="signin-passkey" class="primary" hidden></button>
+        <button id="signin-google" class="subtle google" hidden><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg> <span data-i18n="signInGoogle">用 Google 登录</span></button>
+        <form id="pair-form" class="ways">
+          <label for="pair-input" class="muted" data-i18n="claimHint"></label>
+          <input id="pair-input" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="1234 5678" translate="no">
+          <button id="pair-submit" data-i18n="claimSubmit">连接</button>
+        </form>
+      </div>
       <p id="pair-status" role="status"></p>
-    </form>
+      <a href="/" class="muted" data-i18n="signInBack">返回</a>
+    </section>
   </main>
   <main id="room-view">
     <div id="stage" class="awake">
       <svg class="hills" viewBox="0 0 400 112" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60l14-34 14 34 10-20 12 24 16-40 16 40 14-16 60 8 80-6 66 6 14-30 14 30 12-46 18 46 14-22 12 24 14-34 10 24v78H0z"/><path class="snow" d="M0 78q90-24 190-4t210-10v48H0z"/></svg>
       <section id="scene" class="scene-wrap" aria-label="双人房间" data-i18n-label="roomAria">
         <canvas width="1" height="1" aria-hidden="true"></canvas>
+        <button class="round" data-object="clock" data-open="day" aria-label="今天的时间" data-i18n-label="day" hidden></button>
+        <button id="album-first" data-object="album" data-open="album" aria-label="相册" data-i18n-label="album" aria-controls="album-panel" aria-expanded="false" hidden></button>
+        <a id="album" data-object="album" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="打开相册" data-i18n-label="albumOpen" hidden></a>
         <div id="seat0-scene" class="person"><button class="hit" aria-expanded="false"></button><span class="bubble" aria-hidden="true"><span class="bubble-name" translate="no"></span> <span class="bubble-emoji"></span><span class="bubble-words" translate="no"></span><span class="bubble-later" data-i18n="later" hidden></span></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
         <div id="seat1-scene" class="person"><button class="hit" aria-expanded="false"></button><span class="bubble" aria-hidden="true"><span class="bubble-name" translate="no"></span> <span class="bubble-emoji"></span><span class="bubble-words" translate="no"></span><span class="bubble-later" data-i18n="later" hidden></span></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
       </section>
@@ -103,12 +120,40 @@
         <div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div>
         <label class="field"><span data-i18n="myName">你的名字</span><input id="my-name" translate="no" maxlength="20" autocomplete="off"></label>
         <label class="field"><span data-i18n="roomName">房间名字</span><input id="room-name" translate="no" maxlength="30" autocomplete="off"></label>
-        <div class="grid"><button id="invite" class="subtle"><span data-i18n="invite">复制我的链接</span></button><button id="look" class="subtle" data-open="look"><span data-i18n="myLook">我的形象</span></button><button id="my-rooms" class="subtle"><span data-i18n="myRooms">我的房间</span></button><button id="pip" class="subtle" hidden><span data-i18n="pip">小窗</span></button></div>
+        <div class="grid"><button id="invite" class="subtle"><span data-i18n="invite">复制我的链接</span></button><button id="day" class="subtle" data-open="day"><span data-i18n="day">今天的时间</span></button><button id="album-entry" class="subtle" data-open="album"><span data-i18n="album">相册</span></button><button id="look" class="subtle" data-open="look"><span data-i18n="myLook">我的形象</span></button><button id="my-rooms" class="subtle"><span data-i18n="myRooms">我的房间</span></button><button id="signins" class="subtle" data-open="account" hidden><span data-i18n="signIns">登录方式</span></button><button id="pip" class="subtle" hidden><span data-i18n="pip">小窗</span></button></div>
         <input id="link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
         <h3 data-i18n="turnAria">怎么转</h3>
         <div class="thirds" role="group" aria-label="怎么转" data-i18n-label="turnAria"><button class="subtle" data-turn="step" data-i18n="turnStep">一格一格转</button><button class="subtle" data-turn="smooth" data-i18n="turnSmooth">顺滑地转</button><button class="subtle" data-turn="four" data-i18n="turnFour">四个方向</button></div>
         <button id="saving" class="subtle wide" aria-pressed="false" data-i18n="saving">省电模式</button>
         <p class="muted" data-i18n="savingHint">省电模式：房间平时静止，有变化才更新。</p>
+      </section>
+      <section id="day-panel" class="sheet day" tabindex="-1" aria-label="今天的时间" data-i18n-label="day" hidden>
+        <div class="sheet-head"><h2 class="day-title"></h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <div class="day-wheel"></div>
+        <p class="muted day-empty"></p>
+        <ul class="day-list"></ul>
+        <p class="muted" data-i18n="dayNote">只有你看得到，只记在这台设备上。</p>
+      </section>
+      <section id="album-panel" class="sheet" tabindex="-1" aria-label="相册" data-i18n-label="album" hidden>
+        <div class="sheet-head"><h2 data-i18n="album">相册</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <a id="album-open" class="button primary wide" target="_blank" rel="noopener noreferrer" data-i18n="albumOpen" hidden>打开相册</a>
+        <form id="album-form">
+          <label for="album-link" data-i18n="albumLink">Google Drive 文件夹的链接</label>
+          <div class="own-row"><input id="album-link" type="url" placeholder="https://drive.google.com/drive/folders/…" translate="no" autocomplete="off" enterkeyhint="done"><button class="primary" data-i18n="albumSave">保存</button></div>
+        </form>
+        <p id="album-message" role="alert"></p>
+        <p class="muted" data-i18n="albumHint"></p>
+        <button id="album-remove" class="subtle wide" data-i18n="albumRemove" hidden>移除链接</button>
+      </section>
+      <section id="account-panel" class="sheet" tabindex="-1" aria-label="登录方式" data-i18n-label="signIns" hidden>
+        <div class="sheet-head"><h2 data-i18n="signIns">登录方式</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <p id="account-hint"></p>
+        <a id="signin-other" class="wide" href="/pair" data-i18n="signInOther" hidden>我在别的设备用过，先登录</a>
+        <ul id="signin-list"></ul>
+        <button id="add-passkey" class="primary wide" hidden></button>
+        <button id="add-google" class="subtle wide" data-i18n="addGoogle" hidden>加上 Google 登录</button>
+        <button id="add-device" class="subtle wide" data-i18n="linkDevice">连接其他设备</button>
+        <p id="account-status" role="status"></p>
       </section>
       <section id="look-panel" class="sheet look-panel" tabindex="-1" aria-label="选择你的形象" data-i18n-label="lookAria" hidden>
         <div class="sheet-head"><h2 data-i18n="myLook">我的形象</h2><button id="look-done" class="primary" data-i18n="lookDone">完成</button></div>

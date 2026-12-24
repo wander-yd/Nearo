@@ -1,0 +1,271 @@
+// Signing in with a passkey (Chrome's virtual authenticator) and with Google
+// (a stand-in for Google's pages). Needs Postgres, like accounts.test.js.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { launch, newUser, openPanel, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
+
+const database = process.env.TEST_DATABASE_URL;
+const skip = database ? false : 'set TEST_DATABASE_URL to run sign-in tests';
+const run = randomUUID().slice(0, 8);
+const clientId = 'test-client';
+let server, browser, google;
+const pages = [];
+
+// Google's two pages: one sends the person back with a code, the other trades it.
+const fake = { sub: '', change: {}, codes: new Map() };
+function startGoogle() {
+  const http = createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/auth') {
+      const asked = Object.fromEntries(url.searchParams);
+      const back = new URL(asked.redirect_uri);
+      const code = randomBytes(8).toString('hex');
+      fake.codes.set(code, { ...asked, sub: fake.sub });
+      back.search = new URLSearchParams(fake.sub ? { code, state: asked.state } : { error: 'access_denied', state: asked.state });
+      return response.writeHead(302, { Location: back.href }).end();
+    }
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const sent = Object.fromEntries(new URLSearchParams(body));
+    const asked = fake.codes.get(sent.code);
+    fake.codes.delete(sent.code);
+    const right = asked && sent.client_secret === 'test-secret' && sent.redirect_uri === asked.redirect_uri
+      && createHash('sha256').update(sent.code_verifier).digest('base64url') === asked.code_challenge;
+    if (!right) return response.writeHead(400).end();
+    const claims = { iss: 'https://accounts.google.com', aud: clientId, sub: asked.sub, email: asked.sub + '@example.com', nonce: asked.nonce, exp: Date.now() / 1000 + 600, ...fake.change };
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ id_token: ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'x'].join('.') }));
+  });
+  return new Promise(resolve => http.listen(0, () => resolve({ url: 'http://localhost:' + http.address().port, stop: () => http.close() })));
+}
+
+before(async () => {
+  if (!database) return;
+  google = await startGoogle();
+  server = await startServer({ env: {
+    DATABASE_URL: database, GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: 'test-secret',
+    GOOGLE_AUTH_URL: google.url + '/auth', GOOGLE_TOKEN_URL: google.url + '/token',
+  } });
+  browser = await launch();
+});
+after(async () => {
+  await browser?.close();
+  await server?.stop();
+  google?.stop();
+});
+
+async function device(options) {
+  const page = await newUser(browser, options);
+  pages.push(page);
+  return page;
+}
+// A fingerprint reader; passkeys made elsewhere can be put in, as a password manager's sync does.
+async function reader(page, passkeys = []) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: {
+    protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+  } });
+  for (const credential of passkeys) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  return {
+    passkeys: async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials,
+    fail: () => cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false }),
+  };
+}
+const stored = (page, key) => page.evaluate(name => localStorage.getItem('body-doubling:' + name), key);
+const status = page => page.textContent('#pair-status');
+async function room(page, name) {
+  const path = roomPath();
+  await page.goto(server.url + path);
+  await roomReady(page);
+  if (name) await setMyName(page, name);
+  await until(page, 'an account', () => localStorage.getItem('body-doubling:token'));
+  return path;
+}
+async function openSignIns(page) {
+  await openPanel(page, 'menu');
+  await page.click('#signins');
+  await page.waitForSelector('#account-hint:has-text("账号")');
+}
+async function addPasskey(page) {
+  await openSignIns(page);
+  await page.click('#add-passkey');
+  await page.waitForSelector('#account-status:has-text("设置好了")');
+}
+const me = async page => (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + await stored(page, 'token') } })).json();
+
+test('a passkey brings a new device to the same account', { skip }, async () => {
+  const one = await device(), two = await device();
+  const first = await reader(one);
+  const path = await room(one, 'Ada ' + run);
+  await addPasskey(one);
+  assert.equal(await one.locator('#signin-list li').count(), 1);
+  assert.equal(await one.isHidden('#signin-other'), true);
+
+  await reader(two, await first.passkeys());
+  const joined = await room(two); // it already has an account of its own, with a room
+  await two.goto(server.url + '/pair');
+  await two.click('#signin-passkey');
+  await two.waitForURL(/\?list/);
+  assert.equal(await stored(two, 'self'), await stored(one, 'self'), 'the same person');
+  assert.equal(await stored(two, 'name'), 'Ada ' + run);
+  const codes = (await me(one)).rooms.map(({ code }) => '/r/' + code);
+  assert.ok(codes.includes(path) && codes.includes(joined), 'rooms of both devices');
+});
+
+test('a passkey that was removed, or a failed fingerprint, signs nobody in', { skip }, async () => {
+  const one = await device(), two = await device();
+  const first = await reader(one);
+  await room(one);
+  await addPasskey(one);
+  const passkeys = await first.passkeys();
+  one.on('dialog', dialog => dialog.accept());
+  await one.click('#signin-list button');
+  await one.waitForSelector('#signin-other:not([hidden])');
+
+  const second = await reader(two, passkeys);
+  await two.goto(server.url + '/pair');
+  await two.click('#signin-passkey');
+  await two.waitForSelector('#pair-status:has-text("还没有连到")');
+  await second.fail();
+  await two.click('#signin-passkey');
+  await two.waitForSelector('#pair-status:has-text("没有完成")');
+  assert.equal(await stored(two, 'token'), null);
+});
+
+test('an answer from a passkey works only once', { skip }, async () => {
+  const page = await device();
+  await reader(page);
+  await room(page);
+  await addPasskey(page);
+  await page.goto(server.url + '/pair');
+  const sent = page.waitForRequest('**/api/signin/passkey');
+  await page.click('#signin-passkey');
+  const body = (await sent).postData();
+  await page.waitForURL(/\?list/);
+  const again = await fetch(server.url + '/api/signin/passkey', { method: 'POST', body });
+  assert.equal(again.status, 400);
+});
+
+test('signing in on someone else\'s browser leaves their account alone', { skip }, async () => {
+  const hers = await device(), shared = await device();
+  const herReader = await reader(hers);
+  await room(hers, 'Bea ' + run);
+  await addPasskey(hers);
+  const herRooms = (await me(hers)).rooms.length;
+
+  // He has a way to sign in, so his account can stand on its own.
+  fake.sub = 'cal-' + run;
+  const hisRoom = await room(shared, 'Cal ' + run);
+  await openSignIns(shared);
+  await shared.click('#add-google');
+  await shared.waitForSelector('#notice.shown:has-text("已加上")');
+  const hisSelf = await stored(shared, 'self');
+
+  await reader(shared, await herReader.passkeys());
+  await shared.goto(server.url + '/pair');
+  await shared.click('#signin-passkey');
+  await shared.waitForURL(/\?list/);
+  assert.equal(await stored(shared, 'self'), await stored(hers, 'self'));
+  assert.equal(await stored(shared, 'name'), 'Bea ' + run);
+  assert.equal((await me(hers)).rooms.length, herRooms, 'his rooms did not come along');
+
+  await shared.goto(server.url + '/pair');
+  await shared.click('#signin-google');
+  await shared.waitForURL(/\?list/);
+  assert.equal(await stored(shared, 'self'), hisSelf, 'he gets his own account back');
+  const back = await me(shared);
+  assert.equal(back.name, 'Cal ' + run);
+  assert.deepEqual(back.rooms.map(({ code }) => '/r/' + code), [hisRoom]);
+});
+
+test('Google: a new account asks first, then signs other devices in', { skip }, async () => {
+  fake.sub = 'dan-' + run;
+  const one = await device(), two = await device(), three = await device();
+  await one.goto(server.url + '/');
+  await one.click('#have-account');
+  await one.click('#signin-google');
+  await one.waitForSelector('#google-first:visible');
+  assert.equal(await stored(one, 'token'), null, 'no account before the answer');
+  assert.ok(!one.url().includes('code='), 'the code is not left in the address');
+  await one.click('#google-first');
+  await until(one, 'an account', () => localStorage.getItem('body-doubling:token'));
+  await one.waitForURL(server.url + '/');
+  await room(one, 'Dan ' + run);
+  await openSignIns(one);
+  assert.match(await one.textContent('#signin-list'), new RegExp(fake.sub + '@example.com'));
+
+  await two.goto(server.url + '/pair');
+  await two.click('#signin-google');
+  await two.waitForURL(/\?list/);
+  assert.equal(await stored(two, 'self'), await stored(one, 'self'));
+
+  // Its own account, made by itself: Google that already opens another account is not taken over.
+  await room(three);
+  await openSignIns(three);
+  await three.click('#add-google');
+  await three.waitForSelector('#notice.shown:has-text("另一个")');
+  assert.notEqual(await stored(three, 'self'), await stored(one, 'self'));
+});
+
+test('Google waits while the person signs in another way, and is then added', { skip }, async () => {
+  const one = await device(), two = await device();
+  const first = await reader(one);
+  await room(one, 'Eve ' + run);
+  await addPasskey(one);
+  fake.sub = 'eve-' + run;
+  await reader(two, await first.passkeys());
+  await two.goto(server.url + '/pair');
+  await two.click('#signin-google');
+  await two.click('#google-have');
+  await two.click('#signin-passkey');
+  await two.waitForURL(/\?list/);
+  assert.equal(await stored(two, 'self'), await stored(one, 'self'));
+  await openPanel(one, 'menu');
+  await one.click('#signins');
+  await one.waitForSelector('#signin-list li:nth-child(2)');
+  assert.match(await one.textContent('#signin-list'), /eve-/);
+});
+
+test('Google: cancelling, a link from someone else and a wrong identity sign nobody in', { skip }, async () => {
+  const page = await device();
+  fake.sub = '';
+  await page.goto(server.url + '/pair');
+  await page.click('#signin-google');
+  await page.waitForSelector('#pair-status:has-text("没有完成")');
+
+  // Someone else's finished sign-in, sent as a link.
+  fake.sub = 'mal-' + run;
+  const { url } = await (await fetch(server.url + '/api/google/start', { method: 'POST', body: '{}' })).json();
+  const link = (await fetch(url, { redirect: 'manual' })).headers.get('location');
+  await page.goto(link);
+  await page.waitForSelector('#pair-status:has-text("找不到")');
+
+  for (const change of [{ aud: 'another-app' }, { nonce: 'another' }, { iss: 'https://example.com' }, { exp: 1 }]) {
+    fake.change = change;
+    await page.goto(server.url + '/pair');
+    await page.click('#signin-google');
+    await page.waitForSelector('#pair-status:has-text("没有登录成功")');
+  }
+  fake.change = {};
+  assert.equal(await stored(page, 'token'), null);
+});
+
+test('the Android app offers only the code until it can do more', { skip }, async () => {
+  for (const [agent, passkey] of [['NearoApp', false], ['NearoApp/2', true]]) {
+    const page = await device({ userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/140.0 Mobile ' + agent });
+    await page.goto(server.url + '/pair');
+    await page.waitForLoadState('networkidle');
+    assert.equal(await page.isVisible('#signin-passkey'), passkey, agent);
+    assert.equal(await page.isVisible('#signin-google'), false, agent);
+    assert.equal(await page.isVisible('#pair-input'), true, agent);
+    await page.click('#pair-view [data-lang=en]');
+    assert.equal(await page.textContent('#pair-view h1'), 'Sign in to Nearo');
+  }
+});
+
+test('no console errors', { skip }, () => {
+  for (const page of pages) assert.deepEqual(page.errors, []);
+});

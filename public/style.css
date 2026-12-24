@@ -24,11 +24,21 @@ header { margin-bottom: 22px; }
 #pair-input { font: inherit; font-size: 1.6rem; letter-spacing: .1em; text-align: center; width: 9em; padding: 10px; border-radius: 12px; border: 1px solid #49392e; background: #171715; color: #f5e8d5; }
 #pair-submit, #pair-done { background: #ebc28b; color: #251b15; font-weight: 700; }
 #pair-submit:disabled { opacity: .6; }
+.ways { display: grid; gap: 12px; justify-items: center; width: 100%; }
+.ways[hidden], .ways [hidden] { display: none; }
+.ways > button { width: min(100%, 272px); }
+.ways .google { font-size: 1rem; }
+.ways button:disabled { opacity: .6; }
+.ways form { margin-top: 8px; padding-top: 16px; border-top: 1px solid #49392e; }
+.google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.ways form button { width: min(100%, 272px); }
+a.muted { padding: 10px; }
+#have-account[hidden] { display: none; }
 #pair-status, #pair-message { color: #c9b8a7; min-height: 1.3em; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
 h1 { font-size: clamp(1.4rem, 5vw, 2.3rem); margin: 0; letter-spacing: .08em; }
 button { font: inherit; border: 0; border-radius: 12px; padding: 12px 19px; cursor: pointer; min-height: 44px; }
-button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-offset: 4px; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-offset: 4px; }
 .subtle { background: #302821; color: #f5e8d5; font-size: .85rem; }
 button.small { min-height: 36px; padding: 6px 12px; font-size: .8rem; }
 .primary { background: #ebc28b; color: #251b15; font-weight: 700; }
@@ -99,10 +109,17 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .thirds { display: flex; gap: 6px; }
 .thirds button, .sheet .langs button { flex: 1; padding: 6px 4px; }
 .sheet input { font: inherit; color: #f5e8d5; background: #1c1713; border: 1px solid var(--line); border-radius: 10px; min-height: 46px; padding: 0 10px; width: 100%; min-width: 0; }
+#signin-list { list-style: none; margin: 10px 0 0; padding: 0; }
+#signin-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
+#signin-list button { flex: none; }
+#signin-other:not([hidden]) { display: block; padding: 12px 0; color: #f5e8d5; }
 .field { display: grid; grid-template-columns: 6em 1fr; align-items: center; gap: 8px; margin-top: 10px; }
 .field span { font-size: .95rem; color: #c9b8a7; }
 .field + .grid { margin-top: 12px; }
 #link { margin-top: 10px; }
+.sheet a.button:not([hidden]) { display: grid; place-items: center; min-height: 44px; margin: 0 0 14px; border-radius: 12px; text-decoration: none; }
+#album-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
+#album-message:not(:empty) { color: #ffb59e; }
 #own-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 #own-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
 .own-row { display: flex; gap: 6px; }
@@ -236,3 +253,27 @@ body.mini { display: block; padding: 0; min-height: 0; }
 #look-panel button:disabled { opacity: .4; cursor: not-allowed; }
 .look-panel button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 2px; }
 .look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
+
+/* Things on the walls that can be tapped, and the wheel of your day behind the clock. */
+[data-object] { position: absolute; transform: translate(-50%, -50%); min-width: 44px; min-height: 44px; padding: 0; background: none; border-radius: 6px; -webkit-touch-callout: none; }
+[data-object].round { border-radius: 50%; }
+[data-object]:hover { background: #ffda9926; }
+[data-object][hidden] { display: none; }
+/* The picture of you two: a link once the album is known, before that a button that asks for it. */
+a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
+.day-wheel svg { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
+.day-wheel text { fill: #f5e8d5; pointer-events: none; }
+.day-face { fill: #171428; }
+.day-hour { fill: #231f38; }
+.day-piece { cursor: pointer; outline: none; }
+.day-piece:hover, .day-piece:focus-visible { filter: brightness(1.2); stroke: #fff3d8; stroke-width: 3; }
+.day-line { stroke: #e8c98a; stroke-width: 2; pointer-events: none; }
+.day-now { stroke: #ff5a5a; stroke-width: 4; stroke-linecap: round; pointer-events: none; }
+.day-wheel .day-number, .day-wheel .day-quiet { fill: #c9b8a7; }
+.day-wheel .day-inner { stroke: #171428; stroke-width: 5; paint-order: stroke; }
+.day-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.day-list li { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-top: 1px solid #3a2f27; }
+.day-list li:first-child { border-top: 0; }
+.day-list i { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.day-list strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+.day-empty:empty { display: none; }

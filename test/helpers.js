@@ -64,7 +64,7 @@ export async function startServer({ env = {}, dir = root, port } = {}) {
 // A throwaway copy of the app, for tests that change front-end files.
 export function copyApp() {
   const dir = mkdtempSync(join(tmpdir(), 'nearo-test-'));
-  for (const name of ['server.js', 'db.js', 'package.json', 'public']) cpSync(join(root, name), join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'db.js', 'signin.js', 'package.json', 'public']) cpSync(join(root, name), join(dir, name), { recursive: true });
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
   return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -114,12 +114,12 @@ export async function until(page, label, fn, arg, timeout = 8000) {
 export const roomReady = page => until(page, 'the room to start', () =>
   !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== '');
 
-// Opens a panel of the room page the way a person does: 'status', 'view', 'menu' or 'look'.
+// Opens a panel of the room page the way a person does: 'status', 'view', 'menu', 'look' or 'album'.
 export async function openPanel(page, name) {
   if (await page.isVisible('#' + name + '-panel')) return;
   await closePanel(page);
-  if (name === 'look') await page.click('#menu');
-  await page.click({ status: '#now', view: '#view', menu: '#menu', look: '#look' }[name]);
+  if (name === 'look' || name === 'album') await page.click('#menu');
+  await page.click({ status: '#now', view: '#view', menu: '#menu', look: '#look', album: '#album-entry' }[name]);
 }
 export async function closePanel(page) {
   const close = page.locator('.sheet:visible :is([data-close], #look-done)');
