@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
+import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
@@ -64,6 +65,11 @@ const sources = Object.entries({
   // The café is drawn by the same code from its own folder, so that the files in it find the café's furniture and seats.
   ...Object.fromEntries(roomFiles.filter(name => !['places', 'furniture'].includes(name)).map(name => ['/cafe/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   ...Object.fromEntries(['places', 'furniture'].map(name => ['/cafe/room/' + name + '.js', ['cafe/room/' + name + '.js', 'text/javascript']])),
+  '/cafe': ['cafe/index.html', 'text/html'],
+  '/cafe/app.js': ['cafe/app.js', 'text/javascript'],
+  '/cafe/picture.js': ['cafe/picture.js', 'text/javascript'],
+  '/cafe/style.css': ['cafe/style.css', 'text/css'],
+  ...Object.fromEntries(['night', 'evening', 'day'].map(time => ['/cafe/pictures/' + time + '.webp', ['cafe/pictures/' + time + '.webp', 'image/webp']])),
   ...Object.fromEntries(['looks', 'pets'].map(name => ['/cafe/' + name + '.js', [name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
@@ -81,12 +87,12 @@ const sources = Object.entries({
   '/vendor/three.core.js': ['../node_modules/three/build/three.core.js', 'text/javascript'],
 }).map(([path, [file, type]]) => [path, readFileSync(new URL('./public/' + file, import.meta.url)), type]);
 
-// One version for the whole front end. index.html carries it, and open pages
+// One version for the whole front end. Both pages carry it, and open pages
 // compare it with the server's to notice a deploy and reload themselves.
 const hash = sources.reduce((sum, [path, body]) => sum.update(path).update(body), createHash('sha256'));
 const version = hash.digest('base64url').slice(0, 16);
 const files = new Map(sources.map(([path, raw, type]) => {
-  const body = path === '/' ? Buffer.from(raw.toString().replace('__NEARO_VERSION__', version)) : raw;
+  const body = type === 'text/html' ? Buffer.from(raw.toString().replace('__NEARO_VERSION__', version)) : raw;
   // The ETag changes with the content, so a deploy is picked up on the next load.
   const etag = '"' + createHash('sha256').update(body).digest('base64url').slice(0, 22) + '"';
   // Text is also kept compressed: the 3D library is 2 MB without it.
@@ -124,9 +130,9 @@ function roomStatus(query) {
     let found = null;
     for (const [id, person] of rooms.get(code) ?? []) {
       if (id === self) continue;
-      if (!devices(person).length && !(person.away && person.end > now)) continue;
-      if (!found || (devices(person).length && !found.online)) {
-        found = { ...turnOf(person), away: Boolean(person.away), online: devices(person).length > 0, name: person.name ?? '', ...statusOf(person) };
+      if (!visible(person, now)) continue;
+      if (!found || (online(person, now) && !found.online)) {
+        found = { ...turnOf(person), away: Boolean(person.away), online: online(person, now), name: person.name ?? '', ...statusOf(person) };
       }
     }
     result[code] = found;
@@ -445,6 +451,7 @@ async function handleApi(request, response, path) {
     const ended = await db.unpair(account);
     if (ended) {
       closeRoom(ended.room, 4007, 'Pairing ended');
+      cafes.close(ended.room, 4007, 'Pairing ended');
       tellPairing(ended.people);
     }
     return reply(response, 204);
@@ -626,21 +633,40 @@ const server = createServer((request, response) => {
 });
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const cafes = createCafes({
+  version, most: maxRooms, cleanName, send,
+  moved: home => { if (rooms.has(home)) broadcast(rooms.get(home)); },
+  atHome: (home, account) => [...rooms.get(home)?.values() ?? []].some(person => person.account === account && person.ws),
+});
 server.on('upgrade', async (request, socket, head) => {
   const url = URL.parse(request.url, 'http://localhost');
   if (!url) return socket.destroy();
   const room = roomPattern.exec(url.pathname)?.[1];
-  const id = url.searchParams.get('id');
-  if (!room || !personId.test(id ?? '')) return socket.destroy();
+  const id = url.searchParams.get('id'), cafe = db.enabled && url.pathname === '/cafe';
+  if (!cafe && (!room || !personId.test(id ?? ''))) return socket.destroy();
   const origin = request.headers.origin;
   if (origin && URL.parse(origin)?.host !== request.headers.host) return socket.destroy();
   const phone = url.searchParams.get('phone') === '1';
-  const desk = url.searchParams.get('desk') === '1';
+  const place = url.searchParams.get('desk') === '1' ? 'desk' : url.searchParams.get('float') === '1' ? 'float' : 'ws';
   // A home only opens for the people who live there. A browser cannot add a
   // header here, so the page sends its token as a second subprotocol.
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
   const failed = () => socket.destroy();
   socket.on('error', failed);
+  if (cafe) {
+    let account = null, home = null, saved = null;
+    try {
+      account = await db.accountFor(token);
+      if (account) [home, saved] = await Promise.all([db.sharedHome(account), db.lookOf(account).then(cleanSaved)]);
+    } catch { return socket.destroy(); }
+    socket.off('error', failed);
+    if (socket.destroyed) return;
+    return sockets.handleUpgrade(request, socket, head, ws => {
+      if (home) return cafes.join(ws, { home, account, phone, saved });
+      ws.on('error', () => {});
+      ws.close(4006, 'Not paired');
+    });
+  }
   let account = null, residents = null, saved = null, decor = null;
   if (db.enabled) {
     try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); [saved, decor] = await Promise.all([account ? db.lookOf(account).then(cleanSaved) : null, residents && db.decorOf(room)]); } catch { return socket.destroy(); }
@@ -652,7 +678,7 @@ server.on('upgrade', async (request, socket, head) => {
       ws.on('error', () => {});
       return residents.length ? ws.close(4006, 'Private home') : ws.close(4007, 'Pairing ended');
     }
-    join(ws, room, id, phone, account, Boolean(residents), desk, saved, decor);
+    join(ws, room, id, phone, account, Boolean(residents), place, saved, decor);
   });
 });
 
@@ -660,33 +686,41 @@ function send(ws, data) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
 }
 
-// Someone is here through a page (ws), the small room on their desktop (desk), or both at once.
-const devices = person => [person.ws, person.desk].filter(Boolean);
+// Someone is here through a page (ws), the small room on their desktop (desk) or
+// floating on their phone (float), or several of them at once.
+const devices = person => [person.ws, person.desk, person.float].filter(Boolean);
+// The floating room rests whenever the phone's screen is off. They stay for a while, so
+// that a friend doesn't see them come and go each time they look at their phone.
+const floatRests = Number(process.env.FLOAT_RESTS || 10 * 60_000);
+const online = (person, now) => devices(person).length > 0 || Boolean(person.floats && now - person.seen < floatRests);
 
 // A phone that left mid-focus often loses its socket; keep showing it until focus ends.
-const visible = (person, now) => person.ws || person.desk || (person.away && person.end > now);
+const visible = (person, now) => online(person, now) || (person.away && person.end > now);
 
 function broadcast(room) {
   const people = [...room.values()];
   const now = Date.now();
   for (const person of people) {
     if (!devices(person).length) continue;
-    const friend = people.find(other => other !== person && visible(other, now));
+    const cafe = room.closed ? cafes.seenBy(person.code, person.account) : null;
+    // A phone that went to the café in the middle of a focus is there, not away.
+    const friend = people.find(other => other !== person && visible(other, now) && !(cafe?.friend && !devices(other).length));
     const news = {
       type: 'presence',
       version,
       seat: person.seat,
       decor: room.decor,
+      cafe,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: devices(friend).length > 0, name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...statusOf(friend) }
         : null,
       mine: person.share ?? null, // your own shared song, with the title that was looked up
-      left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
+      left: friend || cafe?.friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
     if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk) }); // so the page can call it up
-    // The desktop shows what they chose on the page, so it also hears about themselves.
-    if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
+    // The small rooms show what they chose on the page, so they also hear about themselves.
+    for (const small of [person.desk, person.float]) if (small) send(small, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
   }
 }
 
@@ -769,7 +803,7 @@ function closeRoom(code, reason, words, matches = () => true) {
     room.delete(id);
     said.get(code)?.delete(id);
     const open = devices(person);
-    person.ws = person.desk = null;
+    person.ws = person.desk = person.float = null;
     for (const ws of open) ws.close(reason, words);
   }
   if (room.size) broadcast(room);
@@ -784,6 +818,7 @@ function tell(accounts, type) {
 }
 // The look chosen last, on any device, is the one that all of them and the friend show.
 function tellLook(account, saved) {
+  cafes.wears(account, saved);
   for (const room of rooms.values()) {
     const mine = [...room.values()].filter(person => person.account === account);
     for (const person of mine) {
@@ -797,10 +832,11 @@ function tellLook(account, saved) {
 const tellPairing = accounts => tell(accounts, 'pairing');
 
 // account is null without one; closed is true for a home.
-// desk is true for the desktop program, which shares the seat with an open page instead of taking it over.
+// place is ws for a page, desk for the desktop program and float for the phone's floating room; those two
+// share the seat with an open page instead of taking it over.
 // saved is what the account wears, or null: then the page says what to show.
 // decor is how the home is furnished, as last saved.
-function join(ws, code, id, phone, account, closed, desk, saved, decor) {
+function join(ws, code, id, phone, account, closed, place, saved, decor) {
   if (!rooms.has(code)) {
     if (rooms.size >= maxRooms) {
       ws.on('error', () => {});
@@ -821,24 +857,26 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
   }
   const taken = new Set([...room.values()].map(other => other.seat));
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
-  const place = desk ? 'desk' : 'ws', previous = person[place];
+  const small = place !== 'ws', previous = person[place];
   person[place] = ws;
+  if (place === 'float') person.floats = true;
   Object.assign(person, { id, code, account, saved });
   if (saved) person.look = cleanLook(saved);
   said.get(code)?.delete(id);
-  if (!desk) {
+  if (!small) {
     person.phone = phone;
     person.away = false;
   }
   room.set(id, person);
+  if (closed && !small) cafes.wentHome(code, account);
   previous?.close(4004, 'Opened in another tab');
-  if (saved && !desk) send(ws, { type: 'look', look: saved }); // it may have missed a change
+  if (saved && !small) send(ws, { type: 'look', look: saved }); // it may have missed a change
   ws.alive = true;
   ws.on('error', () => ws.terminate());
   ws.on('pong', () => { ws.alive = true; });
-  // What was chosen on the desktop goes to the page, and a page that opens meanwhile starts with it.
+  // What was chosen in a small room goes to the page, and a page that opens meanwhile starts with it.
   const tellPage = () => { if (person.ws) send(person.ws, { type: 'set', ...turnOf(person), ...statusOf(person) }); };
-  let follows = !desk && Boolean(person.desk) && person.status !== undefined;
+  let follows = !small && Boolean(person.desk || person.float) && person.status !== undefined;
   ws.on('message', bytes => {
     if (person[place] !== ws) return;
     let message;
@@ -851,7 +889,9 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
       if (now - (person.reacted ?? 0) < 2000) return;
       person.reacted = now;
       for (const other of room.values()) {
-        if (other !== person) for (const device of devices(other)) send(device, { type: 'react', kind });
+        if (other === person) continue;
+        for (const device of devices(other)) send(device, { type: 'react', kind });
+        if (!devices(other).length && other.floats) other.missed = kind; // for when they look at their phone again
       }
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
       return;
@@ -859,7 +899,7 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     // A song shown to the other one. Only in memory, and gone when the page closes.
     if ('share' in message) {
       const now = Date.now(), share = cleanShare(message.share, now);
-      if (desk || message.share && !share) return;
+      if (small || message.share && !share) return;
       person.share = share?.app ? { ...share, title: '', artist: '' } : share;
       broadcast(room);
       if (share?.app && now - (person.asked ?? 0) >= 1000) {
@@ -878,7 +918,7 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     const turn = cleanTurn(message, Date.now());
     if (!turn) return;
     if (typeof away !== 'boolean') return;
-    if (desk) {
+    if (small) {
       // A program from before the rhythms sends only the end, which may be of a turn that it did not start.
       if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
       Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
@@ -904,17 +944,20 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     follows = false;
     broadcast(room);
   });
-  ws.on('close', () => {
+  ws.on('close', reason => {
     if (person[place] !== ws) return;
     person[place] = null;
-    if (!desk) person.share = null;
+    if (!small) person.share = null;
     person.seen = Date.now();
+    if (place === 'float' && reason === 4000) person.floats = false; // switched off
     // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.
-    if (!desk && person.phone && person.end > person.seen) person.away = true;
-    if (!devices(person).length) remember(code, id, person);
+    if (!small && person.phone && person.end > person.seen) person.away = true;
+    if (!online(person, person.seen)) remember(code, id, person);
     broadcast(room);
   });
   broadcast(room);
+  if (small && person.missed) send(ws, { type: 'react', kind: person.missed });
+  person.missed = null;
 }
 
 setInterval(() => {
@@ -925,8 +968,15 @@ setInterval(() => {
       ws.ping();
     }
   }
+  cafes.sweep();
+  const now = Date.now();
   for (const [code, room] of rooms) {
     for (const [id, person] of room) {
+      if (person.floats && !online(person, now)) {
+        person.floats = false;
+        remember(code, id, person);
+        broadcast(room);
+      }
       if (!devices(person).length && Date.now() - person.seen > 60 * 60 * 1000) room.delete(id);
     }
     if (!room.size) rooms.delete(code);

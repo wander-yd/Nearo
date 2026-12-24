@@ -4,12 +4,16 @@ name: Android app
 # comes out unsigned; it is signed by hand with the key kept outside this repo.
 on:
   pull_request:
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'desktop/page/**', 'desktop/build-page.mjs', '.github/workflows/android.yml']
 
 jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [app, float]
     services:
       postgres:
         image: postgres:16
@@ -46,7 +50,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release-unsigned.apk ../test-output/
           cp app/build/outputs/apk/debug/app-debug.apk /tmp/one.apk
           cp player/build/outputs/apk/debug/player-debug.apk /tmp/player.apk
-          gradle --console=plain assembleDebug -PtestVersion=5
+          gradle --console=plain assembleDebug -PtestVersion=6
           cp app/build/outputs/apk/debug/app-debug.apk /tmp/two.apk
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -56,11 +60,12 @@ jobs:
           arch: x86_64
           profile: pixel_5
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
-          script: node android/check.mjs /tmp/one.apk /tmp/two.apk /tmp/player.apk
+          script: node android/check${{ matrix.check == 'float' && '-float' || '' }}.mjs /tmp/one.apk /tmp/two.apk /tmp/player.apk
       # Also in the log, for signing where the artifact store cannot be reached.
       - name: Print the unsigned app and the pictures
         if: always()
         run: |
+          [ ${{ matrix.check }} = app ] || rm -f test-output/app-release-unsigned.apk
           for file in test-output/app-release-unsigned.apk test-output/android-*.png; do
             [ -f "$file" ] || continue
             echo "BEGIN $(basename "$file")"; base64 -w 4000 "$file"; echo "END"
@@ -68,6 +73,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android
+          name: android-${{ matrix.check }}
           path: test-output
           if-no-files-found: ignore

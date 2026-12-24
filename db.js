@@ -243,6 +243,11 @@ export async function pairing(accountId) {
   };
 }
 
+// The home someone shares, or null while they are not paired.
+export async function sharedHome(accountId) {
+  return (await query(activePair, [accountId])).rows[0]?.room ?? null;
+}
+
 export async function partnerOf(accountId) {
   const { rows } = await query(activePair, [accountId]);
   return rows[0] ? (rows[0].a === accountId ? rows[0].b : rows[0].a) : null;

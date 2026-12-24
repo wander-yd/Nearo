@@ -1265,6 +1265,18 @@ function hearTime(state, now) {
 }
 
 const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+// The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
+let floating = false;
+if (window.nearoFloat) {
+  nearoFloat.onmessage = event => {
+    floating = event.data === 'on';
+    byId('floating').hidden = !token && !floating;
+    byId('floating').setAttribute('aria-pressed', String(floating));
+    showViewSettings();
+  };
+  byId('floating').addEventListener('click', () => nearoFloat.postMessage(floating ? 'off' : 'on ' + token));
+  nearoFloat.postMessage('ask');
+}
 const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [part, viewSettings[part]]));
 const presetNow = () => Object.keys(graphicPresets).find(name => Object.entries(graphicPresets[name]).every(([part, choice]) => viewSettings[part] === choice)) ?? 'custom';
 function showViewSettings() {
@@ -1273,6 +1285,7 @@ function showViewSettings() {
   const preset = presetNow();
   for (const button of document.querySelectorAll('[data-preset]')) button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
   for (const part in graphics) for (const button of document.querySelectorAll(`#graphics-panel [data-${part}]`)) button.setAttribute('aria-pressed', String(button.dataset[part] === viewSettings[part]));
+  setText(byId('floating-value'), t(floating ? 'partOn' : 'partOff'));
   setText(byId('graphics-value'), t({ saving: 'graphicSaving', balanced: 'graphicBalanced', fine: 'graphicFine', custom: 'graphicCustom' }[preset]));
   stage.toggleAttribute('data-still', viewSettings.fire === 'off');
   nearButton.setAttribute('aria-pressed', String(viewSettings.near));
@@ -1403,6 +1416,7 @@ function timeOfDay(date = new Date()) {
 // What each person is seen doing. A status shows only while no timer runs.
 const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
+let cafe = null; // the café of this home while it is open: { count, friend }, friend when the other one is there
 const shown = [null, null]; // per seat, for the room
 
 const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of their status
@@ -1446,26 +1460,26 @@ function updateSeat(index, { name, state, status, time = '', later = false }) {
 function updatePet(index, state, friendName) {
   const { scene, hit, name, status, left, sub, gone: short, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
-  const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
+  const out = cafe?.friend, plan = out ? { kind: 'cafe', emoji: '☕', words: '' } : gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
   if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
   const pet = myPet();
   shown[index] = { cat: pet.animal, style: styleOf(pet), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
-  const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
+  const away = friendName || (said && t('friend')), offline = away && t(out ? 'friendInCafe' : 'friendOffline', away);
   bubbles.say(index, said ? { emoji: plan.emoji, words: plan.words } : {});
   const petName = t(pet.animal);
   setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
   sub.hidden = !away;
-  const leftAt = said && new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), leftAt);
+  const leftAt = said && !out && new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const text = !said || out ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), leftAt);
   if (away) setText(sub, text);
   // The card says it short: where your friend is. The sentence is for screen readers.
   const [icon, who, at] = short.children;
   short.hidden = !away;
   showIcon(icon, said && plan.emoji !== '💬' ? plan.emoji : '');
-  setText(who, said ? away + (said === 'custom' ? ' · ' + plan.text : '') : offline);
-  setText(at, leftAt);
+  setText(who, said && !out ? away + (said === 'custom' ? ' · ' + plan.text : '') : offline);
+  setText(at, leftAt || '');
   const label = petName + (said && ' · ' + text);
   if (hit.ariaLabel !== label) hit.ariaLabel = label;
   left.hidden = true;
@@ -1544,6 +1558,7 @@ function render() {
   const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && !friend.up && friend.end - now > 1000;
   if (join.hidden && canJoin) stir(); // a chance to join is worth showing the buttons for
   join.hidden = !canJoin;
+  showCafe(!canJoin && undo.hidden);
   if (canJoin) setText(byId('join-left'), friendLeft);
   focusPanel.keepUp(canJoin ? { name: friendName || t('friend'), end: friend.end } : null);
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
@@ -1558,6 +1573,23 @@ function render() {
   toastButton.hidden = !canToast(); // also while the card is open
   if (openCard >= 0) placeCard();
 }
+
+// ---- The café, on a page of its own (cafe/app.js). Only for two who are paired.
+const cafeRow = byId('cafe'), cafeGo = byId('cafe-go');
+function showCafe(room) {
+  cafeRow.hidden = !(atHome && pairing?.pair);
+  setText(byId('cafe-count'), cafe ? String(cafe.count) : '');
+  const invited = Boolean(cafe?.friend);
+  if (cafeGo.hidden && invited) stir();
+  cafeGo.hidden = !invited || !room;
+}
+for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // whatever they were doing here is over
+  if (myStatus.kind === 'here') return;
+  noteDay();
+  myStatus = { ...myStatus, kind: 'here', since: Date.now() };
+  try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+  publish();
+});
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
 let lastReact = 0;
@@ -2136,6 +2168,7 @@ function connect() {
       soundPanel.draw();
       if (message.decor) decor = cleanDecor(message.decor);
       gone = message.left ?? null;
+      cafe = message.cafe ?? null;
       if (came) room.react(seat, 'surprised');
       if (came && stateOf(turn, Date.now()) !== 'focus') sounds.alert('came');
       render();
