@@ -65,7 +65,7 @@ export const atDesk = spot => spot.startsWith('desk');
 // middle: where the picture's middle is, seen from their spot: [x, height, y]; from: the angle it is seen from, else from in front of them; time: else by day.
 export const TILE = { width: 80, height: 80 };
 export const tiles = {
-  here: { pose: 'sit', gesture: 'wave', mood: 'happy', middle: [.35, 1.75, 0] }, rest: { pose: 'rest', middle: [0, 1.75, .45] }, eat: { pose: 'eat', middle: [0, 1.75, .45] },
+  here: { pose: 'sit', middle: [0, 1.75, .2] }, rest: { pose: 'rest', middle: [0, 1.75, .45] }, eat: { pose: 'eat', middle: [0, 1.75, .45] },
   cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop' },
   sleep: { pose: 'sleep', time: 'evening', middle: [.35, 1.75, 0] }, out: { pose: 'out', middle: [.25, 1.7, -.2], from: DIAGONAL }, read: { pose: 'read' }, drink: { pose: 'drink' },
 };
