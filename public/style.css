@@ -143,6 +143,17 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
 .look-panel { display: flex; flex-wrap: wrap; gap: 12px 20px; justify-content: center; margin: -8px 0 16px; padding: 12px; border: 1px solid #49392e; border-radius: 14px; background: #25211d; }
 .look-panel[hidden] { display: none; }
 .look-row { display: flex; gap: 8px; align-items: center; }
+#look-panel { display: grid; margin: 0; gap: 10px; }
+#look-panel[hidden] { display: none; }
+#look-panel .look-row { align-items: start; }
+.look-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+/* While choosing clothes the person stays in sight, and only turning them matters. */
+.dressing .scene-wrap { position: sticky; top: 8px; z-index: 3; max-height: 44vh; }
+.dressing .bubble, .dressing #near { display: none; }
+.look-title { flex: none; width: 5.5em; line-height: 44px; font-size: .85rem; color: #c9b8a7; }
+#look-panel .subtle { min-height: 44px; }
+#look-panel button:disabled { opacity: .4; cursor: not-allowed; }
+#look-done { justify-self: end; background: #ebc28b; color: #251b15; font-weight: 700; }
 .look-panel button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 2px; }
 .look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
 

@@ -1,4 +1,5 @@
-import { createRoom, modes, seats as seatDefaults, shirts } from '/room/room.js';
+import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
+import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
 
 const strings = {
   zh: {
@@ -28,8 +29,15 @@ const strings = {
     updateLater: '有新版本，专注结束后会自动更新。',
     welcomeTitle: '欢迎来到 Nearo', solo: '先自己专注',
     welcomeHint: '把你的链接发给朋友，朋友打开后你们就会在同一个房间。也可以先自己专注。',
-    myLook: '我的形象', lookAria: '选择你的形象', hairShort: '短发', hairLong: '长发',
-    shirt0: '绿色衣服', shirt1: '紫色衣服', shirt2: '蓝色衣服', shirt3: '橘色衣服',
+    myLook: '我的形象', lookAria: '选择你的形象', lookDone: '完成',
+    lookSlot: '形象', slot0: '本人', slot1: 'Wander',
+    lookPreset: '现成造型', black: '黑猫', white: '白猫', wander: 'Wander',
+    lookHair: '发型', buzz: '寸头', short: '短发', long: '长发', messy: '蓬松',
+    lookHairColour: '发色', hair0: '黑色头发', hair1: '深棕色头发', hair2: '棕色头发', hair3: '灰棕色头发', hair4: '金色头发', hair5: '紫色头发',
+    lookTop: '衣服', hoodie: '连帽衫', jacket: '外套',
+    lookShirt: '颜色', shirt0: '绿色衣服', shirt1: '紫色衣服', shirt2: '蓝色衣服', shirt3: '橘色衣服', shirt4: '黑色衣服', shirt5: '白色衣服', shirt6: '炭灰色衣服',
+    lookHood: '帽子', hoodUp: '戴上', hoodDown: '放下',
+    lookExtras: '配件', ears: '猫耳', headphones: '耳机', ribbons: '飘带', charm: '小猫吊饰',
     view: '画面', viewAria: '画面设置', turnAria: '怎么转', turnLeft: '向左转', turnRight: '向右转', near: '近看',
     turnStep: '一格一格转', turnSmooth: '顺滑地转', turnFour: '四个方向',
     saving: '省电模式', savingHint: '省电模式：房间平时静止，有变化才更新。',
@@ -65,8 +73,15 @@ const strings = {
     updateLater: 'A new version is ready. It will load when your focus ends.',
     welcomeTitle: 'Welcome to Nearo', solo: 'Focus on my own first',
     welcomeHint: 'Send your link to a friend. When they open it, you two share a room. You can also start focusing on your own.',
-    myLook: 'My look', lookAria: 'Choose your look', hairShort: 'Short hair', hairLong: 'Long hair',
-    shirt0: 'Green shirt', shirt1: 'Purple shirt', shirt2: 'Blue shirt', shirt3: 'Orange shirt',
+    myLook: 'My look', lookAria: 'Choose your look', lookDone: 'Done',
+    lookSlot: 'Look', slot0: 'Me', slot1: 'Wander',
+    lookPreset: 'Start from', black: 'Black cat', white: 'White cat', wander: 'Wander',
+    lookHair: 'Hair', buzz: 'Buzz cut', short: 'Short', long: 'Long', messy: 'Messy',
+    lookHairColour: 'Hair colour', hair0: 'Black hair', hair1: 'Dark brown hair', hair2: 'Brown hair', hair3: 'Grey-brown hair', hair4: 'Blond hair', hair5: 'Purple hair',
+    lookTop: 'Clothes', hoodie: 'Hoodie', jacket: 'Jacket',
+    lookShirt: 'Colour', shirt0: 'Green shirt', shirt1: 'Purple shirt', shirt2: 'Blue shirt', shirt3: 'Orange shirt', shirt4: 'Black shirt', shirt5: 'White shirt', shirt6: 'Charcoal shirt',
+    lookHood: 'Hood', hoodUp: 'Up', hoodDown: 'Down',
+    lookExtras: 'Extras', ears: 'Cat ears', headphones: 'Headphones', ribbons: 'Ribbons', charm: 'Cat charm',
     view: 'View', viewAria: 'View settings', turnAria: 'How the room turns', turnLeft: 'Turn left', turnRight: 'Turn right', near: 'Closer',
     turnStep: 'Step by step', turnSmooth: 'Smooth', turnFour: 'Four directions',
     saving: 'Save power', savingHint: 'Save power: the room stays still and updates only when something changes.',
@@ -256,14 +271,11 @@ function pushRemove(room) {
   if (token) quietly(api('/api/me/rooms/' + room.path.slice(3), { method: 'DELETE' }));
 }
 
-// Looks (hairstyle and shirt colour) live in this browser and, with an account, on it too.
+// Your two looks live in this browser and, with an account, on it too.
 const lookKey = 'body-doubling:look';
-const cleanLook = look => (look?.hair === 'short' || look?.hair === 'long')
-  && Number.isInteger(look.shirt) && look.shirt >= 0 && look.shirt < shirts.length
-  ? { hair: look.hair, shirt: look.shirt } : null;
 
 function storedLook() {
-  try { return cleanLook(JSON.parse(localStorage.getItem(lookKey))); } catch { return null; }
+  try { return cleanSaved(JSON.parse(localStorage.getItem(lookKey))); } catch { return null; }
 }
 
 function pushLook(look) {
@@ -310,7 +322,7 @@ async function syncAccount() {
     quietly(api('/api/me/self', { method: 'PUT', body: { self: selfId() } }));
   }
   // The account's look wins; if it has none yet, this browser's look is uploaded.
-  const remoteLook = cleanLook(data.look);
+  const remoteLook = cleanSaved(data.look);
   if (remoteLook) {
     try { localStorage.setItem(lookKey, JSON.stringify(remoteLook)); } catch {}
   } else {
@@ -1108,41 +1120,85 @@ statusRow.addEventListener('click', event => {
   render();
 });
 
-// ---- Looks: hairstyle and shirt colour. Kept in this browser and sent to the friend.
-// Until someone picks one, their seat keeps its default look.
-let myLook = null;
-try { myLook = cleanLook(JSON.parse(localStorage.getItem(lookKey))); } catch {}
+// ---- Looks. Kept in this browser; the one you wear is sent to the friend.
+// savedLooks is null until someone picks a look: their seat keeps its default until then.
+let savedLooks = storedLook();
+let myLook = cleanLook(savedLooks);
 
 function applyLook(index, look) {
-  const { hair, shirt } = look ?? seatDefaults[index].look;
+  const worn = look ?? seatDefaults[index].look, colour = shirts[worn.shirt];
   const { scene } = seats[index];
-  if (scene.dataset.hair !== hair) scene.dataset.hair = hair;
-  if (scene.style.getPropertyValue('--shirt') !== shirts[shirt]) scene.style.setProperty('--shirt', shirts[shirt]);
-  if (!shown[index].cat) shown[index].look = { hair, shirt };
-  seats[index].seat.style.setProperty('--dot', shirts[shirt]);
+  if (scene.dataset.hair !== worn.hair) scene.dataset.hair = worn.hair;
+  if (scene.style.getPropertyValue('--shirt') !== colour) scene.style.setProperty('--shirt', colour);
+  if (!shown[index].cat) shown[index].look = worn;
+  seats[index].seat.style.setProperty('--dot', colour);
 }
 
 const lookPanel = byId('look-panel');
-function showLookChoice() {
-  const current = myLook ?? seatDefaults[seat].look;
-  for (const button of lookPanel.querySelectorAll('[data-hair]')) button.setAttribute('aria-pressed', String(button.dataset.hair === current.hair));
-  for (const button of lookPanel.querySelectorAll('[data-shirt]')) button.setAttribute('aria-pressed', String(Number(button.dataset.shirt) === current.shirt));
-}
-for (const button of lookPanel.querySelectorAll('[data-shirt]')) button.style.background = shirts[Number(button.dataset.shirt)];
-byId('look').addEventListener('click', () => {
-  lookPanel.hidden = !lookPanel.hidden;
-  byId('look').setAttribute('aria-expanded', String(!lookPanel.hidden));
-  showLookChoice();
+// One row of choices: the part of the look it changes, its label, and each choice as [value, text or colour].
+const lookRows = [
+  ['slot', 'lookSlot', [[0, 'slot0'], [1, 'slot1']]],
+  ['preset', 'lookPreset', Object.keys(presets).map(name => [name, name])],
+  ['hair', 'lookHair', hairs.map(name => [name, name])],
+  ['hairColour', 'lookHairColour', hairColours.map(([colour], i) => [i, 'hair' + i, colour])],
+  ['top', 'lookTop', tops.map(name => [name, name])],
+  ['shirt', 'lookShirt', shirts.map((colour, i) => [i, 'shirt' + i, colour])],
+  ['hood', 'lookHood', [[true, 'hoodUp'], [false, 'hoodDown']]],
+  ['extras', 'lookExtras', extras.map(name => [name, name])],
+];
+const lookButtons = lookRows.flatMap(([part, label, choices]) => {
+  const row = document.createElement('div'), title = document.createElement('span'), list = document.createElement('div');
+  row.className = 'look-row';
+  row.setAttribute('role', 'group');
+  title.className = 'look-title';
+  title.dataset.i18n = label;
+  row.dataset.i18nLabel = label;
+  list.className = 'look-choices';
+  row.append(title, list);
+  byId('look-done').before(row);
+  return choices.map(([value, text, colour]) => {
+    const button = document.createElement('button');
+    button.className = colour ? 'swatch' : 'subtle small';
+    button.dataset[part] = value;
+    if (colour) { button.style.background = colour; button.dataset.i18nLabel = text; } else button.dataset.i18n = text;
+    list.append(button);
+    return { button, part, value };
+  });
 });
+applyStatic();
+
+const wearing = () => myLook ?? seatDefaults[seat].look;
+function showLookChoice() {
+  const look = wearing();
+  for (const { button, part, value } of lookButtons) {
+    if (part === 'preset') continue; // a starting point, not something you wear
+    const on = part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
+    button.setAttribute('aria-pressed', String(on));
+    if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
+  }
+}
+function dress(open) {
+  lookPanel.hidden = !open;
+  byId('look').setAttribute('aria-expanded', String(open));
+  document.querySelector('.room').classList.toggle('dressing', open);
+  room.changeSettings({ dressing: open ? seat : null });
+  showLookChoice();
+  if (open) byId('scene').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+byId('look').addEventListener('click', () => dress(lookPanel.hidden));
+byId('look-done').addEventListener('click', () => { dress(false); byId('look').focus(); });
 lookPanel.addEventListener('click', event => {
-  const button = event.target.closest('button');
-  if (!button) return;
-  const next = { ...(myLook ?? seatDefaults[seat].look) };
-  if (button.dataset.hair) next.hair = button.dataset.hair;
-  if (button.dataset.shirt) next.shirt = Number(button.dataset.shirt);
-  myLook = cleanLook(next);
-  try { localStorage.setItem(lookKey, JSON.stringify(myLook)); } catch {}
-  pushLook(myLook);
+  const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
+  if (!choice) return;
+  const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
+  const look = wearing();
+  if (part === 'slot') savedLooks = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
+  else if (part === 'preset') savedLooks = { ...presets[value], slot, other };
+  else if (part === 'extras') savedLooks = { ...look, extras: extras.filter(name => look.extras.includes(name) !== (name === value)), slot, other };
+  else savedLooks = { ...look, [part]: value, slot, other };
+  myLook = cleanLook(savedLooks);
+  try { localStorage.setItem(lookKey, JSON.stringify(savedLooks)); } catch {}
+  pushLook(savedLooks);
   publish();
   render();
   showLookChoice();
@@ -1162,7 +1218,10 @@ function connect() {
     const message = JSON.parse(event.data);
     if (message.type === 'presence') {
       if (isNewVersion(message.version)) onNewVersion(message.version);
-      if (message.seat === 0 || message.seat === 1) seat = message.seat;
+      if ((message.seat === 0 || message.seat === 1) && message.seat !== seat) {
+        seat = message.seat;
+        if (!lookPanel.hidden) dress(true);
+      }
       friend = message.friend;
       render();
     } else if (message.type === 'react') {
@@ -1231,6 +1290,7 @@ async function openPip() {
   win.document.title = t('title');
   win.document.body.className = 'mini';
   closeMenu(false);
+  dress(false);
   win.document.body.append(stage);
   pipWindow = win;
   room.moved();

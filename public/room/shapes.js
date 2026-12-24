@@ -18,17 +18,24 @@ const ids = {
   p0head: 200, 'p0ear1': 201, 'p0ear-1': 202, 'p0hand1': 203, 'p0hand-1': 204, p0hair: 205,
   p1head: 206, 'p1ear1': 207, 'p1ear-1': 208, 'p1hand1': 209, 'p1hand-1': 210, p1hair: 211,
   wall: 212, wallb: 213, floor: 214,
+  p0hoodup: 233, p1hoodup: 235,
   detail: 236, // small things that must survive the pixel step
   sky: 246, hill: 247, moon: 248, flame1: 249, flame2: 250, candle: 251, shade: 252, // give light themselves
 };
+const fixed = new Set(Object.keys(ids)), free = [];
 let next = 1;
 function numberFor(name) {
   if (name in ids) return ids[name];
+  if (free.length) return (ids[name] = free.pop());
   if (next === 200) next = 215;
-  if (next >= 236) throw new Error('too many objects in the room');
+  if (next >= 233) throw new Error('too many objects in the room');
   return (ids[name] = next++);
 }
-export const objectCount = () => next;
+export const objectCount = () => next - free.length;
+// Someone who gets up gives their numbers back, so trying on every piece of clothing never runs out.
+export function giveBack(start) {
+  for (const name of Object.keys(ids)) if (name.startsWith(start) && !fixed.has(name)) { free.push(ids[name]); delete ids[name]; }
+}
 
 // Which wall new shapes hang on (1 to 4), so they dissolve together with it. 0 is no wall.
 let wall = 0;

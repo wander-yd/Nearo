@@ -53,10 +53,6 @@
       <label class="room-name"><span aria-hidden="true">✏️</span><input id="room-name" aria-label="房间名字" data-i18n-label="roomName" maxlength="30" autocomplete="off"></label>
       <div class="actions"><button id="invite" class="primary" data-i18n="invite">复制我的链接</button><button id="my-rooms" class="subtle small"><span aria-hidden="true">🏠</span> <span data-i18n="myRooms">我的房间</span></button><button id="look" class="subtle small" aria-controls="look-panel" aria-expanded="false"><span aria-hidden="true">🎨</span> <span data-i18n="myLook">我的形象</span></button><button id="view" class="subtle small" aria-controls="view-panel" aria-expanded="false"><span aria-hidden="true">🔄</span> <span data-i18n="view">画面</span></button><button id="pip" class="subtle small" hidden><span aria-hidden="true">🪟</span> <span data-i18n="pip">小窗</span></button></div>
     </header>
-    <section id="look-panel" class="look-panel" aria-label="选择你的形象" data-i18n-label="lookAria" hidden>
-      <div class="look-row"><button class="subtle" data-hair="short" data-i18n="hairShort">短发</button><button class="subtle" data-hair="long" data-i18n="hairLong">长发</button></div>
-      <div class="look-row"><button class="swatch" data-shirt="0" aria-label="绿色衣服" data-i18n-label="shirt0"></button><button class="swatch" data-shirt="1" aria-label="紫色衣服" data-i18n-label="shirt1"></button><button class="swatch" data-shirt="2" aria-label="蓝色衣服" data-i18n-label="shirt2"></button><button class="swatch" data-shirt="3" aria-label="橘色衣服" data-i18n-label="shirt3"></button></div>
-    </section>
     <section id="view-panel" class="look-panel view-panel" aria-label="画面设置" data-i18n-label="viewAria" hidden>
       <div class="look-row" role="group" aria-label="怎么转" data-i18n-label="turnAria"><button class="subtle" data-turn="step" data-i18n="turnStep">一格一格转</button><button class="subtle" data-turn="smooth" data-i18n="turnSmooth">顺滑地转</button><button class="subtle" data-turn="four" data-i18n="turnFour">四个方向</button></div>
       <div class="look-row"><button id="saving" class="subtle" aria-pressed="false" data-i18n="saving">省电模式</button></div>
@@ -70,6 +66,7 @@
         <div id="seat1-scene" class="person" aria-hidden="true"><div class="hit"></div><span class="bubble"><span class="bubble-emoji"></span></span><span class="wave-hand">👋</span><span class="heart">❤️</span></div>
         <div class="room-tools"><button id="turn-left" aria-label="向左转" data-i18n-label="turnLeft">↺</button><button id="near" aria-pressed="false" data-i18n="near">近看</button><button id="turn-right" aria-label="向右转" data-i18n-label="turnRight">↻</button></div>
       </div>
+      <section id="look-panel" class="look-panel" aria-label="选择你的形象" data-i18n-label="lookAria" hidden><button id="look-done" class="primary" data-i18n="lookDone">完成</button></section>
       <div class="captions">
         <article class="seat seat-0">
           <div class="caption"><div class="who"><strong id="seat0-name" translate="no"></strong><label class="my-name"><input id="my-name" translate="no" aria-label="你的名字" data-i18n-label="myName" data-i18n-placeholder="myName" placeholder="你的名字" maxlength="20" autocomplete="off"><span class="me" data-i18n="youTag">（你）</span></label></div><span class="status"><span id="seat0-status" aria-live="polite"></span><span id="seat0-left" class="left" translate="no" hidden></span></span><span id="seat0-sub" class="sub" hidden></span></div>

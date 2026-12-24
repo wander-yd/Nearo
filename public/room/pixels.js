@@ -58,6 +58,7 @@ uniform sampler2D tCol,tInfo,tFace;uniform ivec2 size;uniform int time;uniform b
 uniform ivec4 uFace[2];  // mouth x, mouth y, eye y, face towards us
 uniform ivec2 uOrg[2];   // where each face stamp starts
 uniform vec3 uHair[2];
+uniform vec2 uFringe;     // 1 when this person has a fringe
 out vec4 o;
 const int FS=${64};
 vec3 nightStep(int s){return s<1?vec3(.275,.275,.478):s<2?vec3(.384,.357,.549):s<3?vec3(.549,.471,.580):s<4?vec3(.741,.588,.565):s<5?vec3(.925,.741,.588):vec3(1.,.910,.729);}
@@ -81,6 +82,8 @@ void main(){
   if(time>0)s=int(L>=.30)+int(L>=.46)+int(L>=.62)+int(L>=.86)+int(L>=.97);
   else s=int(L>=.16)+int(L>=.30)+int(L>=.46)+int(L>=.64)+int(L>=.86);
   if(skin)s=clamp(s,3,4);
+  // a buzz cut or a hood is one smooth surface: two calm steps, or it falls into patches
+  if(((I==205&&uFringe.x<.5)||(I==211&&uFringe.y<.5)||I==233||I==235))s=time==0?clamp(s,2,3):clamp(s,3,4);
   vec3 c=a*(day?dayStep(s):evening?eveningStep(s):nightStep(s));
   if(skin&&evening)c=a*(s>3?vec3(1.03,.95,.85):vec3(.96,.83,.76));
   if(skin&&time==0)c=a*(s>3?vec3(1.02,.93,.82):vec3(.92,.79,.76));
@@ -102,7 +105,7 @@ void main(){
       if(abs(dx)<=int(14.*uS)&&p.y>uFace[w].y&&p.y<uFace[w].y+int(18.*uS)){
         int j=0;bool top=false;
         for(;j<8;j++){int J=id(p+ivec2(0,j+1));if(J!=H){top=J==R;break;}}
-        if(top){int u=int(round(float(dx)/uS));int n=fringe((u+33)%22)+((abs(u)==11||abs(u)==12)?1:0);n=int(round(float(n)*uS));
+        if(top&&uFringe[w]>.5){int u=int(round(float(dx)/uS));int n=fringe((u+33)%22)+((abs(u)==11||abs(u)==12)?1:0);n=int(round(float(n)*uS));
           if(j<=n&&p.y>uFace[w].z+1){c=uHair[w]*(j==n?.70:.95)*tn;line=false;feat=true;}
           else if(j==n+1&&p.y>uFace[w].z){c=vec3(.910,.678,.533)*tn;line=false;}}
       }
@@ -144,7 +147,7 @@ export class Pixels {
       uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])) });
     this.vote = m(VOTE, { tCol: null, tInfo: null, K: 4 });
     this.pick = m(PICK, { tIn: null, K: 2 });
-    this.paint = m(PAINT, { tCol: null, tInfo: null, tFace: this.tFace, size: [1, 1], time: 0, lampOn: false, uS: 1, uFace: new Int32Array(8), uOrg: new Int32Array(4), uHair: [new T.Vector3(), new T.Vector3()] });
+    this.paint = m(PAINT, { tCol: null, tInfo: null, tFace: this.tFace, size: [1, 1], time: 0, lampOn: false, uS: 1, uFace: new Int32Array(8), uOrg: new Int32Array(4), uFringe: new T.Vector2(1, 1), uHair: [new T.Vector3(), new T.Vector3()] });
     this.show = m(SHOW, { tPix: null, size: [1, 1], bg: new T.Vector3() });
   }
   target(w, h, count, depth) { return new T.WebGLRenderTarget(w, h, { count, depthBuffer: depth, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false }); }

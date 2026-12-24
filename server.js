@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import * as db from './db.js';
+import { cleanLook, cleanSaved } from './public/looks.js';
 
 const duration = 25 * 60 * 1000;
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
@@ -26,10 +27,11 @@ const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
+  '/looks.js': ['looks.js', 'text/javascript'],
   ...Object.fromEntries(['shapes', 'places', 'furniture', 'people', 'pixels', 'view', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
-  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['short', 'long', 'cat'].map(who => `${time}-${seat}-${who}`))])
+  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
   // The 3D library, straight from its package.
   '/vendor/three.module.js': ['../node_modules/three/build/three.module.js', 'text/javascript'],
@@ -57,13 +59,6 @@ function cleanName(value) {
   return Array.from(graphemes, part => part.segment).slice(0, 20).join('').trim();
 }
 const personId = /^[a-f0-9]{32}$/;
-
-// A picked look: hairstyle and one of four shirt colours. Anything else means "not picked".
-function cleanLook(look) {
-  if (look?.hair !== 'short' && look?.hair !== 'long') return null;
-  if (!Number.isInteger(look.shirt) || look.shirt < 0 || look.shirt > 3) return null;
-  return { hair: look.hair, shirt: look.shirt };
-}
 
 // What a person says they are doing while no timer runs. Only the kind is ever
 // received or passed on; how long it has lasted stays in their own browser.
@@ -248,7 +243,7 @@ async function handleApi(request, response, path) {
     const data = await readJson(request, response, 16_384);
     if (data === undefined) return;
     const self = typeof data?.self === 'string' && personId.test(data.self) ? data.self : null;
-    const token = await db.createAccount(cleanName(data?.name), cleanRooms(data?.rooms), self, cleanLook(data?.look));
+    const token = await db.createAccount(cleanName(data?.name), cleanRooms(data?.rooms), self, cleanSaved(data?.look));
     return reply(response, 200, { token });
   }
   if (path === '/api/pair/claim') {
@@ -289,7 +284,8 @@ async function handleApi(request, response, path) {
     if (method !== 'PUT') return reply(response, 405);
     const data = await readJson(request, response);
     if (data === undefined) return;
-    const look = cleanLook(data);
+    // A page still open from before there were two looks would wipe the second one.
+    const look = 'slot' in Object(data) ? cleanSaved(data) : null;
     if (!look) return reply(response, 400);
     await saveInOrder(request, account, 'look', () => db.setLook(account, look));
     return reply(response, 204);
