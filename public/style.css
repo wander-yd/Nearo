@@ -401,10 +401,10 @@ div.pal > svg { opacity: .5; }
 .caption .status, .caption .sub { font-size: .9rem; color: #c9b8a7; }
 .caption .sub[hidden], .left[hidden] { display: none; }
 .left::before { content: ' · '; }
-#react-menu, #my-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-#react-menu[hidden], #my-menu[hidden] { display: none; }
+#react-menu, #my-menu, #pet-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#react-menu[hidden], #my-menu[hidden], #pet-menu[hidden] { display: none; }
 #react-menu button { flex: 1; font-size: 1.3rem; padding: 4px 16px; background: #40352b; }
-#my-menu button { background: #40352b; padding: 8px 12px; }
+:is(#my-menu, #pet-menu) button { background: #40352b; padding: 8px 12px; }
 :is(#react-menu, #my-menu) button:disabled { opacity: .35; cursor: not-allowed; }
 #react-menu:focus { outline: none; }
 
@@ -541,9 +541,14 @@ body.mini { display: block; padding: 0; min-height: 0; }
 #own-link { display: grid; gap: 12px; justify-items: center; }
 #list-notice:empty { display: none; }
 
-#look-choices { min-height: 224px; }
-.look-panel .sheet-head { margin-bottom: 4px; }
-.look-tabs { display: grid; grid-template-columns: repeat(5, 1fr); margin-bottom: 14px; }
+#look-choices { min-height: 280px; } /* two rows, so the panel keeps its height */
+.look-panel .sheet-head { grid-template-columns: 44px 44px 1fr 44px 44px; margin-bottom: 4px; }
+.look-panel .sheet-head > * { grid-row: 1; }
+.look-panel .seg { grid-column: 3; justify-self: center; }
+#look-dice { grid-column: 4; }
+#look-dice[hidden] { display: none; }
+.look-panel .sheet-head [data-close] { grid-column: 5; }
+.look-tabs { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 14px; }
 .sheet .look-tabs button { padding: 8px 0; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: .95rem; white-space: nowrap; }
 .sheet .look-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
 .tiles.bare .tile-picture { display: none; }
