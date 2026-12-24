@@ -187,6 +187,7 @@ export function tile(look, name) {
   showPot(pose === 'cook');
   seat(1, null);
   seat(0, { look, pose, mood, stands: spots[spot].standing ?? false });
+  sitting[0].who?.move(0); // open eyes, not halfway through a blink
   draw({ angle: from ?? faceOf(spot), around: around ?? [spots[spot].at[0], 1.85, spots[spot].at[2]], ...TILE });
   const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), ink = copy.getContext('2d');
   ink.imageSmoothingEnabled = false;
