@@ -3,7 +3,8 @@ name: Android float trial
 # Builds the trial of the floating room and tries it on an emulator. The APK comes
 # out unsigned, and in the log: it is signed by hand with the key kept outside this repo.
 on:
-  pull_request:
+  push: # not the pull request: it waits for #63 and may conflict with main meanwhile
+    branches: ['claude/**']
     paths: ['android-float/**', '.github/workflows/android-float.yml']
 
 jobs:
