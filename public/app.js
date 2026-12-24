@@ -1512,6 +1512,7 @@ function playReaction(index, kind) {
   }
   room.react(index, kind === 'heart' ? 'heart' : 'wave');
   if (index !== seat) sounds.alert(kind === 'heart' ? 'heart' : 'wave');
+  if (kind === 'heart' && room.pet(index)) return; // an animal in the 3D room has its own heart
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
@@ -1554,7 +1555,7 @@ function showCard(index) {
   const { seat: card, scene, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
   else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; }
-  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; }
+  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; room.pet(index); }
   openCard = index;
   card.append(cardTail);
   cardTail.removeAttribute('hidden');
