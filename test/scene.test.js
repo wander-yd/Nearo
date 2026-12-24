@@ -143,7 +143,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   const page = await open(withGl, 'live');
   assert.equal(await page.getAttribute('#scene', 'data-kind'), 'live');
   assert.ok(await colours(page) > 30);
-  await openPanel(page, 'menu');
+  await openPanel(page, 'settings');
   await page.click('#saving');
   await closePanel(page);
   await sleep(1500);
@@ -182,7 +182,7 @@ test('people walk to where a status belongs, and power saving puts them there at
   assert.ok(places > 3, 'places on the way: ' + places); // few, because this runs without a graphics chip
   const there = await spot();
   assert.notEqual(there, start);
-  await openPanel(page, 'menu');
+  await openPanel(page, 'settings');
   await page.click('#saving');
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());

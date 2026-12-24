@@ -13,7 +13,7 @@ const user = async () => {
 const clipboard = page => page.evaluate(() => navigator.clipboard.readText());
 // Copies the page's own personal link from inside a room.
 async function linkOf(page) {
-  await openPanel(page, 'menu');
+  await openPanel(page, 'settings');
   await page.click('#invite');
   await page.waitForFunction(() => /已复制|copied/.test(document.getElementById('notice').textContent));
   return clipboard(page);
@@ -43,6 +43,7 @@ test('a first visit shows the welcome page with the personal link', async () => 
 
   await page.click('#solo');
   await page.waitForURL(/\/r\/[a-f0-9]{24}$/);
+  await roomReady(page); // by then the room is in the list
   const room = page.url();
   await page.goto(server.url + '/');
   await page.waitForURL(room);

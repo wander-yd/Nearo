@@ -52,6 +52,8 @@ async function link(first, second) {
   await claim.close();
   return said;
 }
+// The field is only shown in rooms without accounts; names from older versions still sync.
+const rename = (page, name) => page.$eval('#room-name', (input, name) => { input.value = name; input.dispatchEvent(new Event('change')); }, name);
 const ownSeat = page => page.evaluate(() => (/^(你|You)/.test(document.querySelector('.seat-0 strong').textContent) ? 0 : 1));
 
 test('a linked device takes the account\'s look and personal link', { skip }, async () => {
@@ -118,8 +120,7 @@ test('whether a room name is automatic follows the account', { skip }, async () 
   page = await open(one, path);
   await roomReady(page);
   await openPanel(page, 'me');
-  await page.fill('#room-name', '读书会');
-  await page.press('#room-name', 'Enter');
+  await rename(page, '读书会');
   await page.waitForTimeout(500);
   await page.close();
   const room = await stored(two);
@@ -171,8 +172,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
   await holdFirst('/api/me/rooms', async () => {
     for (const name of ['旧房间', '新房间']) {
       await openPanel(page, 'me');
-      await page.fill('#room-name', name);
-      await page.press('#room-name', 'Enter');
+      await rename(page, name);
     }
   });
   assert.equal((await account()).rooms.find(room => '/r/' + room.code === path).name, '新房间');
