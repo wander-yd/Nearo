@@ -89,6 +89,11 @@ static BOOL CALLBACK findSite(HWND hwnd, LPARAM found) {
   wstring name(title, GetWindowTextW(hwnd, title, 300));
   if (name.find(L"Nearo") == wstring::npos) return TRUE;
   for (auto browser : { L"Google Chrome", L"Edge", L"Brave", L"Vivaldi" }) if (name.find(browser) != wstring::npos) return TRUE; // a tab
+  DWORD id = 0, length = 1024;
+  wchar_t program[1024] = L"";
+  GetWindowThreadProcessId(hwnd, &id);
+  if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)) { QueryFullProcessImageNameW(process, 0, program, &length); CloseHandle(process); }
+  if (!_wcsicmp(PathFindFileNameW(program), L"msedgewebview2.exe")) return TRUE; // the web part of this very program
   *(HWND *)found = hwnd;
   return FALSE;
 }

@@ -96,7 +96,7 @@ $n = $r; Room
 Write-Host "RESULT dragged by $($r.L - $n.L),$($r.T - $n.T) (asked for -200,60)"
 # ---- the taskbar is used, and the room stays before it
 $s = [System.Windows.Forms.Screen]::PrimaryScreen
-[void][Win]::SetCursorPos(400, $s.Bounds.Bottom - 12); Click; [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+[void][Win]::SetCursorPos(120, $s.Bounds.Bottom - 12); Click; [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
 Write-Host "RESULT before the taskbar at its top edge: $(Under $midX ($s.WorkingArea.Bottom + 6)) (room ends at $($r.B), taskbar starts at $($s.WorkingArea.Bottom))"
 Picture 'taskbar'
 # ---- the panel: pictures, sliders, switches, and what is behind the dots
@@ -169,9 +169,10 @@ $blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' });
 [void](Friend 'paint?how=broken'); Start-Sleep 90; Picture 'brokenroom'; Write-Host "RESULT a room that doesn't work: '$((Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }))'"
 # ---- Nearo in a window of its own
 Hover; On-Card 24 28 end; Click; Start-Sleep 12; Picture 'site'
-Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|chrome|firefox)' } | ForEach-Object { Write-Host "BROWSER $($_.Name) $($_.CommandLine)" }
+Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|chrome|firefox)\.exe' } | ForEach-Object { Write-Host "BROWSER $($_.Name) $($_.CommandLine)" }
 Write-Host "RESULT opens links: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId)"
 Write-Host "RESULT windows of the browser: $((Get-Process msedge, chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }) -join ', ')"
+Hover; On-Card 24 28 end; Click; Start-Sleep 4; Picture 'siteagain'
 # ---- removing it, as from Windows' settings
 Start-Process $own '--remove'; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 9
 Write-Host "RESULT removed: program $(-not (Test-Path $own)), shortcut $(-not (Test-Path $link)), its folder $(-not (Test-Path $home_)), links $(-not (Test-Path HKCU:\Software\Classes\nearo))"
