@@ -122,7 +122,12 @@ export async function openPanel(page, name) {
   const button = { status: '#now', view: '#view', sound: '#sound', menu: '#menu' }[name];
   if (!button) await page.click('#menu');
   await page.click(button ?? `#menu-panel [data-open=${name}]`);
+  await panelStill(page);
 }
+// Lets an opening panel finish its slide: a click on something that still moves can end up on its neighbour.
+export const panelStill = page => page.evaluate(() => {
+  for (const slide of document.getAnimations()) if (['up', 'across'].includes(slide.animationName)) slide.finish();
+});
 export async function closePanel(page) {
   const close = page.locator('.sheet:visible :is([data-close], #look-done)');
   if (await close.count()) await close.click();
