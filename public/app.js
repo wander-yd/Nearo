@@ -13,7 +13,7 @@ import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
-import { cleanCustom, cleanStatus, emojiFor, ownPose, statuses } from '/status.js';
+import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
@@ -1331,7 +1331,6 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sleep', out: 'out' };
 const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 const shown = [null, null]; // per seat, for the room
@@ -1354,7 +1353,7 @@ function updateSeat(index, { name, state, status, time = '', later = false }) {
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? poses.rest : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
+  shown[index] = poseOf(state, status);
   const drinking = Date.now() < drinksUntil[index];
   bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: bubbleFor[state], label: t(state), later }
     : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.text, later }); // just being here needs no bubble
@@ -2014,6 +2013,7 @@ function connect() {
       }
       const came = met && !friend?.online && message.friend?.online;
       met = true;
+      deskOpen = message.desk === true;
       friend = message.friend;
       if (message.decor) decor = cleanDecor(message.decor);
       gone = message.left ?? null;
@@ -2288,6 +2288,27 @@ const pipButton = byId('pip');
 const pipNote = byId('pip-note');
 let pipWindow = null;
 
+// On Windows the small room can stand on the desktop without a frame (desktop/). The page can't see whether
+// this computer has it, so it only tries where that is likely, and takes the browser's window otherwise.
+const deskKey = 'body-doubling:desk-here';
+let deskOpen = false; // it is open, here or on another computer
+function callDesk() { // resolves to whether something answered: the browser's question or the program takes the focus
+  let known = false;
+  try { known = localStorage.getItem(deskKey) !== null; } catch {}
+  if (!(deskOpen || known) || !/Windows/.test(navigator.userAgent)) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const answer = there => {
+      clearTimeout(timer);
+      window.removeEventListener('blur', yes);
+      try { if (there) localStorage.setItem(deskKey, '1'); else localStorage.removeItem(deskKey); } catch {}
+      resolve(there);
+    };
+    const yes = () => answer(true), timer = setTimeout(answer, 1500, false);
+    window.addEventListener('blur', yes);
+    location.href = 'nearo:show';
+  });
+}
+
 function restoreStage() {
   closeCard(false);
   closeSheet();
@@ -2323,9 +2344,10 @@ async function openPip() {
 
 if ('documentPictureInPicture' in window && !isPhone) {
   pipButton.hidden = false;
-  pipButton.addEventListener('click', () => openPip().catch(() => {
-    showNotice('pipFail');
-  }));
+  pipButton.addEventListener('click', async () => {
+    if (!pipWindow && await callDesk()) return;
+    openPip().catch(() => showNotice('pipFail'));
+  });
   byId('pip-back').addEventListener('click', () => pipWindow?.close());
 }
 

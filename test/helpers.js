@@ -64,7 +64,7 @@ export async function startServer({ env = {}, dir = root, port } = {}) {
 // A throwaway copy of the app, for tests that change front-end files.
 export function copyApp() {
   const dir = mkdtempSync(join(tmpdir(), 'nearo-test-'));
-  for (const name of ['server.js', 'db.js', 'signin.js', 'jpeg.js', 'package.json', 'public']) cpSync(join(root, name), join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'db.js', 'signin.js', 'jpeg.js', 'package.json', 'public', 'desktop/build-page.mjs', 'desktop/page']) cpSync(join(root, name), join(dir, name), { recursive: true });
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
   return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }

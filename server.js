@@ -11,6 +11,7 @@ import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
+import { buildPage } from './desktop/build-page.mjs';
 
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
@@ -80,6 +81,10 @@ const files = new Map(sources.map(([path, raw, type]) => {
   // Text is also kept compressed: the 3D library is 2 MB without it.
   return [path, [body, type.startsWith('text/') ? type + '; charset=utf-8' : type, etag, type.startsWith('text/') ? gzipSync(body) : null]];
 }));
+
+// The room as the Windows program shows it. It asks with the hash of the one it has.
+let deskRoom = null;
+try { const page = buildPage(); deskRoom = { hash: page.hash, body: JSON.stringify(page) }; } catch (error) { console.error('No room for the desktop:', error.message); }
 
 const roomCode = /^[a-f0-9]{24}$/;
 
@@ -586,6 +591,11 @@ const server = createServer((request, response) => {
     handleApi(request, response, path).catch(() => reply(response, 503));
     return;
   }
+  if (path === '/app/room.json' && deskRoom) {
+    if (new URL(request.url, 'http://x').searchParams.get('have') === deskRoom.hash) return reply(response, 204);
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return response.end(request.method === 'HEAD' ? undefined : deskRoom.body);
+  }
   const file = files.get(roomPattern.test(path) || linkPattern.test(path) || ['/pair', '/google', '/invite'].includes(path) ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   // no-cache: the browser may keep a copy but must check it with the server each
@@ -655,9 +665,9 @@ function broadcast(room) {
         : null,
       left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
-    if (person.ws) send(person.ws, news);
+    if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk) }); // so the page can call it up
     // The desktop shows what they chose on the page, so it also hears about themselves.
-    if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, ...statusOf(person) } });
+    if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
   }
 }
 
