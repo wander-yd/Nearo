@@ -31,6 +31,26 @@ const looseCap = (short, roll, size = 1.03, rough = .07) => cap(size, 3, rough, 
   ? y >= (short ? .48 + .06 * Math.sin(x * 9) : .5) || Math.abs(x) >= .93
   : y >= (short ? -.45 : -.6)));
 
+// A flat ribbon that can swell and run out to a point. at(t) is its middle and wide(t) half its width, for t from 0 to 1.
+// up: the way its flat side faces.
+function strand(at, wide, up) {
+  const steps = 4, sides = 5, thin = .45, rings = [], out = [];
+  for (let k = 0; k <= steps; k++) {
+    const t = k / steps, here = at(t), along = at(Math.min(1, t + .02)).sub(at(Math.max(0, t - .02))).normalize();
+    const face = up.clone().normalize(), across = new T.Vector3().crossVectors(along, face).normalize();
+    face.crossVectors(across, along).normalize();
+    const w = wide(t);
+    rings.push(Array.from({ length: sides }, (_, i) => here.clone().addScaledVector(across, Math.cos(i / sides * TURN + Math.PI / 2) * w).addScaledVector(face, Math.sin(i / sides * TURN + Math.PI / 2) * w * thin)));
+  }
+  for (let k = 0; k < steps; k++) for (let i = 0; i < sides; i++) {
+    const [a, b, c, d] = [rings[k][i], rings[k][(i + 1) % sides], rings[k + 1][i], rings[k + 1][(i + 1) % sides]];
+    for (const v of [a, b, c, b, d, c]) out.push(v.x, v.y, v.z);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(out, 3));
+  return g;
+}
+
 // Clothes that go with each shirt colour: [trim, trousers, shoes, inside of the cat ears].
 const matching = {
   4: ['#54515f', '#4a4857', '#e8e2d8', '#c98b8b'],
@@ -52,6 +72,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   const roll = dice(11 + slot), root = new T.Group();
   const part = (geometry, colour, at, name, to, options) => shape(geometry, colour, at, { to, id: 'p' + slot + name, ...options });
 
+  const jacket = look.top === 'jacket';
   const hips = group(root, [0, .92, 0]), body = group(hips); // the legs hang on the hips, so they stay still while the body leans
   part(new T.CylinderGeometry(.43, .62, 1.05, 9), top, [0, .5, 0], 'top', body);
   part(new T.CylinderGeometry(.6, .55, .16, 9), trim, [0, 0, 0], 'hem', body);
@@ -132,28 +153,43 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     part(cap(1.16, 9, 0, roll, (x, y, z) => z <= .1 || (x / .84) ** 2 + ((y + .1) / .82) ** 2 >= 1), hoodColour, [0, HEAD + .02, -.06], 'hoodup', head);
     ears(head, .58, HEAD + .96, .08, 0);
   } else {
-    part(new T.IcosahedronGeometry(1, 2).scale(.62, .4, .36), hoodColour, [0, .92, -.46], 'hooddown', body);
+    if (jacket) { // a hood that has slid off: a soft roll, and the point hanging down the back
+      part(new T.ConeGeometry(.78, 1, 7).rotateX(Math.PI).scale(1, 1, .46), hoodColour, [0, .5, -.6], 'hooddown', body).rotation.x = .12;
+      part(new T.TorusGeometry(.46, .13, 5, 9, Math.PI).rotateX(Math.PI / 2).rotateY(Math.PI), lighter(hoodColour, .3), [0, .92, -.36], 'hoodroll', body);
+    } else part(new T.IcosahedronGeometry(1, 2).scale(.62, .4, .36), hoodColour, [0, .92, -.46], 'hooddown', body);
     if (look.hair !== 'long') ears(body, .42, .86, -.86, -1); // long hair covers them
   }
 
-  if (look.top === 'jacket') { // open, over a pale hoodie
+  if (jacket) { // open, over a pale hoodie whose hood lies thick around the neck
     part(new T.CylinderGeometry(.42, .6, 1.02, 9, 1, true, -.42, .84).scale(1.05, 1, 1.09), INNER, [0, .5, 0], 'inner', body);
-    part(new T.TorusGeometry(.47, .12, 5, 10), INNER, [0, .98, -.02], 'collar', body).rotation.x = Math.PI / 2 - .2;
+    part(new T.TorusGeometry(.52, .19, 6, 11), INNER, [0, .9, -.08], 'collar', body).rotation.x = Math.PI / 2 - .3;
   }
-  if (look.extras.includes('headphones')) { // round the neck
-    for (const s of [-1, 1]) part(new T.CylinderGeometry(.21, .21, .2, 9), '#77707c', [s * .36, .86, .42], 'phones', body).rotation.set(Math.PI / 2, 0, s * -.5);
-    part(new T.TorusGeometry(.5, .07, 5, 10, Math.PI), '#77707c', [0, 1.02, .1], 'phones', body).rotation.x = -Math.PI / 2;
+  if (look.extras.includes('headphones')) { // round the neck, nearly black
+    for (const s of [-1, 1]) {
+      const cup = group(body, [s * .42, .93, .54]);
+      cup.rotation.set(Math.PI / 2 - .1, 0, s * -.7);
+      part(new T.CylinderGeometry(.2, .2, .2, 10), '#2b272c', [0, 0, 0], 'phones', cup);
+      part(new T.CylinderGeometry(.1, .1, .04, 8), '#6f676d', [0, .11, 0], 'phones', cup);
+    }
+    part(new T.TorusGeometry(.66, .06, 5, 12, Math.PI).rotateX(-Math.PI / 2), '#2b272c', [0, 1.02, .12], 'phones', body).rotation.x = .12;
   }
-  if (look.extras.includes('charm')) { // a small cat
-    part(new T.BoxGeometry(.2, .18, .08), '#e9a45c', [.42, .42, .46], '', body, { id: 'detail' });
-    for (const s of [-1, 1]) part(new T.BoxGeometry(.07, .08, .08), '#e9a45c', [.42 + s * .07, .55, .46], '', body, { id: 'detail' });
+  if (look.extras.includes('charm')) { // a small cat with a white face
+    part(new T.BoxGeometry(.24, .24, .08), '#e9a45c', [.46, .36, .62], '', body, { id: 'detail' });
+    part(new T.BoxGeometry(.16, .12, .03), '#fff6e4', [.46, .32, .67], '', body, { id: 'detail' });
+    for (const s of [-1, 1]) part(new T.BoxGeometry(.07, .08, .08), '#e9a45c', [.46 + s * .085, .52, .62], '', body, { id: 'detail' });
   }
-  const ribbons = !look.extras.includes('ribbons') ? [] : [[-.5, 1.5, '#8a77a8', .42], [-.2, 1.9, '#a598bf', .16], [.18, 1.7, '#7b6698', -.14], [.5, 1.45, '#9db2ba', -.42]].map(([x, length, colour, turn], i) => {
-    const ribbon = group(body, [x * .7, .95, -.3]);
-    ribbon.rotation.set(-.25, 0, -turn * 2.9);
-    part(new T.CylinderGeometry(.05, .09, length * .5, 5), colour, [0, -length * .25, 0], 'ribbon' + i, ribbon);
-    part(new T.IcosahedronGeometry(1, 1).scale(.2, length * .34, .09), colour, [0, -length * .66, 0], 'ribbon' + i, ribbon);
-    return { ribbon, rest: ribbon.rotation.z };
+  // Ribbons grow from under the hood: thin at the top, a drop at the end. They hang, or lie beside someone in a soft seat.
+  const hangs = stands || atDesk;
+  const paths = hangs
+    ? [[-.3, -.45, .8], [.02, -.88, 1.3], [.36, -.36, .7], [.7, -.62, 1.25]].map(([x, low, size]) => [[x * .5, .55, -.72], [x * .9, .1, -.92], [x * 1.25, low * .5, -.86], [x * 1.5, low, -.8], size])
+    : [[-1, .1, 1], [-1, .55, .8], [1, .05, .8], [1, .5, 1]].map(([s, z, size]) => [[s * .3, .55, -.6], [s * .72, .32, -.42], [s * (.84 - z * .1), .1, z * .4 - .1], [s * .84, .02, z], size]);
+  const up = new T.Vector3(0, hangs ? .2 : 1, hangs ? -1 : .1), shades = ['#6f5a86', '#8a77a8', '#a598bf', '#9db2ba'];
+  const ribbons = !look.extras.includes('ribbons') ? [] : paths.map(([a, b, c, d, size], i) => {
+    const ribbon = group(body, a), curve = new T.CatmullRomCurve3([a, b, c, d].map(v => new T.Vector3(...v).sub(new T.Vector3(...a))));
+    const widths = [[0, .09], [.35, .11], [.7, .21 * size], [.88, .14 * size], [1, .02]];
+    // each a step paler towards the tip
+    [[0, .45], [.45, .78], [.78, 1]].forEach(([from, to], k) => part(strand(t => curve.getPoint(from + (to - from) * t), t => track(from + (to - from) * t, widths), up), shades[Math.min(3, k + (i % 2))], [0, 0, 0], 'ribbon' + i, ribbon));
+    return { ribbon };
   });
 
   // where the face pixels go: points on the surface of the head
@@ -185,6 +221,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     part(new T.CylinderGeometry(.24, .22, .48, 6), pants, [0, -.2, 0], 'leg' + s, l.upper);
     part(new T.CylinderGeometry(.21, .2, .38, 6), pants, [0, -.13, 0], 'leg' + s, l.lower);
     part(new T.BoxGeometry(.38, .22, .56), shoes, [0, -.39, .08], 'shoe' + s, l.lower);
+    if (jacket) part(new T.BoxGeometry(.4, .08, .6), '#75675f', [0, -.47, .08], 'shoe' + s, l.lower);
     if (!stands) { l.upper.rotation.x = -1.45; l.lower.rotation.x = atDesk ? 1.4 : .5; } // feet out over the front edge, or down from a stool
     return l;
   });
@@ -304,7 +341,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     const flick = (s + 14 + slot * 4) % 24;
     if (!few && flick < .52) moving();
     for (const { ear, s: side } of flicking) ear.rotation.z = side * -.24 - (!few && side > 0 && (flick < .13 || flick > .26 && flick < .39) ? .38 : 0);
-    for (const [i, { ribbon, rest }] of ribbons.entries()) ribbon.rotation.z = rest + Math.round(Math.sin(mine * TURN / 4 - i * .7) * 2) * .06;
+    for (const [i, { ribbon }] of ribbons.entries()) ribbon.rotation.z = Math.round(Math.sin(mine * TURN / 4 - i * .7) * 2) * .06;
 
     if (pose === 'sit' || pose === 'stretch') { // looks at the other one; now and then swings the feet or stretches
       hy = glance * hold(now, 2.2, 5.6, moving);
