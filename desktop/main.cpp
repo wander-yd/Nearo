@@ -503,7 +503,7 @@ static void watchFullScreen() {
 // The new version starts when nobody is looking: no focus, no menu, and the mouse somewhere else.
 static void updateWhenQuiet() {
   static int quiet = 0, tried = 0;
-  bool busy = hidden || menuOpen || asking || hovering || telling() || timerOf(me.end) == FOCUSING || GetCapture() == window;
+  bool busy = hidden || menuOpen || asking || hovering || telling() || timerOf(me) == FOCUSING || GetCapture() == window;
   quiet = updateReady && !busy ? quiet + 1 : 0;
   if (quiet < 10 || tried >= 3) return;
   quiet = 0; tried++;
