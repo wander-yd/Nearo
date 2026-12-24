@@ -16,3 +16,21 @@ export function cleanStatus(value, custom) {
   if (value === 'custom' && cleanCustom(custom)) return 'custom';
   return Object.hasOwn(statuses, value ?? '') ? value : 'here';
 }
+
+// What someone is seen doing for a status they wrote, by its emoji. The others just sit.
+const ownPoses = { '📚': 'read', '📖': 'read', '☕': 'drink', '🍵': 'drink', '🧋': 'drink' };
+export const ownPose = emoji => ownPoses[emoji] ?? 'sit';
+
+// The emoji that fits the words, so nobody has to look for one.
+const meanings = [
+  ['🛁', /\b(shower\w*|bath\w*|wash\w*)\b|洗澡|冲凉|沖涼|泡澡/i],
+  ['📚', /\b(read\w*|books?|stud(y|ying)|homework)\b|看书|看書|阅读|閱讀|读书|讀書|功课|功課|温习|溫習/i],
+  ['☕', /\b(coffee|tea|cocoa|drink\w*)\b|咖啡|喝/i],
+  ['🎮', /\b(gam(e|es|ing)|play\w*)\b|游戏|遊戲|打机|打機/i],
+  ['🎵', /\b(music|songs?|sing\w*|guitar|piano)\b|音乐|音樂|听歌|聽歌|唱/i],
+  ['🏃', /\b(run\w*|gym|walk\w*|sports?|exercis\w*|workout|yoga)\b|运动|運動|跑|健身|散步/i],
+  ['🧹', /\b(clean\w*|tidy\w*|laundry|chores?)\b|打扫|打掃|收拾|家务|家務|洗衣/i],
+  ['🎨', /\b(draw\w*|paint\w*|art)\b|画|畫/i],
+  ['💤', /\b(nap\w*|sleep\w*)\b|睡|休息/i],
+];
+export const emojiFor = words => meanings.find(([, meaning]) => meaning.test(words))?.[0] ?? '💬';
