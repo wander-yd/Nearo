@@ -52,6 +52,11 @@ const drag = async (page, dx) => {
   await page.mouse.up();
 };
 const look = page => page.evaluate(() => document.querySelector('#scene canvas').toDataURL());
+// The clock on the wall moves every five minutes, which draws the room once: wait until that is not about to happen.
+const awayFromClock = async () => {
+  const left = 300_000 - Date.now() % 300_000;
+  if (left < 3000) await sleep(left + 500);
+};
 
 // Each part draws on its own page and has its own time limit: a slow machine takes over a second per picture.
 const parts = {
@@ -139,6 +144,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await page.click('#saving');
   await closePanel(page);
   await sleep(1500);
+  await awayFromClock();
   const before = await drawn(page), first = await look(page);
   await sleep(1500);
   assert.equal(await drawn(page), before, 'nothing changes, so nothing is drawn');
@@ -241,6 +247,7 @@ test('without 3D the room shows stored pictures, which still turn', async () => 
   await page.click('#turn-right');
   await sleep(900);
   assert.notEqual(await look(page), first);
+  await awayFromClock();
   const before = await drawn(page);
   await sleep(1000);
   assert.equal(await drawn(page), before, 'pictures rest when nothing happens');
