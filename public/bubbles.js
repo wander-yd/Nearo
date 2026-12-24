@@ -60,11 +60,11 @@ export function createBubbles(stage, people) {
     one.el.hidden = !emoji;
   }
 
-  // Beside or above the head, never over something to tap, a person or the other bubble if there is another place.
+  // Beside or above the head, never (but for the large fire) over something to tap, a person or the other bubble if there is another place.
   function place() {
     if (bubbles.every(({ el }) => !el.offsetWidth)) return;
     const home = stage.getBoundingClientRect(), bodies = bubbles.map(({ hit }) => hit.getBoundingClientRect());
-    const taken = [...stage.querySelectorAll('[data-object], #photo-new, #ask-pair')].map(el => el.getBoundingClientRect()).filter(box => box.width);
+    const taken = [...stage.querySelectorAll('[data-object]:not([data-object=fire]), #photo-new, #ask-pair')].map(el => el.getBoundingClientRect()).filter(box => box.width);
     const placed = bubbles.map(({ person, el }) => ({ at: person.getBoundingClientRect(), w: el.offsetWidth, h: el.offsetHeight }));
     bubbles.forEach((one, i) => {
       const { at, w, h } = placed[i], body = bodies[i];
