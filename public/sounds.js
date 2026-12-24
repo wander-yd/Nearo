@@ -1,6 +1,6 @@
 // Every sound in Nearo and what plays it. Each person picks for themselves: the
 // choices stay in this browser, and all of it is off until someone turns it on.
-const key = 'body-doubling:sounds', playingKey = 'body-doubling:sounds-playing';
+const key = 'body-doubling:sounds', playingKey = 'body-doubling:sounds-playing', pairKey = 'body-doubling:sounds-together';
 
 // Seconds of the repeating part. A loop's file has .3 s to spare at both ends,
 // because MP3 adds a little silence there.
@@ -74,7 +74,8 @@ export function cleanSounds(kept) {
 
 // changed: called whenever the panel should be drawn again. mine: your own music, see my-songs.js.
 // failed: called when a song of your own cannot be played.
-export function createSounds(changed = () => {}, mine = { list: () => [], ready: Promise.resolve() }, failed = () => {}) {
+// clock: the time that both devices share.
+export function createSounds(changed = () => {}, mine = { list: () => [], ready: Promise.resolve() }, failed = () => {}, clock = Date.now) {
   let set, focusing = false, turn = 0;
   try { set = JSON.parse(localStorage.getItem(key)); } catch {}
   set = cleanSounds(set);
@@ -86,8 +87,14 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   } catch {}
   playing.music &&= Boolean(set.song);
   playing.room &&= set.calm.on.length > 0 || Boolean(set.focus?.on.length);
+  // A song heard together: { song, at }, at is when it began. Everyone plays it from the same place.
+  let pair = null;
+  try { pair = JSON.parse(sessionStorage.getItem(pairKey)); } catch {}
+  const place = song => Math.max(0, clock() - pair.at) / 1000 % loops[song];
   const keep = () => {
     try {
+      if (pair) sessionStorage.setItem(pairKey, JSON.stringify(pair));
+      else sessionStorage.removeItem(pairKey);
       localStorage.setItem(key, JSON.stringify(set));
       sessionStorage.setItem(playingKey, parts.filter(part => playing[part]).join());
     } catch {}
@@ -171,6 +178,12 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       rest();
     };
     sound.file = file;
+    // How many seconds a song heard together is away from where it should be.
+    sound.off = () => {
+      if (sound.from === undefined) return 0;
+      const off = Math.abs(sound.from + context.currentTime - place(file)) % loop;
+      return Math.min(off, loop - off);
+    };
     live.add(sound);
     gain.connect(volumes[part]);
     // Before the first tap on the page a browser plays nothing. A loop waits for
@@ -182,12 +195,14 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       const at = context.currentTime + .02, [times, gap] = repeats[file] ?? [1, 0];
       gain.gain.setValueAtTime(loop ? 0 : level, at);
       if (loop) gain.gain.linearRampToValueAtTime(level, at + .8);
+      const from = loop && pair?.song === file ? place(file) + .02 : 0;
+      if (from) sound.from = from - at;
       for (let i = 0; i < times; i++) {
         const source = context.createBufferSource();
         source.buffer = buffer;
         if (loop) Object.assign(source, { loop: true, loopStart: SPARE, loopEnd: SPARE + loop });
         source.connect(gain);
-        source.start(at + i * gap, loop ? SPARE : 0);
+        source.start(at + i * gap, loop ? SPARE + from % loop : 0);
         sources.push(source);
       }
       if (!loop) sources.at(-1).onended = () => { if (!over) { finish(); ended(); } };
@@ -264,7 +279,15 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       },
     });
   }
+  // A phone that slept, or a page that waited for its first tap, is late: then the song starts again in the right place.
+  setInterval(() => {
+    const bed = beds.get('song');
+    if (!pair || !bed || context?.state !== 'running' || !(bed.sound.off?.() > .15)) return;
+    bed.sound.stop();
+    lay('song', bed.file, bed.level);
+  }, 3000);
   function sync() {
+    if (pair && (!playing.music || set.song !== pair.song)) { pair = null; keep(); }
     const wanted = new Map();
     if (playing.room) for (const kind of mix().on) wanted.set(kind, [fileOf(kind), levelOf(kind) * 1.4]);
     if (playing.music && set.song) wanted.set('song', [set.song, 1]);
@@ -295,7 +318,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   return {
     // What the panel shows.
     state: () => ({
-      playing: { ...playing }, focusing, song: set.song, order: set.order, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
+      playing: { ...playing }, focusing, song: set.song, order: set.order, together: pair && { ...pair }, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
       mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
@@ -347,6 +370,15 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       if (!isOwn(set.song) || !gone(set.song.slice(4))) return;
       set.song = null;
       playing.music = false;
+      update();
+    },
+    // Plays one of Nearo's songs from the same place as the other one, or starts it for both.
+    joinSong(song, at = Math.round(clock())) {
+      beds.get('song')?.sound.stop();
+      beds.delete('song');
+      pair = { song, at };
+      set.song = song;
+      playing.music = true;
       update();
     },
     skip(step) {
