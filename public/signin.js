@@ -39,11 +39,11 @@ const answer = (made, response) => ({
 });
 
 // Nearo's Android app shows the site in a web view: Google does not sign in
-// there at all, and passkeys only work from the app's version 2.
+// there at all, and passkeys only work from the app's version 3.
 const agent = navigator.userAgent;
 const app = /NearoApp(?:\/(\d+))?/.exec(agent);
 export const googleFits = !app;
-export const passkeyFits = 'PublicKeyCredential' in window && (!app || Number(app[1]) >= 2);
+export const passkeyFits = 'PublicKeyCredential' in window && (!app || Number(app[1]) >= 3);
 // What the person knows it as on this device; ends the names of a few texts.
 export const passkeyKind = /iPhone|iPad/.test(agent) ? 'Face' : /Android/.test(agent) ? 'Finger' : 'Any';
 

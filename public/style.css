@@ -515,3 +515,47 @@ a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
   .welcome header { grid-area: 2 / 2; padding: 22px 24px 0; background: #302821; border-radius: 24px 24px 0 0; }
   .welcome .panel { grid-area: 3 / 2; background: #302821; border-radius: 0 0 24px 24px; padding: 14px 24px 24px; }
 }
+
+/* ---- Photos for a day: over the other one, behind the picture on the wall, and over the whole room. */
+#photo-new { position: absolute; left: 0; transform: translateX(-50%); width: 52px; height: 52px; min-height: 0; padding: 0; overflow: hidden; border: 3px solid #ebc28b; border-radius: 14px; background: #4a3c30; box-shadow: 0 3px 10px #0007; pointer-events: auto; z-index: 1; }
+#photo-new[hidden], .dressing #photo-new { display: none; }
+#photo-new.sent { border-color: #fffaf0; }
+.person[data-lean=left] #photo-new { transform: translateX(-88%); }
+.person[data-lean=right] #photo-new { transform: translateX(-12%); }
+#photo-new img, #photos img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:is(#photo-new, #photos button) img:not([src]) { visibility: hidden; }
+#photo-out { display: flex; align-items: center; justify-content: center; gap: 8px; }
+#photos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 262px; overflow: auto; padding: 3px; margin: -3px -3px 9px; }
+#photos > * { aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 14px; }
+#photos button { overflow: hidden; border: 1px solid #8d7a68; }
+#photos button.new { box-shadow: 0 0 0 3px #ebc28b; }
+.photo-add { position: relative; display: grid; place-items: center; border: 1px dashed #8d7a68; color: #ebc28b; cursor: pointer; }
+.photo-add input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.photo-add:has(:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
+.album-row { display: flex; align-items: center; gap: 8px; }
+.sheet .album-row .wide { flex: 1; width: auto; margin: 0; }
+#album-edit { margin-top: 12px; }
+#photo-view { position: absolute; z-index: 6; inset: 0; overflow: hidden; background: #14100d; color: #fffaf0; }
+#photo-view[hidden], #photo-view [hidden] { display: none; }
+#photo-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#photo-picture:not([src]), [aria-busy=true] #photo-picture { opacity: .45; }
+#photo-view:is([aria-busy=true], :has(#photo-picture:not([src])))::after { content: ''; position: absolute; left: 50%; top: 50%; width: 36px; height: 36px; margin: -18px; border: 4px solid #fff5; border-top-color: #ebc28b; border-radius: 50%; animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+#photo-back, #photo-next { position: absolute; top: 80px; bottom: 100px; min-height: 0; padding: 0; border-radius: 0; background: none; }
+#photo-back { left: 0; width: 30%; }
+#photo-next { right: 0; width: 70%; }
+[data-mode=check] :is(#photo-back, #photo-next, #photo-remove, #photo-heart, #photo-wave, #photo-answers), [data-mode=look] :is(#photo-again, #photo-send) { display: none; }
+.photo-top { position: absolute; left: 0; right: 0; top: 0; padding: calc(10px + env(safe-area-inset-top)) 12px 28px 16px; display: grid; grid-template-columns: auto 1fr 48px; align-items: center; gap: 4px 10px; background: linear-gradient(#000a, #0000); pointer-events: none; }
+#photo-steps { grid-column: 1 / -1; display: flex; gap: 4px; min-height: 3px; }
+#photo-steps i { flex: 1; height: 3px; border-radius: 2px; background: #fff5; }
+#photo-steps .on { background: #ebc28b; }
+#photo-who { max-width: 55vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#photo-when { font-size: .85rem; opacity: .85; }
+.photo-under { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: center; gap: 20px; background: linear-gradient(#0000, #000a); pointer-events: none; }
+.photo-round { width: 56px; min-height: 56px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #302821d9; color: #fffaf0; pointer-events: auto; }
+#photo-close { width: 48px; min-height: 48px; grid-column: 3; }
+#photo-send { background: #ebc28b; color: #251b15; }
+.photo-round[aria-pressed=true] { background: #ebc28b; color: #251b15; opacity: 1; }
+#photo-heart[aria-pressed=true] .i { fill: currentColor; }
+#photo-answers { flex: 1; font-size: .95rem; }
+.looking #notice { z-index: 7; bottom: 110px; top: auto; }
