@@ -122,7 +122,7 @@ static wstring textIn(const JsonObject &from, const wchar_t *name) { return from
 static double numberIn(const JsonObject &from, const wchar_t *name) { return from.HasKey(name) && from.Lookup(name).ValueType() == JsonValueType::Number ? from.GetNamedNumber(name) : 0; }
 static bool yesIn(const JsonObject &from, const wchar_t *name) { return from.HasKey(name) && from.Lookup(name).ValueType() == JsonValueType::Boolean && from.GetNamedBoolean(name); }
 static JsonObject partOf(const JsonObject &from, const wchar_t *name) { return from.HasKey(name) && from.Lookup(name).ValueType() == JsonValueType::Object ? from.GetNamedObject(name) : nullptr; }
-static wstring quoted(const wstring &text) { return wstring(JsonValue::CreateStringValue(text).Stringify()); }
+static wstring inQuotes(const wstring &text) { return wstring(JsonValue::CreateStringValue(text).Stringify()); }
 
 // ---- the thread
 enum { SAID_ME = WM_APP + 10, SAID_NEWS, SAID_LINK, SAID_CLAIM }; // to `ears`; l is a new wstring the receiver deletes
@@ -323,14 +323,14 @@ static void readPerson(const JsonObject &from, Person &who) {
   who.online = yesIn(from, L"online");
   if (from.HasKey(L"later")) who.later = yesIn(from, L"later");
 }
-static wstring customOf(const Person &who) { return who.emoji.empty() ? L"null" : L"{\"emoji\":" + quoted(who.emoji) + L",\"words\":" + quoted(who.words) + L"}"; }
+static wstring customOf(const Person &who) { return who.emoji.empty() ? L"null" : L"{\"emoji\":" + inQuotes(who.emoji) + L",\"words\":" + inQuotes(who.words) + L"}"; }
 
 // ---- what you chose is kept, for the next start
 static wstring mineFile() { return folder + L"\\me.json"; }
 static void keepMine() {
   static wstring kept;
-  wstring text = L"{\"end\":" + std::to_wstring(me.end) + L",\"status\":" + quoted(me.status) + L",\"custom\":" + customOf(me) + L",\"name\":" + quoted(me.name)
-    + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"mate\":" + quoted(mate.name) + L"}";
+  wstring text = L"{\"end\":" + std::to_wstring(me.end) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + customOf(me) + L",\"name\":" + inQuotes(me.name)
+    + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"mate\":" + inQuotes(mate.name) + L"}";
   if (text != kept && writeFile(mineFile(), utf8(text))) kept = text;
 }
 static void backAgain() { if (me.status == L"sleep" || me.status == L"out") me.status = L"here"; } // starting it means you are here
@@ -342,7 +342,7 @@ static void readMine() {
   backAgain();
 }
 static void sendMine() {
-  unsent = !send(L"{\"end\":" + std::to_wstring(me.end) + L",\"status\":" + quoted(me.status) + L",\"custom\":" + (me.status == L"custom" ? customOf(me) : L"null")
-    + L",\"name\":" + quoted(me.name) + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L"}");
+  unsent = !send(L"{\"end\":" + std::to_wstring(me.end) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + (me.status == L"custom" ? customOf(me) : L"null")
+    + L",\"name\":" + inQuotes(me.name) + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L"}");
   keepMine();
 }
