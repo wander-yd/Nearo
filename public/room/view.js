@@ -3,7 +3,7 @@ import { T, scene, material, group, discard, giveBack } from './shapes.js';
 import { flicker, front, light, outdoor, pot } from './furniture.js';
 import { person, cat, capybara, onFeet } from './people.js';
 import { Pixels, patch, FACE } from './pixels.js';
-import { atDesk, camera, cushion, seats, spotFor, spots, FULL, SHEET } from './places.js';
+import { atDesk, camera, seats, spotFor, spots, CAT, FULL, SHEET } from './places.js';
 
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
@@ -31,7 +31,6 @@ const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, 
 // ---- who sits where
 // Someone standing right at the fire would darken half the room, so the fire's light goes past them.
 const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
-const FORWARD = .35; // people sit a little towards the front of the cushion
 const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
 // who: { look, pose } for a person, { cat: true, asleep } for the cat, or null for an empty chair.
@@ -50,7 +49,7 @@ export function seat(index, who, where) {
       place.who.root.position.set(0, 0, 0);
       place.who.root.traverse(o => { if (o.isMesh) o.customDistanceMaterial = seeThrough; });
     }
-    else place.who.root.position.set(0, who.cat ? .1 : cushion - .92 + .12, FORWARD);
+    else place.who.root.position.set(0, who.cat ? .1 : spots[name].top - .8, who.cat ? CAT : spots[name].forward);
     place.spot.add(place.who.root);
     if (place.who.hair) paint.uHair.value[index].setFromColor(new T.Color(place.who.hair));
     paint.uFringe.value.setComponent(index, place.who.fringe === false ? 0 : 1);
