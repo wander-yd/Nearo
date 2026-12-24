@@ -1509,6 +1509,7 @@ function playReaction(index, kind) {
   }
   room.react(index, kind === 'heart' ? 'heart' : 'wave');
   if (index !== seat) sounds.alert(kind === 'heart' ? 'heart' : 'wave');
+  if (kind === 'heart' && room.pet(index)) return; // an animal in the 3D room has its own heart
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
