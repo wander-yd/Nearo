@@ -1247,6 +1247,9 @@ function hearTime(state, now) {
   const was = heard;
   heard = { end: turn.end, state };
   sounds.setFocus(state === 'focus');
+  const { until, next } = quiet(turn, now, sounds.state().quiet);
+  sounds.rest(until);
+  quietAlarm(next);
   alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? turn.end : overAt(turn));
   if (!was.state || was.state === state || was.end !== turn.end) return;
   const over = state === 'break' ? turn.end : overAt(turn);
@@ -2083,7 +2086,7 @@ function begin(rhythm, onHour) {
 }
 function joinFriend() {
   if (!friend || friend.up || friend.end <= Date.now()) return;
-  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest });
+  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest, from: friend.from ?? 0 });
   closeSheet();
 }
 // Called while a break runs out by itself: publish() here, render() is under way.

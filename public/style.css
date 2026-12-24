@@ -335,6 +335,13 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sound-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-height: 160px; align-content: start; padding: 12px 0 4px; }
 .sheet .sound-tile { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 76px; padding: 6px 2px; border-radius: 16px; font-size: .8125rem; line-height: 1.2; overflow-wrap: anywhere; }
 .sheet .sound-tile[aria-pressed=true] { background: #ebc28b; color: #251b15; }
+/* How long the music plays and stops during a focus. */
+.quiet { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 4px 14px 14px; }
+.quiet[hidden] { display: none; }
+.quiet div { display: grid; grid-template-columns: 20px 44px 1fr 44px; align-items: center; gap: 4px; }
+.quiet svg { width: 20px; height: 20px; fill: none; stroke: #ebc28b; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.quiet output { text-align: center; font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sheet .quiet button { min-height: 44px; padding: 0; border-radius: 14px; font-size: 1.3rem; }
 /* The two cat tapes: what you and your friend share. */
 .pals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; padding: 14px 16px 0; }
 .sheet .pal { position: relative; display: grid; justify-items: center; align-content: start; gap: 5px; min-height: 0; padding: 0; background: none; color: #f5e8d5; font-size: .85rem; font-weight: 400; text-align: center; text-decoration: none; border-radius: 12px; }

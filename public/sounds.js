@@ -65,10 +65,18 @@ function cleanMix(mix) {
     file: known('file', (file, kind) => kinds[kind].includes(file)),
   };
 }
+// When the music stops for a break, see quiet() in turns.js: [least, most, usual] minutes.
+export const quietRange = { every: [5, 60, 14], stop: [1, 5, 1] };
+const cleanQuiet = kept => ({
+  breaks: kept?.breaks === true,
+  small: kept?.small === true,
+  ...Object.fromEntries(Object.entries(quietRange).map(([name, [least, most, usual]]) => [name, Number.isInteger(kept?.[name]) && kept[name] >= least && kept[name] <= most ? kept[name] : usual])),
+});
 export function cleanSounds(kept) {
   return {
     volume: Object.fromEntries(parts.map(part => [part, [kept?.volume?.[part], kept?.volume].find(share) ?? .7])), // it was one number for both
     alerts: kept?.alerts === true,
+    ...cleanQuiet(kept),
     actions: kept?.actions === true,
     song: songs.includes(kept?.song) || isOwn(kept?.song) ? kept.song : null,
     order: orders.includes(kept?.order) ? kept.order : 'all',
@@ -96,6 +104,9 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   // A song heard together: { song, at }, at is when it began. Everyone plays it from the same place.
   let pair = null;
   try { pair = JSON.parse(sessionStorage.getItem(pairKey)); } catch {}
+  let through = 0; // the break that someone wanted music in
+  let hush = 0, hushed = null; // until when the music is silent for a break, and which part is: 'music', or 'room' without any
+  const paused = new Map(); // where a song of Nearo's stopped for a break
   const place = song => Math.max(0, clock() - pair.at) / 1000 % loops[song];
   const keep = () => {
     try {
@@ -184,6 +195,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       rest();
     };
     sound.file = file;
+    sound.at = () => (sound.from === undefined ? 0 : (sound.from + context.currentTime) % loop);
     // How many seconds a song heard together is away from where it should be.
     sound.off = () => {
       if (sound.from === undefined) return 0;
@@ -201,8 +213,9 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       const at = context.currentTime + .02, [times, gap] = repeats[file] ?? [1, 0];
       gain.gain.setValueAtTime(loop ? 0 : level, at);
       if (loop) gain.gain.linearRampToValueAtTime(level, at + .8);
-      const from = loop && pair?.song === file ? place(file) + .02 : 0;
-      if (from) sound.from = from - at;
+      const from = !loop ? 0 : pair?.song === file ? place(file) + .02 : paused.get(file) ?? 0;
+      paused.delete(file);
+      if (loop) sound.from = from - at;
       for (let i = 0; i < times; i++) {
         const source = context.createBufferSource();
         source.buffer = buffer;
@@ -294,12 +307,14 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   }, 3000);
   function sync() {
     if (pair && (!playing.music || set.song !== pair.song)) { pair = null; keep(); }
+    hushed = !hush ? null : playing.music && set.song ? 'music' : 'room';
     const wanted = new Map();
-    if (playing.room) for (const kind of mix().on) wanted.set(kind, [fileOf(kind), levelOf(kind) * 1.4]);
-    if (playing.music && set.song) wanted.set('song', [set.song, 1]);
+    if (playing.room && hushed !== 'room') for (const kind of mix().on) wanted.set(kind, [fileOf(kind), levelOf(kind) * 1.4]);
+    if (playing.music && set.song && hushed !== 'music') wanted.set('song', [set.song, 1]);
     for (const [name, bed] of beds) {
       if (wanted.get(name)?.[0] === bed.file) continue;
       beds.delete(name);
+      if (hushed === 'music' && name === 'song' && bed.sound.at) paused.set(bed.file, bed.sound.at());
       bed.sound.stop();
     }
     for (const [name, [file, level]] of wanted) {
@@ -324,7 +339,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   return {
     // What the panel shows.
     state: () => ({
-      playing: { ...playing }, focusing, song: set.song, order: set.order, together: pair && { ...pair }, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
+      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, order: set.order, together: pair && { ...pair }, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
       mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
@@ -407,6 +422,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     },
     // part: 'music' or 'room'.
     pause(part) {
+      if (hushed === part && playing[part]) { through = hush; hush = 0; return update(); } // plays on through this break
       playing[part] = !playing[part];
       // Nothing chosen yet.
       if (part === 'music') set.song ??= songs[0];
@@ -417,6 +433,18 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       set.volume[part] = volume;
       if (context) for (const [name, value] of Object.entries(loudness())) volumes[name].gain.setTargetAtTime(value, context.currentTime, .05);
       keep();
+    },
+    // The music is silent until then, 0: it plays. Called all the time.
+    rest(until) {
+      if (until && until === through) until = 0;
+      if (hush === until) return;
+      hush = until;
+      sync();
+    },
+    setQuiet(change) {
+      Object.assign(set, cleanQuiet({ ...set, ...change }));
+      keep();
+      changed();
     },
     // which: 'alerts' or 'actions'. Turning one on lets you hear an example.
     allow(which) {
