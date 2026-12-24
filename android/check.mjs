@@ -80,9 +80,10 @@ try {
   page = await connect();
   await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
   await sleep(1500);
-  const navigation = Number(/type=navigationBars[^\n]*?frame=\[0,(\d+)\]/.exec(shell('dumpsys window'))[1]);
-  top = navigation - Math.round(await page.run('innerHeight * devicePixelRatio'));
-  console.log('page starts at', top, 'of', navigation);
+  await page.run(`addEventListener('pointerdown', event => { window.probe = event.clientY * devicePixelRatio; }, { once: true })`);
+  shell('input tap 270 1050');
+  top = Math.round(1050 - await until('the first tap', () => page.run('window.probe')));
+  console.log('the page starts', top, 'pixels down');
   assert.ok(top >= 0 && top < 200, 'a sensible top: ' + top);
   shot('1-code');
   say('starts without any browser on the phone, at the 8-digit code');
