@@ -27,7 +27,10 @@ using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 using std::wstring;
 
-static const wchar_t *VERSION = L"2"; // in the names of kept pictures: raise it when the room looks different
+#ifndef BUILD
+#define BUILD 3 // raise it for every version that goes on the site; computers with a lower one update themselves
+#endif
+static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
 static HWND window;
 static ComPtr<IDCompositionDevice> composition;
@@ -144,7 +147,7 @@ static wstring keyOf(const wstring &scene) { // the same look and the same scene
   for (wchar_t c : look + scene) { n ^= c; n *= 1099511628211ULL; }
   wchar_t text[24];
   swprintf_s(text, L"%016llx", n);
-  return wstring(VERSION) + L"-" + text;
+  return VERSION + L"-" + text;
 }
 static wstring pictures() { return folder + L"\\pictures"; }
 static wstring pictureFile(const wstring &key) { return pictures() + L"\\" + key + L".png"; }
@@ -156,7 +159,7 @@ static void tidyPictures() { // the 60 used last stay, and none from an older ve
   do {
     wstring name = found.cFileName;
     ULONGLONG used = (ULONGLONG)found.ftLastWriteTime.dwHighDateTime << 32 | found.ftLastWriteTime.dwLowDateTime;
-    all.push_back({ name.rfind(wstring(VERSION) + L"-", 0) == 0 ? used : 0, name });
+    all.push_back({ name.rfind(VERSION + L"-", 0) == 0 ? used : 0, name });
   } while (FindNextFileW(search, &found));
   FindClose(search);
   std::sort(all.rbegin(), all.rend());
@@ -357,9 +360,10 @@ static void countAgain() { SetTimer(window, 3, 15000, nullptr); since = 0; }
 static void showUse() {
   double now = usedTime(), share = since ? (now - sinceTime) / ((GetTickCount64() - since) / 1000.0 + .001) * 100 / GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) : 0;
   wchar_t text[400];
+  wstring version = L"Nearo 用量 · 第 " + VERSION + L" 版";
   if (since) swprintf_s(text, L"模式：%s\n記憶體：%.0f MB\n處理器：平均 %.1f%%（過去 %.0f 分鐘）\n\n換模式後等幾分鐘再看，會比較準。", saver ? L"省電" : L"即時 3D", usedMemory, share, (GetTickCount64() - since) / 60000.0);
   else swprintf_s(text, L"模式：%s\n記憶體：%.0f MB\n\n剛開始，請等一分鐘再看處理器用量。", saver ? L"省電" : L"即時 3D", usedMemory);
-  MessageBoxW(nullptr, text, L"Nearo 用量", MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
+  MessageBoxW(nullptr, text, version.c_str(), MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
 }
 
 // ---- the card
@@ -520,6 +524,16 @@ static void watchFullScreen() {
   if (controller && !painter) controller->put_IsVisible(!hidden);
 }
 
+#include "update.h"
+// The new version starts when nobody is looking: no focus, no menu, and the mouse somewhere else.
+static void updateWhenQuiet() {
+  static int quiet = 0, tried = 0;
+  bool busy = hidden || menuOpen || asking || hovering || telling() || timerOf(me.end) == FOCUSING || GetCapture() == window;
+  quiet = updateReady && !busy ? quiet + 1 : 0;
+  if (quiet < 10 || tried >= 3) return;
+  quiet = 0; tried++;
+  if (!startNew()) updateReady = tried < 3;
+}
 // ---- what comes from Nearo
 static void closePainter();
 static void refresh() { // shows how things are now, in the room and on the card
@@ -546,6 +560,7 @@ static void everySecond() {
     }
   }
   before = now; started = true;
+  updateWhenQuiet();
   refresh();
 }
 static void hearNews(const wstring &text) {
@@ -591,7 +606,7 @@ static void hearNews(const wstring &text) {
 }
 static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_APP + 1) { closePainter(); show(); return 0; }
-  if (message < SAID_ME || message > SAID_CLAIM) return DefWindowProcW(hwnd, message, w, l);
+  if (message < SAID_ME || message > SAID_UPDATE) return DefWindowProcW(hwnd, message, w, l);
   std::unique_ptr<wstring> text((wstring *)l);
   try {
     if (message == SAID_ME) {
@@ -613,8 +628,10 @@ static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
       linked = (Link)w;
       if (linked == SIGNED_OUT && before != SIGNED_OUT) { matePresent = mateLeft = false; me = Person(); mate = Person(); firstNews = true; askForCode(); }
       if (linked != ONLINE && linked != CONNECTING) matePresent = false;
+      if (linked == ONLINE) SetEvent(lookNow); // the site restarts for a new version, and this connects again
       refresh();
-    } else if (message == SAID_CLAIM) {
+    } else if (message == SAID_UPDATE) updateReady = true;
+    else if (message == SAID_CLAIM) {
       if (w == 200) { keepToken(*text); linked = CONNECTING; useToken(*text); }
       answered((int)w);
     }
@@ -767,7 +784,7 @@ static void show() {
   } else if (web && scene != sceneShown) open();
 }
 
-int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   HANDLE only = CreateMutexW(nullptr, TRUE, L"NearoDesk");
   if (GetLastError() == ERROR_ALREADY_EXISTS) { // one that is already open, maybe an older version, makes way
     if (HWND other = FindWindowW(L"NearoDesk", nullptr)) PostMessageW(other, WM_CLOSE, 0, 0);
@@ -810,7 +827,11 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
   taskbarMade = RegisterWindowMessageW(L"TaskbarCreated");
   show();
   countAgain();
+  if (wcsstr(line, L"--updated")) announce(L"已更新到新版 ✨");
+  SetTimer(ears, 1, 60000, [](HWND hwnd, UINT, UINT_PTR id, DWORD) { KillTimer(hwnd, id); forgetOld(); }); // it works, so the one before can go
+  lookNow = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   std::thread(keepLinked, selfId()).detach();
+  std::thread(keepUpToDate).detach();
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     if (asking && IsDialogMessageW(asking, &message)) continue;
