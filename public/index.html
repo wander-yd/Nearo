@@ -208,7 +208,8 @@
         <p id="pairing-status" role="status"></p>
       </section>
       <section id="day-panel" class="sheet day" tabindex="-1" aria-label="今天的时间" data-i18n-label="day" hidden>
-        <div class="sheet-head"><h2 class="day-title"></h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+        <div class="sheet-head"><div class="day-views"><button data-view="clock" aria-label="木钟" data-i18n-label="dayClock"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11" fill="#f7e6bf" stroke="#a5673f" stroke-width="4"/><path d="M14 8v6l4 3" fill="none" stroke="#3b2418" stroke-width="2.4" stroke-linecap="round"/></svg></button><button data-view="rings" aria-label="日夜" data-i18n-label="dayRings"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="9" cy="10" r="5" fill="#f6bf26"/><path d="M9 1.500v1M9 17.500v1M.500 10h1M16.500 10h1M3 4l.7.7M15 4l-.7.7M3 16l.7-.7" stroke="#f6bf26" stroke-width="2" stroke-linecap="round"/><path d="M20 12a7.500 7.500 0 1 0 6.500 10.500A6.500 6.500 0 0 1 20 12Z" fill="#d5daf5"/></svg></button><button data-view="bars" aria-label="时间条" data-i18n-label="dayBars"><svg viewBox="0 0 28 28" fill="none" stroke-width="4.500" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14" stroke="#7d88ea"/><path d="M10 14h13" stroke="#e76624"/><path d="M5 21h8" stroke="#00a888"/></svg></button></div><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+        <h2 class="day-title"></h2>
         <div class="day-wheel"></div>
         <p class="muted day-empty"></p>
         <ul class="day-list"></ul>
