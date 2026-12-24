@@ -1,7 +1,7 @@
 // Two people in a room: looks reach the friend, and rooms take the friend's name.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, mySeat, newUser, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
+import { launch, mySeat, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -30,7 +30,7 @@ test('a picked look shows on both screens and survives a reload', async () => {
   const seat = await mySeat(a);
   assert.deepEqual([await seatLook(a, 0), await seatLook(a, 1)], ['buzz #34323d', 'long #f1ece2'], 'default looks');
 
-  await a.click('#look');
+  await openPanel(a, 'look');
   await a.click('#look-panel [data-hair=long]');
   await a.click('[data-shirt="2"]');
   assert.equal(await seatLook(a, seat), 'long #7fa6c9');
@@ -38,7 +38,7 @@ test('a picked look shows on both screens and survives a reload', async () => {
   await until(b, 'B sees A\'s look', i => document.getElementById('seat' + i + '-scene').dataset.hair === 'long', seat);
   assert.equal(await seatLook(b, seat), 'long #7fa6c9');
 
-  await b.click('#look');
+  await openPanel(b, 'look');
   await b.click('[data-shirt="3"]');
   await until(a, 'A sees B\'s colour', i => document.getElementById('seat' + i + '-scene').style.getPropertyValue('--shirt') === '#e0a066', 1 - seat);
 
@@ -54,7 +54,7 @@ test('two looks are kept side by side, and a look from the first version still w
   await roomReady(page);
   const worn = () => seatLook(page, 0);
   assert.equal(await worn(), 'long #e0a066', 'the old look');
-  await page.click('#look');
+  await openPanel(page, 'look');
   await page.click('[data-preset=black]');
   await page.click('[data-extras=headphones]');
   assert.equal(await worn(), 'buzz #34323d');
@@ -85,6 +85,7 @@ test('a room takes the friend\'s name until it is renamed by hand', async () => 
   await setMyName(b, '阿明');
   await nameBecomes(a, '阿明');
 
+  await openPanel(a, 'menu');
   await a.fill('#room-name', '读书会');
   await a.press('#room-name', 'Enter');
   await setMyName(b, '明明');

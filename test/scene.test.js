@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { launch, newUser, output, roomPath, sleep, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
 
 let server, plain, withGl;
 
@@ -86,7 +86,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   const page = await open(withGl, 'live');
   assert.equal(await page.getAttribute('#scene', 'data-kind'), 'live');
   assert.ok(await colours(page) > 30);
-  await page.click('#view');
+  await openPanel(page, 'menu');
   await page.click('#saving');
   await sleep(1500);
   const before = await drawn(page), first = await look(page);
@@ -116,17 +116,17 @@ test('people walk to where a status belongs, and power saving puts them there at
     window.seen = new Set();
     new MutationObserver(() => window.seen.add(person.style.transform)).observe(person, { attributes: true, attributeFilter: ['style'] });
   });
-  await page.click('[data-status=cook]');
+  await pickStatus(page, 'cook');
   await sleep(4500);
   const places = await page.evaluate(() => window.seen.size);
   assert.ok(places > 3, 'places on the way: ' + places); // few, because this runs without a graphics chip
   const there = await spot();
   assert.notEqual(there, start);
-  await page.click('#view');
+  await openPanel(page, 'menu');
   await page.click('#saving');
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());
-    await page.click(`[data-status=${status}]`);
+    await pickStatus(page, status);
     await until(page, status, place => document.querySelector('.person:not([data-pet])').style.transform === place, place);
     assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
   }

@@ -75,6 +75,7 @@ export const launch = () => chromium.launch();
 // Console errors and page errors are collected in page.errors.
 export async function newUser(browser, options = {}) {
   const context = await browser.newContext({ locale: 'zh-CN', ...options });
+  await context.addInitScript(() => { window.keepControls ??= true; }); // the buttons stay; ui.test.js covers hiding
   const page = await context.newPage();
   // Pictures of the room keep the tests quick; scene.test.js covers the 3D room.
   await page.addInitScript(() => { window.roomForce ??= 'pictures'; });
@@ -113,8 +114,26 @@ export async function until(page, label, fn, arg, timeout = 8000) {
 export const roomReady = page => until(page, 'the room to start', () =>
   !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== '');
 
+// Opens a panel of the room page the way a person does: 'status', 'view', 'menu' or 'look'.
+export async function openPanel(page, name) {
+  if (await page.isVisible('#' + name + '-panel')) return;
+  await closePanel(page);
+  if (name === 'look') await page.click('#menu');
+  await page.click({ status: '#now', view: '#view', menu: '#menu', look: '#look' }[name]);
+}
+export async function closePanel(page) {
+  const close = page.locator('.sheet:visible :is([data-close], #look-done)');
+  if (await close.count()) await close.click();
+}
+export async function pickStatus(page, kind) {
+  await openPanel(page, 'status');
+  await page.click(`[data-status=${kind}]`);
+}
+
 // Sets the name a person shows to their friend.
 export async function setMyName(page, name) {
+  await openPanel(page, 'menu');
   await page.fill('#my-name', name);
   await page.press('#my-name', 'Enter');
+  await closePanel(page);
 }

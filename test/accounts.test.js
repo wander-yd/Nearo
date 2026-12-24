@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanLook } from '../public/looks.js';
-import { launch, newUser, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run account tests';
@@ -52,7 +52,7 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   const one = await device(), two = await device();
   const room = await open(one, roomPath());
   await roomReady(room);
-  await room.click('#look');
+  await openPanel(room, 'look');
   await room.click('#look-panel [data-hair=long]');
   await room.click('[data-shirt="2"]');
   await room.close();
@@ -69,7 +69,7 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   await roomReady(page);
   assert.equal(await seatLook(page, await ownSeat(page)), 'long #7fa6c9');
   // The page closes right after the change: the save has to outlive it (keepalive).
-  await page.click('#look');
+  await openPanel(page, 'look');
   await page.click('#look-panel [data-hair=short]');
   await page.click('[data-shirt="3"]');
   await page.close();
@@ -111,6 +111,7 @@ test('whether a room name is automatic follows the account', { skip }, async () 
 
   page = await open(one, path);
   await roomReady(page);
+  await openPanel(page, 'menu');
   await page.fill('#room-name', '读书会');
   await page.press('#room-name', 'Enter');
   await page.waitForTimeout(500);
@@ -148,7 +149,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
     await page.unroute('**' + url);
   };
 
-  await page.click('#look');
+  await openPanel(page, 'look');
   await holdFirst('/api/me/look', async () => {
     await page.click('[data-shirt="1"]');
     await page.click('[data-shirt="3"]');
@@ -163,6 +164,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
 
   await holdFirst('/api/me/rooms', async () => {
     for (const name of ['旧房间', '新房间']) {
+      await openPanel(page, 'menu');
       await page.fill('#room-name', name);
       await page.press('#room-name', 'Enter');
     }
@@ -172,7 +174,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
   // Another page starts its own count, so its changes are not mistaken for old ones.
   const other = await open(two, path);
   await roomReady(other);
-  await other.click('#look');
+  await openPanel(other, 'look');
   await other.click('[data-shirt="0"]');
   for (let i = 0; i < 40 && (await account()).look.shirt !== 0; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal((await account()).look.shirt, 0);

@@ -5,21 +5,6 @@ main { width: min(100%, 760px); }
 header, .caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 header { margin-bottom: 22px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.title { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex-wrap: wrap; }
-/* Room header: title and language, the room name, then the actions. */
-.room-header { flex-direction: column; align-items: stretch; gap: 10px; }
-.title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-button.small { min-height: 36px; padding: 6px 12px; font-size: .8rem; }
-.room-name { display: flex; align-items: center; gap: 6px; color: #8a7868; font-size: .85rem; }
-#room-name { font: inherit; font-size: 1rem; color: #f5e8d5; background: #211d19; border: 1px solid #3a2f27; border-radius: 10px; padding: 6px 10px; width: 14em; max-width: 100%; }
-.room-header .actions { justify-content: flex-start; align-items: center; }
-#invite { background: #ebc28b; color: #251b15; font-weight: 700; min-height: 36px; padding: 6px 14px; font-size: .85rem; }
-/* Your own name sits in your caption and can be edited in place. */
-.my-name { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; font-weight: 700; }
-#my-name { font: inherit; font-weight: 700; color: #f5e8d5; background: transparent; border: 1px solid transparent; border-bottom: 1px dashed #5a4636; border-radius: 6px; padding: 1px 4px; field-sizing: content; min-width: 5em; max-width: 100%; }
-.my-name .me { color: #c9b8a7; font-weight: 400; font-size: .8rem; }
-#my-name::placeholder { color: #8a7868; }
-#my-name:hover, #my-name:focus, #room-name:hover, #room-name:focus { border-color: #49392e; background: #25211d; }
 #room-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 10px; }
 #room-list li { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #49392e; border-radius: 14px; background: #25211d; }
 #room-list .room-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -45,129 +30,204 @@ h1 { font-size: clamp(1.4rem, 5vw, 2.3rem); margin: 0; letter-spacing: .08em; }
 button { font: inherit; border: 0; border-radius: 12px; padding: 12px 19px; cursor: pointer; min-height: 44px; }
 button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-offset: 4px; }
 .subtle { background: #302821; color: #f5e8d5; font-size: .85rem; }
-.room { display: grid; gap: 10px; }
-/* The room fills this box; the canvas and what floats over it are placed by room.js. */
-.scene-wrap { position: relative; border-radius: 22px; overflow: hidden; background: #0d1230; width: 100%; height: clamp(260px, 56vh, 620px); display: grid; place-items: center; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+button.small { min-height: 36px; padding: 6px 12px; font-size: .8rem; }
+.primary { background: #ebc28b; color: #251b15; font-weight: 700; }
+button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
+.langs { display: flex; gap: 6px; }
+.langs button { padding: 8px 12px; }
+
+/* ---- The room page: the cabin fills the screen and the controls float over it, hidden until a tap. */
+#room-view { position: fixed; inset: 0; width: auto; }
+#stage { --panel: #302821; --line: #6d5544; position: absolute; inset: 0; overflow: hidden; background: #0d1230; }
+#stage[data-time=evening] { background: #7a4f66; }
+#stage[data-time=day] { background: #cfe3ee; }
+#stage:not([data-time=day])::before { content: ''; position: absolute; inset: 0; background: radial-gradient(#fff9 1px, transparent 1.6px) 10px 30px / 97px 131px, radial-gradient(#fff6 1px, transparent 1.6px) 60px 90px / 143px 109px; }
+.hills { position: absolute; left: 0; bottom: 0; width: 100%; height: 80px; fill: #18204a; }
+.hills .snow { fill: #c5cfe8; fill-opacity: .22; }
+[data-time=evening] .hills { fill: #5d3a55; }
+[data-time=day] .hills { fill: #a7c3cf; }
+[data-time=day] .snow { fill: #fff; fill-opacity: .6; }
+/* The canvas and what floats over it are placed by room.js, in the middle of this box. */
+.scene-wrap { position: absolute; inset: 84px 0; display: grid; grid-template: 100% / 100%; place-items: center; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .scene-wrap:active { cursor: grabbing; }
-.scene-wrap[data-time=evening] { background: #7a4f66; }
-.scene-wrap[data-time=day] { background: #cfe3ee; }
 .scene-wrap canvas { display: block; max-width: none; pointer-events: none; }
-/* A point just above each person's head. --pixel is the size of one room pixel. */
+/* Hidden controls also cannot be reached by the keyboard; any key brings them back. */
+:is(.bar .subtle, #start, #join, .menu-button, .room-tools) { transition: opacity .2s; }
+#stage:not(.awake) :is(.bar .subtle, #start, #join, .menu-button, .room-tools) { opacity: 0; visibility: hidden; }
+
+.bar { position: absolute; z-index: 2; left: 12px; right: 12px; bottom: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 64px; padding: 8px; border: 2px solid transparent; border-radius: 16px; }
+.awake .bar { background: var(--panel); border-color: var(--line); box-shadow: 0 6px 18px #0007; }
+#stage:not(.awake) .bar > button { display: none; }
+.bar button { flex: 1 1 auto; min-width: 0; padding: 6px 12px; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .subtle { background: #40352b; }
+#now { flex: 1 1 0; padding: 6px 10px; }
+#view { flex: none; padding: 6px 10px; }
+#start { flex: none; }
+[data-state=focus] #start { flex: 1 1 auto; }
+[data-state=focus] #now { display: none; }
+[data-state=break] #now { flex: none; }
+[data-state=break] #now .label { display: none; }
+.clock { flex: none; text-align: center; font-variant-numeric: tabular-nums; line-height: 1.1; }
+#timer, #wall { font-size: 1.6rem; font-weight: 700; }
+#timer[hidden], #wall[hidden], .under-clock [hidden] { display: none; }
+.under-clock { font-size: .75rem; color: #c9b8a7; white-space: nowrap; }
+.under-clock:empty { display: none; }
+#together { color: #ebc28b; }
+.awake #wall { display: none; }
+#stage:not(.awake) :is(#timer, #wall) { font-size: 2.6rem; text-shadow: 0 2px 8px #0009; }
+#stage:not(.awake) .under-clock { font-size: .85rem; text-shadow: 0 1px 4px #000; }
+#stage[data-time=day]:not(.awake) :is(#timer, #wall, .under-clock, #together) { color: #2c2a3a; text-shadow: none; }
+.no-time .clock { display: none; }
+#join { position: absolute; z-index: 2; left: 50%; bottom: 92px; transform: translateX(-50%); max-width: calc(100% - 24px); white-space: nowrap; background: #fffaf0; color: #3a2730; font-weight: 700; box-shadow: 0 6px 18px #0007; }
+.menu-button { position: absolute; z-index: 2; right: 12px; top: 12px; width: 48px; height: 48px; padding: 0; display: grid; place-items: center; background: var(--panel); color: #f5e8d5; }
+.room-tools { position: absolute; z-index: 2; left: 12px; top: 12px; display: flex; gap: 6px; }
+.room-tools button { min-height: 48px; min-width: 48px; padding: 6px 10px; background: var(--panel); color: #f5e8d5; }
+
+/* ---- Panels: from below on a phone, on the right on a wide screen. */
+.sheet { position: absolute; z-index: 4; left: 0; right: 0; bottom: var(--keyboard, 0px); max-height: min(88%, calc(100% - var(--keyboard, 0px) - 8px)); overflow: auto; overscroll-behavior: contain; padding: 14px 16px calc(20px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 2px solid var(--line); border-radius: 20px 20px 0 0; box-shadow: 0 -8px 24px #0008; outline: none; }
+.sheet[hidden], .sheet [hidden] { display: none; }
+.sheet button { background: #40352b; font-size: .95rem; padding: 8px 12px; }
+.sheet .primary { background: #ebc28b; }
+.sheet .grid button { text-align: start; overflow-wrap: anywhere; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.sheet-head button { flex: none; }
+.sheet h2 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.sheet h3 { margin: 16px 0 8px; font-size: .95rem; font-weight: 500; color: #c9b8a7; }
+.sheet p { margin: 10px 0 0; }
+.sheet .wide { width: 100%; margin-top: 10px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.thirds { display: flex; gap: 6px; }
+.thirds button, .sheet .langs button { flex: 1; padding: 6px 4px; }
+.sheet input { font: inherit; color: #f5e8d5; background: #1c1713; border: 1px solid var(--line); border-radius: 10px; min-height: 46px; padding: 0 10px; width: 100%; min-width: 0; }
+.field { display: grid; grid-template-columns: 6em 1fr; align-items: center; gap: 8px; margin-top: 10px; }
+.field span { font-size: .95rem; color: #c9b8a7; }
+.field + .grid { margin-top: 12px; }
+#link { margin-top: 10px; }
+#own-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+#own-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
+.own-row { display: flex; gap: 6px; }
+.own-row #own-emoji { flex: 0 0 54px; padding: 0; text-align: center; font-size: 1.35rem; }
+.own-row button { flex: none; }
+.emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 8px; }
+.sheet .emojis button { padding: 0; font-size: 1.3rem; }
+.choice { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.choice span { flex: 0 0 4.5em; }
+.choice button { flex: 1; }
+
+/* ---- The card over a person. Closed, it is still read out to screen readers. */
+.seat:not(.open) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.seat.open { position: absolute; z-index: 3; transform: translateX(-50%); width: max-content; max-width: min(320px, calc(100% - 16px)); padding: 10px 12px; background: var(--panel); border: 2px solid var(--line); border-radius: 14px; box-shadow: 0 8px 22px #0009; }
+.seat .caption { display: grid; gap: 2px; padding: 0; justify-items: start; overflow-wrap: anywhere; }
+.caption .status, .caption .sub { font-size: .9rem; color: #c9b8a7; }
+.caption .sub[hidden], .left[hidden] { display: none; }
+.left::before { content: ' · '; }
+#react-menu, #my-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#react-menu[hidden], #my-menu[hidden] { display: none; }
+#react-menu button { flex: 1; font-size: 1.3rem; padding: 4px 16px; background: #40352b; }
+#my-menu button { background: #40352b; padding: 8px 12px; }
+:is(#react-menu, #my-menu) button:disabled { opacity: .35; cursor: not-allowed; }
+#react-menu:focus { outline: none; }
+
+/* ---- With the room hidden: only who does what. */
+.plain { position: absolute; inset: 66px 12px 96px; display: grid; align-content: center; justify-items: center; gap: 22px; }
+.plain[hidden], .no-room :is(.scene-wrap, .room-tools, .hills), #stage.no-room::before { display: none; }
+#stage.no-room { background: #120e0c; }
+.plain dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 8px 18px; font-size: 1.15rem; }
+.plain dt { color: #c9b8a7; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plain dd { margin: 0; overflow-wrap: anywhere; }
+#stage.no-room:not(.awake) :is(#timer, #wall, .under-clock) { color: #f5e8d5; }
+
+#notice { position: absolute; z-index: 5; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: 86%; margin: 0; padding: 8px 14px; border-radius: 10px; background: #fffaf0; color: #3a2730; font-size: .95rem; text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; }
+#notice.shown { opacity: 1; }
+#join:not([hidden]) ~ #notice { bottom: 148px; }
+.sheeted #notice { bottom: auto; top: 12px; }
+
+/* Choosing clothes: the person stays in sight above the panel. */
+.dressing .scene-wrap { inset: 8px 0 58%; }
+.dressing #look-panel { max-height: 57%; }
+.dressing :is(.bar, .bubble, #join, .room-tools, .menu-button) { display: none; }
+.dressing .room-tools { display: flex; }
+.dressing #near { display: none; }
+
+/* A wide screen, or a phone on its side: the time top left, the buttons bottom right. */
+@media (orientation: landscape) {
+  .hills { display: none; }
+  .scene-wrap { inset: 14px 0; }
+  .bar { left: auto; right: 16px; bottom: 16px; width: 176px; flex-direction: column; align-items: stretch; min-height: 0; }
+  .bar button { flex: none; }
+  [data-state=break] #now .label { display: inline; }
+  .clock { position: fixed; top: 20px; left: 28px; text-align: start; }
+  .awake #wall:not([hidden]) { display: block; }
+  #stage :is(#timer, #wall), #stage:not(.awake) :is(#timer, #wall) { font-size: 2.6rem; text-shadow: 0 2px 8px #0009; }
+  #stage .under-clock { font-size: .85rem; }
+  #stage[data-time=day]:not(.no-room) :is(#timer, #wall, .under-clock, #together) { color: #2c2a3a; text-shadow: none; }
+  .room-tools { left: 16px; top: auto; bottom: 16px; }
+  .menu-button { right: 16px; }
+  #join { left: auto; right: 208px; bottom: 16px; transform: none; }
+  #notice { bottom: 24px; }
+  #join:not([hidden]) ~ #notice { bottom: 76px; }
+  .sheet, .dressing #look-panel { left: auto; top: 0; bottom: 0; width: 316px; max-height: none; border: 0; border-left: 2px solid var(--line); border-radius: 0; }
+  .sheeted .scene-wrap, .sheeted .plain { right: 316px; }
+  .sheeted :is(.bar .subtle, #start, .menu-button, #join) { display: none; }
+  .sheeted .bar { background: none; border-color: transparent; box-shadow: none; }
+  .dressing .bar { display: flex; }
+  .dressing .scene-wrap { inset: 14px 380px 14px 0; }
+  .dressing #look-panel { width: 380px; }
+  .choice { flex-wrap: wrap; }
+  .choice span { flex-basis: 100%; }
+}
+/* With the room hidden the time takes its place, if the screen is high enough. */
+@media (min-height: 500px) {
+  .no-room .clock { position: fixed; left: 0; right: 0; top: calc(50% - 190px); text-align: center; }
+  #stage.no-room :is(#timer, #wall):not([hidden]) { display: block; font-size: 4.4rem; text-shadow: none; }
+}
+
 .person { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 .scene-wrap:not([data-drawn]) .person { visibility: hidden; }
-.person .hit { position: absolute; left: calc(var(--pixel, 1px) * -15); top: 0; width: calc(var(--pixel, 1px) * 30); height: calc(var(--pixel, 1px) * 48); }
-.person.wavable .hit { cursor: pointer; pointer-events: auto; }
-.person .bubble { position: absolute; left: -17px; bottom: 6px; width: 34px; height: 30px; display: grid; place-items: center; border-radius: 9px; background: #fffaf0; border: 2px solid #4a3240; font-size: 17px; line-height: 1; }
-.person .bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 7px; height: 7px; background: inherit; border: solid #4a3240; border-width: 0 2px 2px 0; transform: translateX(-50%) rotate(45deg); }
-.person[data-pet] .bubble, .person .heart, .person .wave-hand { display: none; }
-.person .wave-hand, .person .heart { position: absolute; left: 22px; bottom: 6px; font-size: 24px; line-height: 1; }
-.person .wave-hand { left: -48px; }
+.person .hit { min-height: 0; padding: 0; background: none; border-radius: 14px; cursor: pointer; pointer-events: auto; position: absolute; left: calc(var(--pixel, 1px) * -15); top: 0; width: calc(var(--pixel, 1px) * 30); height: calc(var(--pixel, 1px) * 48); }
+/* The name tag: who it is and what they are doing. data-lean: two people close together. */
+.person .bubble { position: absolute; left: 0; bottom: 5px; transform: translateX(-50%); width: max-content; max-width: 11em; padding: 1px 7px; border-radius: 8px; background: #fffaf0; border: 2px solid #4a3240; color: #3a2730; font-size: 13px; font-weight: 600; line-height: 1.5; text-align: center; pointer-events: none; }
+.person[data-lean=left] .bubble { transform: translateX(-88%); }
+.person[data-lean=right] .bubble { transform: translateX(-12%); }
+.bubble-name { display: inline-block; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.bubble-words, .bubble-later { display: block; overflow-wrap: anywhere; }
+.bubble-words:empty, .bubble-later[hidden] { display: none; }
+.person[data-pet] .bubble:has(.bubble-name:empty), .person .heart, .person .wave-hand { display: none; }
+.person .wave-hand, .person .heart { position: absolute; left: 2px; bottom: 54px; font-size: 26px; line-height: 1; }
+.person .wave-hand { left: -28px; }
 .person[data-wave] .wave-hand, .person[data-heart] .heart { display: block; }
 /* Only while shown: a hidden animation could finish early and leave a later heart invisible. */
 .person[data-wave] .wave-hand { animation: wave .35s ease-in-out infinite alternate; transform-origin: 50% 100%; }
 .person[data-heart] .heart { animation: float 2s ease-out forwards; }
 @keyframes wave { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
 @keyframes float { from { transform: translateY(8px) scale(.5); opacity: 0; } 20% { transform: translateY(0) scale(1); opacity: 1; } to { transform: translateY(-36px); opacity: 0; } }
-.room-tools { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; }
-.room-tools button { min-height: 40px; min-width: 44px; padding: 6px 10px; background: #302821e0; color: #f5e8d5; font-size: .85rem; }
-.room-tools button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
-.view-panel p { flex-basis: 100%; margin: 0; text-align: center; font-size: .8rem; max-width: none; }
-.view-panel .look-row { flex-wrap: wrap; justify-content: center; }
-.captions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.seat { position: relative; border: 1px solid #49392e; border-radius: 14px; background: #25211d; }
-.seat.wavable { cursor: pointer; }
-.seat.wavable:focus-visible { outline: 2px solid #ffda99; outline-offset: 3px; }
-/* The dot takes the person's shirt colour (set by app.js), or the cat's fur. */
-.who { display: flex; align-items: center; min-width: 0; max-width: 100%; }
-.who::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; background: var(--dot, #8fb06a); }
-.seat-1 .who::before { background: var(--dot, #b48aa8); }
-.seat.is-pet .who::before { content: '🐾'; width: auto; height: auto; background: none; font-size: .8rem; }
-.who strong[hidden] { display: none; }
-#react-menu { position: absolute; z-index: 5; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; border-radius: 14px; background: #302821; border: 1px solid #49392e; box-shadow: 0 6px 18px #0008; }
-#react-menu[hidden] { display: none; }
-#react-menu button { min-height: 40px; min-width: 44px; padding: 6px 10px; font-size: 1.2rem; background: #25211d; }
-#react-menu button:hover { background: #3b3027; }
-.mini #react-menu { padding: 3px; }
-.mini #react-menu button { min-height: 30px; min-width: 34px; padding: 2px 6px; font-size: 1rem; }
-.caption { padding: 10px 13px; font-size: .9rem; flex-direction: column; align-items: flex-start; gap: 2px; }
-.caption strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.caption .status { overflow-wrap: anywhere; }
-.caption .sub { font-size: .78rem; color: #8a7868; overflow-wrap: anywhere; }
-.caption .sub[hidden] { display: none; }
-#phase { min-height: 1.3em; color: #c9b8a7; font-size: .9rem; }
-.caption span, #notice, #hint { color: #c9b8a7; }
-.clock, .controls, #pip-note { text-align: center; }
-.clock { margin-top: 24px; }
-#together { display: block; margin-top: 10px; font-size: .85rem; color: #ebc28b; }
-.mini #together { display: inline; margin: 0; }
-#join { margin-top: 12px; }
-.left::before { content: ' · '; }
-.left[hidden] { display: none; }
-#join[hidden], #together[hidden] { display: none; }
-#pip-note { color: #c9b8a7; margin: 24px 0 0; }
-body.mini .room-tools { right: 5px; bottom: 5px; }
-body.mini .room-tools button { min-height: 30px; min-width: 32px; padding: 2px 6px; }
-body.mini #near { display: none; }
-body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
-.mini .room { gap: 6px; }
-.mini .scene-wrap { border-radius: 12px; }
-.mini .scene-wrap { height: clamp(150px, 62vh, 420px); }
-.mini .captions { gap: 6px; }
-.mini .seat { border-radius: 10px; }
-.mini .caption { padding: 5px 8px; font-size: .75rem; }
-.mini .clock { margin-top: 6px; display: flex; align-items: center; justify-content: center; gap: 10px; }
-.mini #timer { font-size: 1.6rem; margin: 0; }
-.mini #start { min-width: 0; min-height: 34px; padding: 6px 12px; font-size: .85rem; }
-#timer { font-size: clamp(3rem, 12vw, 4.6rem); font-variant-numeric: tabular-nums; line-height: 1.12; margin-bottom: 15px; }
-#start { background: #ebc28b; color: #251b15; font-weight: 700; min-width: 154px; }
-#hint { font-size: .85rem; margin: 12px 0 0; }
-#notice { font-size: .85rem; min-height: 1.3em; margin: 12px 0 0; }
-#link, .link { width: min(100%, 400px); padding: 8px; border-radius: 8px; font: inherit; }
+/* ---- The mini window: always the same few buttons. */
+body.mini { display: block; padding: 0; min-height: 0; }
+.mini .scene-wrap { inset: 0 0 60px; }
+.mini .bar { left: 6px; right: 6px; bottom: 6px; width: auto; flex-direction: row; align-items: center; min-height: 48px; padding: 4px 6px; }
+.mini .bar button { min-height: 36px; font-size: .85rem; padding: 4px 8px; }
+.mini .clock { position: static; }
+#stage:is(.mini > *) :is(#timer, #wall) { font-size: 1.3rem; }
+.mini :is(.hills, #view, .menu-button, #near, .under-clock) { display: none; }
+.mini .room-tools { left: 6px; top: 6px; bottom: auto; }
+.mini .room-tools button { min-height: 32px; min-width: 34px; padding: 2px 6px; }
+.mini #join { left: 50%; right: auto; bottom: 64px; transform: translateX(-50%); min-height: 36px; padding: 6px 12px; font-size: .85rem; white-space: nowrap; }
+.mini .sheet { left: 0; top: auto; width: auto; max-height: 92%; border-top: 2px solid var(--line); border-left: 0; }
+.mini .sheeted .scene-wrap { right: 0; }
+#pip-note { position: absolute; inset: 0; margin: auto; height: max-content; text-align: center; color: #c9b8a7; }
+#pip-note[hidden] { display: none; }
+.link { width: min(100%, 400px); padding: 8px; border-radius: 8px; font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
   .person .heart { opacity: 1; }
 }
-@media (max-width: 560px) {
-  header { flex-direction: column; align-items: stretch; }
-  .actions { justify-content: flex-start; }
-  .caption strong { max-width: 100%; }
-}
-/* Portrait phones: let the room use the full width instead of half the height. */
-@media (orientation: portrait) {
-  .scene-wrap { height: auto; aspect-ratio: 1 / 1; max-height: 70vh; }
-}
-
 #own-link { display: grid; gap: 12px; justify-items: center; }
 #list-notice:empty { display: none; }
 
-.look-panel { display: flex; flex-wrap: wrap; gap: 12px 20px; justify-content: center; margin: -8px 0 16px; padding: 12px; border: 1px solid #49392e; border-radius: 14px; background: #25211d; }
-.look-panel[hidden] { display: none; }
-.look-row { display: flex; gap: 8px; align-items: center; }
-#look-panel { display: grid; margin: 0; gap: 10px; }
-#look-panel[hidden] { display: none; }
-#look-panel .look-row { align-items: start; }
+.look-row { display: flex; gap: 8px; align-items: start; }
+.look-row + .look-row { margin-top: 10px; }
 .look-choices { display: flex; flex-wrap: wrap; gap: 8px; }
-/* While choosing clothes the person stays in sight, and only turning them matters. */
-.dressing .scene-wrap { position: sticky; top: 8px; z-index: 3; max-height: 44vh; }
-.dressing .bubble, .dressing #near { display: none; }
 .look-title { flex: none; width: 5.5em; line-height: 44px; font-size: .85rem; color: #c9b8a7; }
-#look-panel .subtle { min-height: 44px; }
 #look-panel button:disabled { opacity: .4; cursor: not-allowed; }
-#look-done { justify-self: end; background: #ebc28b; color: #251b15; font-weight: 700; }
 .look-panel button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 2px; }
 .look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
-
-#react-menu button:disabled { opacity: .35; cursor: not-allowed; }
-#react-menu:focus { outline: none; }
-
-/* What you are doing while no timer runs. The mini window shows only the icons. */
-.status-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
-.status-row[hidden], #timer[hidden] { display: none; }
-.status-row button { padding: 8px 12px; }
-.status-row button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 1px; }
-.moments { display: flex; justify-content: center; margin-top: 10px; }
-.mini .moments { margin-top: 6px; }
-.moments button:disabled { opacity: .35; }
-.mini .status-row { gap: 6px; margin-top: 6px; }
-.mini .status-row button { min-height: 32px; padding: 4px 9px; }
-.mini .status-row .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
