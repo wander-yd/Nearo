@@ -2,7 +2,7 @@
 // The room itself is a web page (page/) shown by Windows' own WebView2. This program owns the
 // window, the mouse and the menu. The messages between the two are listed in page/desk.js.
 // Power saving: the page draws the room once from every side, then the web part is closed and
-// this program shows those pictures by itself. link.h talks to Nearo; card.h is what the mouse opens.
+// this program shows those pictures by itself. link.h talks to Nearo; card.h is what the mouse opens, panel.h the right button.
 #define UNICODE
 #define _UNICODE
 #define NOMINMAX
@@ -28,7 +28,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 3 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 4 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -89,6 +89,9 @@ static int emptyBelow(int height) { // clear rows under the picture, so its feet
   return (rows - 1 - last) * height / rows;
 }
 static void paint();
+static void raisePanel();
+static bool menuOpen = false; // the panel is open
+static int sliding = 0;       // the slider on it being dragged
 static void place() {
   double k = 2.0 * size / 100 * std::max(1.0, std::round(GetDpiForWindow(window) / 96.0 - .01));
   int w = (int)std::lround(roomWidth * k), h = (int)std::lround(roomHeight * k), x, y;
@@ -106,6 +109,7 @@ static void place() {
   SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
   if (controller && !painter) controller->put_Bounds({ 0, 0, w, h });
   if (plain) paint();
+  raisePanel();
 }
 static void rememberPlace() {
   RECT r;
@@ -398,25 +402,23 @@ static void press(int id) {
   refresh();
 }
 
-// ---- the menu, on a right click or from the icon next to the clock
-struct Choice { const wchar_t *name, *value; };
-static const Choice looks[] = { { L"小屋，沒有牆", L"floor" }, { L"整間小屋", L"cabin" }, { L"只有兩個人", L"duo" } };
-static const int sizes[] = { 50, 75, 100, 125, 150, 200, 300 }, opacities[] = { 100, 90, 80, 70, 60, 50, 40, 30 };
-enum { LOOK = 10, SCALE = 30, OPACITY = 40, LIVE = 60, SAVER, LOCK, THROUGH, HIDE_FULL, CORNER, USE, OPEN_SITE, SIGN, QUIT };
-static bool menuOpen = false;
+// ---- the panel, on a right click or from the icon next to the clock
+static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
+enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, OPEN_SITE, SIGN, QUIT };
+static bool hidden = false; // something fills the screen
+static void drawPanel();
 
-static void setSize(int value) { size = std::clamp(value, 30, 400); keep(L"size", size); place(); }
+static void setSize(int value) { size = std::clamp(value, 30, 400); if (!sliding) keep(L"size", size); place(); drawPanel(); }
 static void setOpacity(int value) {
   opacity = std::clamp(value, 20, 100);
-  keep(L"opacity", opacity);
+  if (!sliding) keep(L"opacity", opacity);
   if (plain) paint(); else say(L"opacity " + std::to_wstring(opacity / 100.0));
+  drawPanel();
 }
 static void choose(int id) {
-  if (id >= LOOK && id < LOOK + 3) { look = looks[id - LOOK].value; keep(L"look", look); rows = 0; readAngle(); show(); countAgain(); }
-  else if (id >= SCALE && id < SCALE + 7) setSize(sizes[id - SCALE]);
-  else if (id >= OPACITY && id < OPACITY + 8) setOpacity(opacities[id - OPACITY]);
+  if (id >= LOOK && id < LOOK + 3) { look = looks[id - LOOK]; keep(L"look", look); rows = 0; readAngle(); show(); countAgain(); }
   else switch (id) {
-    case LIVE: case SAVER: if (saver != (id == SAVER)) { saver = id == SAVER; keep(L"saver", saver); show(); countAgain(); } break;
+    case SAVER: saver = !saver; keep(L"saver", saver); show(); countAgain(); break;
     case LOCK: locked = !locked; keep(L"locked", locked); break;
     case THROUGH: through = !through; keep(L"through", through); break;
     case HIDE_FULL: hideFull = !hideFull; keep(L"hideFull", hideFull); break;
@@ -430,45 +432,11 @@ static void choose(int id) {
     case QUIT: DestroyWindow(window); break;
   }
 }
-static void showMenu() {
-  HMENU menu = CreatePopupMenu(), look_ = CreatePopupMenu(), size_ = CreatePopupMenu(), opacity_ = CreatePopupMenu();
-  auto on = [](bool yes) -> UINT { return MF_STRING | (yes ? MF_CHECKED : 0); };
-  for (int i = 0; i < 3; i++) AppendMenuW(look_, on(look == looks[i].value), LOOK + i, looks[i].name);
-  for (int i = 0; i < 7; i++) AppendMenuW(size_, on(size == sizes[i]), SCALE + i, (std::to_wstring(sizes[i]) + L"%").c_str());
-  AppendMenuW(size_, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(size_, MF_STRING | MF_GRAYED, 0, (L"現在 " + std::to_wstring(size) + L"%，也可以按住 Ctrl 滾動").c_str());
-  for (int i = 0; i < 8; i++) AppendMenuW(opacity_, on(opacity == opacities[i]), OPACITY + i, opacities[i] == 100 ? L"不透明" : (std::to_wstring(opacities[i]) + L"%").c_str());
-  AppendMenuW(opacity_, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(opacity_, MF_STRING | MF_GRAYED, 0, (L"現在 " + std::to_wstring(opacity) + L"%，也可以按住 Alt 滾動").c_str());
-  AppendMenuW(menu, MF_POPUP, (UINT_PTR)look_, L"樣子");
-  AppendMenuW(menu, MF_POPUP, (UINT_PTR)size_, L"大小");
-  AppendMenuW(menu, MF_POPUP, (UINT_PTR)opacity_, L"透明度");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, on(!saver), LIVE, L"即時 3D");
-  AppendMenuW(menu, on(saver), SAVER, L"省電（圖不會動）");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, on(locked), LOCK, L"固定位置（拖動變成轉動）");
-  AppendMenuW(menu, on(through), THROUGH, L"滑鼠完全穿過（從時鐘旁的圖示關）");
-  AppendMenuW(menu, on(hideFull), HIDE_FULL, L"全螢幕時藏起來");
-  AppendMenuW(menu, MF_STRING, CORNER, L"回到右下角");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, OPEN_SITE, L"打開 Nearo");
-  AppendMenuW(menu, MF_STRING, SIGN, linked == SIGNED_OUT ? L"登入…" : L"登出…");
-  AppendMenuW(menu, MF_STRING, USE, L"看用量");
-  AppendMenuW(menu, MF_STRING, QUIT, L"關閉");
-  POINT at;
-  GetCursorPos(&at);
-  SetForegroundWindow(window); // or the menu would not close on a click elsewhere
-  menuOpen = true;
-  showCard(false);
-  int id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, window, nullptr);
-  menuOpen = false;
-  DestroyMenu(menu);
-  if (id) choose(id);
-}
+#include "panel.h"
 
 // ---- the mouse
-static bool hidden = false; // something fills the screen
+// With "through" on, clicks reach what is behind, unless Ctrl is held.
+static bool passing() { return through && GetAsyncKeyState(VK_CONTROL) >= 0; }
 static bool drawnAt(POINT screen) {
   RECT r;
   GetWindowRect(window, &r);
@@ -484,7 +452,7 @@ static void watchCard() { // opens after a moment on the room, closes a moment a
   ULONGLONG now = GetTickCount64();
   GetCursorPos(&at);
   GetWindowRect(card, &r);
-  bool on = !hidden && !menuOpen && GetCapture() != window && ((!through && drawnAt(at) && WindowFromPoint(at) == window) || (cardShown && hovering && PtInRect(&r, at)));
+  bool on = !hidden && !menuOpen && GetCapture() != window && ((!passing() && drawnAt(at) && WindowFromPoint(at) == window) || (cardShown && hovering && PtInRect(&r, at)));
   if (on) { leftAt_ = 0; if (!cameAt) cameAt = now; } else { cameAt = 0; if (!leftAt_) leftAt_ = now; }
   bool before = hovering;
   if (on && now - cameAt > 250) hovering = true;
@@ -506,10 +474,10 @@ static void stayInFront() {
   }
 }
 static void watchMouse() { // let clicks through wherever nothing is drawn
-  if (menuOpen || GetCapture() == window) return;
+  if (GetCapture() == window) return;
   POINT at;
   if (!GetCursorPos(&at)) return;
-  bool catches = !through && drawnAt(at);
+  bool catches = !passing() && drawnAt(at);
   LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE), wanted = catches ? style & ~WS_EX_TRANSPARENT : style | WS_EX_TRANSPARENT;
   if (style != wanted) SetWindowLongPtrW(window, GWL_EXSTYLE, wanted);
 }
@@ -651,6 +619,7 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   switch (message) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_LBUTTONDOWN:
+      closePanel(); // this window never becomes the active one, so the panel can't notice by itself
       GetCursorPos(&pressed);
       GetWindowRect(hwnd, &pressedAt);
       turnedFrom = pressed.x;
@@ -683,8 +652,8 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       else turn(steps * 3.14159265358979 / 20); // one step of the room: 9 degrees
       return 0;
     }
-    case WM_RBUTTONUP: showMenu(); return 0;
-    case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) showMenu(); return 0;
+    case WM_RBUTTONUP: openPanel(false); return 0;
+    case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) openPanel(true); return 0;
     case WM_TIMER:
       if (w == 1) { static int n = 0; watchMouse(); watchCard(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInFront(); }
       if (w == 2) { watchFullScreen(); everySecond(); }
@@ -810,14 +779,16 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   kind.hCursor = LoadCursorW(nullptr, IDC_HAND);
   kind.lpszClassName = L"NearoDesk";
   RegisterClassW(&kind);
-  WNDCLASSW quiet = {}, over = {}, form = {};
+  WNDCLASSW quiet = {}, over = {}, form = {}, sheet_ = {};
   quiet.lpfnWndProc = handleNews; quiet.hInstance = self; quiet.lpszClassName = L"NearoNews";
   over.lpfnWndProc = handleCard; over.hInstance = self; over.lpszClassName = L"NearoCard";
   form.lpfnWndProc = handleAsking; form.hInstance = self; form.lpszClassName = L"NearoSignIn"; form.hIcon = kind.hIcon;
   form.hCursor = LoadCursorW(nullptr, IDC_ARROW); form.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
-  RegisterClassW(&quiet); RegisterClassW(&over); RegisterClassW(&form);
+  sheet_.lpfnWndProc = handlePanel; sheet_.hInstance = self; sheet_.lpszClassName = L"NearoPanel";
+  RegisterClassW(&quiet); RegisterClassW(&over); RegisterClassW(&form); RegisterClassW(&sheet_);
   ears = CreateWindowExW(0, L"NearoNews", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, self, nullptr);
   card = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"NearoCard", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
+  panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"NearoPanel", L"Nearo", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
   wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   tokenNow = readToken();
   tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
