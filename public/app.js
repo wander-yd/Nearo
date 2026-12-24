@@ -244,6 +244,31 @@ function pushName(name) {
   if (token) quietly(api('/api/me/name', { method: 'PUT', body: { name } }));
 }
 
+// Where Nearo opens for this account and who it is paired with: { home, pair: { name } or null, asks, past }.
+// Null without accounts, or while the server cannot be asked.
+let pairing = null;
+const homeKey = 'body-doubling:home';
+function keepPairing(next) {
+  if (!roomPath.test('/r/' + next?.home)) return;
+  pairing = next;
+  try { localStorage.setItem(homeKey, '/r/' + next.home); } catch {}
+}
+async function readPairing() {
+  const response = await api('/api/pairing');
+  if (response.status === 401) setToken(null);
+  if (!response.ok) throw new Error(response.status);
+  keepPairing(await response.json());
+}
+function homePath() {
+  if (pairing) return '/r/' + pairing.home;
+  let kept = null;
+  try { kept = token && localStorage.getItem(homeKey); } catch {}
+  return roomPath.test(kept ?? '') ? kept : null;
+}
+const partnerName = () => cleanName(pairing?.pair?.name) || t('partner');
+const eightDigits = value => /^\d{8}$/.exec(value.replace(/\D/g, ''))?.[0];
+const spaced = code => code.slice(0, 4) + ' ' + code.slice(4);
+
 // Pull the account's rooms and name; the account wins for rooms it knows.
 // Returns true once this browser holds what the account has.
 async function syncAccount() {
@@ -257,6 +282,7 @@ async function syncAccount() {
   } catch {
     return;
   }
+  keepPairing(data.pairing);
   const rooms = loadRooms();
   const known = new Set();
   for (const remote of data.rooms ?? []) {
@@ -308,6 +334,8 @@ async function ensureAccount() {
   await configReady;
   if (token || !accountsOn) return;
   const create = async () => {
+    // What another tab just stored can take a moment to show up in this one.
+    await new Promise(resolve => setTimeout(resolve, 200));
     try { token = localStorage.getItem(tokenKey); } catch {}
     if (token) return;
     const everything = () => ({ name: myName, rooms: loadRooms().map(roomPayload), self: selfId(), look: storedLook() });
@@ -325,7 +353,7 @@ async function ensureAccount() {
 }
 
 function showOnly(view) {
-  for (const id of ['room-view', 'rooms-view', 'pair-view', 'link-view']) document.getElementById(id).hidden = id !== view;
+  for (const id of ['room-view', 'rooms-view', 'pair-view', 'link-view', 'invite-view']) document.getElementById(id).hidden = id !== view;
 }
 
 // ---- Signing in: a passkey, Google, or the 8-digit code from another device.
@@ -333,6 +361,8 @@ let signingIn = false; // the page must not reload itself meanwhile
 const googleKey = 'body-doubling:google', noteKey = 'body-doubling:note';
 const bring = () => ({ rooms: loadRooms().map(roomPayload), self: selfId() });
 const post = (path, body = {}, timeout) => api(path, { method: 'POST', body, timeout });
+// An invite that waits until this browser is signed in.
+const inviteKey = 'body-doubling:invite';
 const optionsFrom = path => async () => {
   const response = await post(path);
   if (!response.ok) throw new Error(response.status);
@@ -399,14 +429,17 @@ async function showSignIn() {
   const finish = async result => {
     await arrive(result);
     if (ticket) await post('/api/me/google', { ticket }).catch(() => {});
-    location.replace('/?list');
+    let invite = null;
+    try { invite = sessionStorage.getItem(inviteKey); sessionStorage.removeItem(inviteKey); } catch {}
+    location.replace(invite ? '/invite#' + invite : '/');
   };
   const refused = (response, unknown) => ({ 404: unknown, 429: 'signInBusy', 400: 'signInFail' })[response.status] ?? 'accountError';
 
   const claim = () => attempt(async () => {
-    const code = input.value.replace(/\D/g, '');
-    if (code.length !== 8) return 'claimFail';
+    const code = eightDigits(input.value);
+    if (!code) return 'claimFail';
     const response = await post('/api/pair/claim', { code, ...bring() });
+    if (response.status === 409) return void (location.href = '/invite#' + code); // an invite, not one of your own devices
     if (!response.ok) return response.status === 400 ? 'claimFail' : refused(response, 'claimFail');
     await finish(await response.json());
   });
@@ -452,7 +485,7 @@ async function showSignIn() {
     history.replaceState(null, '', '/pair');
     let started = null;
     try { started = JSON.parse(localStorage.getItem(googleKey)); localStorage.removeItem(googleKey); } catch {}
-    const back = roomPath.test(started?.back ?? '') ? started.back : '/?list';
+    const back = roomPath.test(started?.back ?? '') ? started.back : '/';
     const mine = started && started.state === answer.get('state');
     await attempt(async () => {
       if (!mine) return 'googleLost';
@@ -478,12 +511,92 @@ async function showSignIn() {
     return;
   }
   showWays();
-  const fromLink = location.hash.slice(1).replace(/\D/g, '');
+  if (location.search === '?home') say('homeLocked');
+  const fromLink = eightDigits(location.hash);
   history.replaceState(null, '', '/pair');
-  if (fromLink.length === 8) {
-    input.value = fromLink.slice(0, 4) + ' ' + fromLink.slice(4);
+  if (fromLink) {
+    input.value = spaced(fromLink);
     claim();
   }
+}
+
+// Asks whether to pair, on the page of an invite or of someone's personal link.
+// yes() returns the message to show, or nothing when the page is leaving.
+function offerPairing({ title, hint, yes, yesKey, code }) {
+  const byId = id => document.getElementById(id);
+  const say = key => { byId('invite-status').dataset.i18n = key; byId('invite-status').textContent = t(key); };
+  showOnly('invite-view');
+  byId('invite-form').hidden = true;
+  byId('invite-offer').hidden = false;
+  delete byId('invite-status').dataset.i18n;
+  byId('invite-status').textContent = '';
+  const accept = byId('invite-accept'), iphone = byId('invite-iphone'), text = byId('invite-offer').querySelector('[data-i18n=pairMeans]');
+  text.dataset.i18n = hint;
+  accept.dataset.i18n = yesKey;
+  // Safari and Nearo on the Home Screen are two browsers to an iPhone.
+  iphone.hidden = !(code && navigator.standalone === false);
+  byId('invite-signin').hidden = Boolean(token);
+  byId('invite-signin').onclick = () => { if (code) try { sessionStorage.setItem(inviteKey, code); } catch {} };
+  const draw = () => {
+    byId('invite-from').textContent = title();
+    text.textContent = t(hint);
+    accept.textContent = t(yesKey);
+    if (code) iphone.textContent = t('inviteIphone', spaced(code));
+  };
+  draw();
+  langListeners.push(draw);
+  accept.onclick = async () => {
+    accept.disabled = true;
+    say('linking');
+    let problem;
+    try {
+      await ensureAccount();
+      problem = await yes();
+    } catch { problem = 'accountError'; }
+    if (!problem) return;
+    say(problem);
+    accept.disabled = problem === 'askSent';
+  };
+  byId('invite-refuse').onclick = () => { location.href = '/'; };
+}
+
+// /invite, and /invite#12345678 from an invite link.
+async function showInvite() {
+  showOnly('invite-view');
+  document.title = t('pairing') + ' · ' + t('title');
+  const input = document.getElementById('invite-input'), status = document.getElementById('invite-status');
+  const say = key => { status.dataset.i18n = key; status.textContent = t(key); };
+  const problems = { 400: 'inviteBad', 404: 'inviteBad', 409: 'inviteIsDevice', 429: 'signInBusy' };
+  const look = async () => {
+    const code = eightDigits(input.value);
+    if (!code) return say('inviteBad');
+    say('linking');
+    try {
+      const response = await post('/api/invite/look', { code });
+      if (!response.ok) return say(problems[response.status] ?? 'accountError');
+      const { name, own } = await response.json();
+      if (own) return say('inviteOwn');
+      offerPairing({
+        code, hint: 'pairMeans', yesKey: 'accept',
+        title: () => (name ? t('wantsToPair', name) : t('someoneWants')),
+        yes: async () => {
+          const answer = await post('/api/invite/accept', { code });
+          if (!answer.ok) return answer.status === 409 ? 'pairTaken' : problems[answer.status] ?? 'accountError';
+          sessionStorage.setItem(noteKey, 'paired');
+          location.replace('/');
+        },
+      });
+    } catch { say('accountError'); }
+  };
+  document.getElementById('invite-form').addEventListener('submit', event => { event.preventDefault(); look(); });
+  const open = () => {
+    const code = eightDigits(location.hash);
+    if (!code) return;
+    input.value = spaced(code);
+    look();
+  };
+  addEventListener('hashchange', () => location.reload());
+  open();
 }
 
 // The panel in the room's menu with the ways to get back to this account.
@@ -612,11 +725,13 @@ function setupLinkDevice() {
   if (location.hash === '#link') {
     history.replaceState(null, '', location.pathname + location.search);
     configReady.then(() => { if (accountsOn) open(); });
+    if (accountsOn) for (const id of ['room-list', 'rooms-title', 'rooms-hint']) document.getElementById(id).hidden = true;
   }
   document.getElementById('pair-done').addEventListener('click', () => {
     clearInterval(timer);
     panel.hidden = true;
-    location.reload();
+    if (accountsOn) location.replace('/');
+    else location.reload();
   });
 }
 
@@ -658,6 +773,11 @@ async function checkVersion() {
 setInterval(checkVersion, 60_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 
+if (location.pathname === '/invite') {
+  await configReady;
+  await showInvite();
+  await new Promise(() => {});
+}
 if (location.pathname === '/pair' || location.pathname === '/google') {
   await showSignIn();
   await new Promise(() => {});
@@ -703,7 +823,8 @@ function goToNewRoom() {
   location.href = '/r/' + hex(12);
 }
 
-// Someone's personal link: go to the room for the two of us, or explain our own link.
+// Someone's personal link. With accounts it asks its owner to pair; without, it
+// opens the room for the two of us. Your own link is explained.
 if (/^\/f\/[a-f0-9]{16}$/.test(location.pathname)) {
   showOnly('link-view');
   const message = document.getElementById('link-message');
@@ -714,6 +835,16 @@ if (/^\/f\/[a-f0-9]{16}$/.test(location.pathname)) {
     if (!response.ok) throw new Error(response.status);
     const data = await response.json();
     if (data.code) location.replace('/r/' + data.code);
+    else if (data.together) location.replace('/');
+    else if (data.taken) say('pairTaken');
+    else if (!data.own) offerPairing({
+      hint: 'linkAskHint', yesKey: 'askSend',
+      title: () => (data.name ? t('linkAsk', data.name) : t('linkAskSomeone')),
+      yes: async () => {
+        const answer = await post('/api/asks', { link: location.pathname.slice(3) });
+        return answer.ok ? 'askSent' : { 409: 'pairTaken', 429: 'signInBusy' }[answer.status] ?? 'accountError';
+      },
+    });
     else showOwnLink(say);
   } catch {
     say('accountError');
@@ -722,50 +853,81 @@ if (/^\/f\/[a-f0-9]{16}$/.test(location.pathname)) {
 }
 
 // Your own link, with a copy button. The first visit shows it as a welcome,
-// with a way to start a room alone.
+// with a way to start a room alone. With accounts the welcome has no link: you
+// start in your own home and invite someone from there.
 function showOwnLink(say, welcome = false) {
   document.title = t(welcome ? 'welcomeTitle' : 'ownTitle') + ' · ' + t('title');
   document.getElementById('own-link').hidden = false;
+  const input = document.getElementById('own-link-input'), copy = document.getElementById('own-link-copy');
   if (welcome) {
     const heading = document.querySelector('#own-link h2');
     heading.dataset.i18n = 'welcomeTitle';
     heading.textContent = t('welcomeTitle');
     const hint = document.querySelector('#own-link .muted');
-    hint.dataset.i18n = 'welcomeHint';
-    hint.textContent = t('welcomeHint');
+    hint.dataset.i18n = accountsOn ? 'welcomeHome' : 'welcomeHint';
+    hint.textContent = t(hint.dataset.i18n);
     const solo = document.getElementById('solo');
     solo.hidden = false;
-    solo.addEventListener('click', goToNewRoom);
-    configReady.then(() => { document.getElementById('have-account').hidden = !accountsOn; });
+    solo.className = accountsOn ? 'primary' : 'subtle';
+    solo.addEventListener('click', accountsOn ? () => { say('opening'); goHome().catch(() => say('accountError')); } : goToNewRoom);
+    for (const id of ['have-account', 'have-invite']) document.getElementById(id).hidden = !accountsOn;
+    copy.hidden = accountsOn;
   }
   const message = document.getElementById('link-message');
   delete message.dataset.i18n;
   message.textContent = '';
-  const input = document.getElementById('own-link-input');
+  if (welcome && accountsOn) return;
   myLink().then(url => { input.value = url; input.hidden = false; }).catch(() => say('accountError'));
-  document.getElementById('own-link-copy').addEventListener('click', () => copyMyLink(say, input));
+  copy.addEventListener('click', () => copyMyLink(say, input));
+}
+
+// Opens this person's home, making the account first when there is none yet.
+async function goHome() {
+  await ensureAccount();
+  if (!pairing) await readPairing();
+  location.replace(homePath());
 }
 
 if (location.pathname === '/') {
   const rooms = loadRooms().sort((a, b) => b.last - a.last);
   saveRooms(rooms);
   const wantList = new URLSearchParams(location.search).has('list');
-  if (!rooms.length && !wantList) {
+  await configReady;
+  if (wantList) {
+    showRoomList(rooms);
+    await new Promise(() => {});
+  }
+  if (accountsOn && (token || rooms.length)) {
+    try {
+      await goHome();
+      await new Promise(() => {});
+    } catch {} // the server cannot say: open what this browser knows
+  }
+  const known = homePath() ?? (rooms.length === 1 || accountsOn ? rooms[0]?.path : null);
+  if (known) location.replace(known);
+  else if (rooms.length) showRoomList(rooms);
+  else {
     showOnly('link-view');
     const message = document.getElementById('link-message');
     showOwnLink(key => { message.dataset.i18n = key; message.textContent = t(key); }, true);
-    await new Promise(() => {});
   }
-  else if (rooms.length === 1 && !wantList) location.replace(rooms[0].path);
-  else showRoomList(rooms);
   await new Promise(() => {});
 }
 
-function showRoomList(rooms) {
+function showRoomList(all) {
   showOnly('rooms-view');
+  // With accounts these are the old rooms; a home is not one of them.
+  const rooms = all.filter(room => room.path !== homePath() && !pairing?.past.includes(room.path.slice(3)));
+  if (accountsOn) {
+    document.getElementById('rooms-title').dataset.i18n = 'oldRooms';
+    document.getElementById('rooms-title').textContent = t('oldRooms');
+    document.getElementById('rooms-hint').hidden = false;
+    document.getElementById('list-new-room').hidden = true;
+    document.getElementById('rooms-back').hidden = false;
+  }
   setupLinkDevice();
   if (rooms.length) ensureAccount().catch(() => {});
-  const setTitle = () => { document.title = t('myRooms') + ' · ' + t('title'); };
+  const setTitle = () => { document.title = t(accountsOn ? 'oldRooms' : 'myRooms') + ' · ' + t('title'); };
   setTitle();
   const list = document.getElementById('room-list');
   const views = new Map();
@@ -801,7 +963,7 @@ function showRoomList(rooms) {
       remove.addEventListener('click', () => {
         if (!confirm(t('removeConfirm', room.name))) return;
         rooms.splice(rooms.indexOf(room), 1);
-        saveRooms(rooms);
+        saveRooms(loadRooms().filter(entry => entry.path !== room.path));
         pushRemove(room);
         draw();
       });
@@ -878,6 +1040,8 @@ function showRoomList(rooms) {
 const isAutoName = room => room.auto ?? /^(房间|房間|Room) \d+$/.test(room.name);
 let nameFromFriend = () => {};
 let lastFriendName = () => '';
+await configReady;
+const atHome = accountsOn && location.pathname === homePath();
 
 {
   const rooms = loadRooms();
@@ -907,7 +1071,7 @@ let lastFriendName = () => '';
   };
   // The friend's name is remembered so it still shows while they are offline.
   // On a device that never saw them, an automatic room name is their name too.
-  lastFriendName = () => room.friend
+  lastFriendName = () => (atHome && cleanName(pairing?.pair?.name)) || room.friend
     || (isAutoName(room) && !/^(房间|房間|Room) \d+$/.test(room.name) ? room.name : '');
   nameFromFriend = friendName => {
     if (friendName && friendName !== room.friend) {
@@ -939,7 +1103,14 @@ let lastFriendName = () => '';
   });
   myNameInput.addEventListener('keydown', event => { if (event.key === 'Enter') myNameInput.blur(); });
   nameInput.addEventListener('keydown', event => { if (event.key === 'Enter') nameInput.blur(); });
-  document.getElementById('my-rooms').addEventListener('click', () => { location.href = '/?list'; });
+  const old = document.getElementById('my-rooms'), label = old.querySelector('span');
+  if (accountsOn) label.dataset.i18n = 'oldRooms';
+  label.textContent = t(label.dataset.i18n);
+  document.getElementById('invite').hidden = accountsOn;
+  document.getElementById('room-name-row').hidden = atHome;
+  document.getElementById('go-home').hidden = !accountsOn || atHome;
+  document.getElementById('go-home').addEventListener('click', () => { location.href = '/'; });
+  old.addEventListener('click', () => { location.href = '/?list'; });
 }
 
 const isPhone = matchMedia('(pointer: coarse)').matches;
@@ -1670,7 +1841,8 @@ function connect() {
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('id', id);
   if (isPhone) url.searchParams.set('phone', '1');
-  ws = new WebSocket(url);
+  // The token shows the server who this is: a home only opens for the two who live there.
+  ws = token ? new WebSocket(url, ['nearo', token]) : new WebSocket(url);
   ws.addEventListener('open', () => {
     retry = 1000;
     met = false;
@@ -1693,6 +1865,8 @@ function connect() {
       if (came) room.react(seat, 'surprised');
       if (came && stateFor(end, Date.now()) !== 'focus') sounds.alert('came');
       render();
+    } else if (message.type === 'pairing') {
+      pairingChanged().catch(() => {});
     } else if (message.type === 'react') {
       const { kind } = message;
       if (kind in held && seenKind() === 'focus' && seen('focus').later) hold(kind);
@@ -1703,6 +1877,7 @@ function connect() {
     friend = null;
     render();
     const messages = { 4003: 'full', 4004: 'otherTab', 4005: 'busy' };
+    if (event.code === 4006 || event.code === 4007) return void putOut(event.code).catch(() => setTimeout(connect, 8000));
     if (event.code === 4004) day.stop();
     if (messages[event.code]) {
       showNotice(messages[event.code]);
@@ -1728,6 +1903,141 @@ join.addEventListener('click', () => {
   publish();
   render();
 });
+
+// ---- Pairing: the panel in the menu, and moving to another home when it changes.
+const pairingBody = byId('pairing-body'), pairingStatus = byId('pairing-status'), inviteLink = byId('invite-link');
+const aloneKey = 'body-doubling:alone-told';
+let pairingStep = '', invite = null;
+function sayPairing(key) {
+  if (key) pairingStatus.dataset.i18n = key;
+  else delete pairingStatus.dataset.i18n;
+  setText(pairingStatus, key ? t(key) : '');
+}
+function drawPairing() {
+  const pair = pairing?.pair, asks = pairing?.asks ?? [];
+  setText(byId('pairing-now'), pair ? t('pairedWith', partnerName()) : t('notPaired'));
+  const el = (tag, text, props) => Object.assign(document.createElement(tag), { textContent: text }, props);
+  const button = (key, action, look = 'subtle') => {
+    const made = el('button', t(key), { className: look + ' wide' });
+    made.addEventListener('click', async () => {
+      made.disabled = true;
+      try { await action(); } catch { sayPairing('accountError'); }
+      made.disabled = false;
+    });
+    return made;
+  };
+  const step = next => () => { pairingStep = next; sayPairing(); drawPairing(); };
+  const hint = text => el('p', text, { className: 'muted' });
+  const invitation = async () => {
+    await ensureAccount();
+    if (!(invite?.expires > Date.now())) {
+      const response = await post('/api/invite');
+      if (response.status === 429) return sayPairing('signInBusy');
+      if (!response.ok) throw new Error(response.status);
+      invite = await response.json();
+    }
+    step('invite')();
+  };
+  const haveCode = () => { location.href = '/invite'; };
+  const answer = (id, method) => async () => {
+    const response = await api('/api/asks/' + id, { method });
+    if (!response.ok && response.status !== 404) return sayPairing(response.status === 409 ? 'pairTaken' : 'accountError');
+    if (method === 'POST' && response.ok) return pairingChanged();
+    await readPairing();
+    drawPairing();
+  };
+  let title, parts;
+  if (pair && pairingStep === 'unpair') {
+    title = t('unpairAsk', partnerName());
+    parts = [hint(t('unpairHint')), button('unpair', async () => {
+      unpairing = true;
+      const response = await api('/api/pairing', { method: 'DELETE' });
+      if (!response.ok) { unpairing = false; throw new Error(response.status); }
+      await pairingChanged();
+    }, 'bad'), button('unpairKeep', step(''), 'primary')];
+  } else if (pair) {
+    title = t('pairedWith', partnerName());
+    parts = [hint(t('partnerHint', partnerName())), button('unpair', step('unpair'))];
+  } else if (asks.length) {
+    title = t('pairing');
+    parts = asks.map(({ id, name }) => {
+      const ask = el('div', '', { className: 'ask' });
+      ask.append(el('h2', name ? t('wantsToPair', name) : t('someoneWants')), hint(t('pairMeans')), button('accept', answer(id, 'POST'), 'primary'), button('refuse', answer(id, 'DELETE')));
+      return ask;
+    });
+  } else if (pairingStep === 'invite') {
+    title = t('giveCode');
+    const code = el('p', spaced(invite.code), { id: 'invite-code', translate: false });
+    parts = [code, hint(t('giveHint')), button('copyInvite', async () => {
+      try {
+        await navigator.clipboard.writeText(t('inviteText', invite.link, spaced(invite.code)));
+        inviteLink.hidden = true;
+        sayPairing('inviteCopied');
+      } catch {
+        inviteLink.value = invite.link;
+        inviteLink.hidden = false;
+        inviteLink.select();
+        sayPairing('inviteBelow');
+      }
+    }, 'primary')];
+  } else if (pairingStep === 'unpaired') {
+    title = t('unpaired');
+    parts = [hint(t('unpairedHint')), button('inviteAgain', invitation, 'primary')];
+  } else {
+    title = t('notPaired');
+    parts = [hint(t('aloneHint')), button('inviteOther', invitation, 'primary'), button('haveInvite', haveCode)];
+  }
+  if (pairingStep !== 'invite') inviteLink.hidden = true;
+  setText(byId('pairing-title'), title);
+  pairingBody.replaceChildren(...parts);
+}
+const noteFor = note => { try { sessionStorage.setItem(noteKey, note); } catch {} };
+// Goes to the home as it is now. A running timer comes along.
+const wasPaired = Boolean(pairing?.pair);
+let unpairing = false;
+let moving = false; // unpairing is told twice: by the answer and by the closed connection
+function moveHome() {
+  if (moving) return;
+  moving = true;
+  if (atHome && wasPaired && !pairing.pair) noteFor(unpairing ? 'unpaired' : 'alone');
+  const path = homePath();
+  roomIdentity(path);
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...JSON.parse(localStorage.getItem(roomStoreKey(path))), end })); } catch {}
+  location.replace(path);
+}
+async function pairingChanged() {
+  const before = pairing;
+  await readPairing();
+  const moved = pairing.home !== before?.home;
+  if (moved && (atHome || location.pathname === homePath())) {
+    if (pairing.pair) noteFor('paired');
+    return moveHome();
+  }
+  const asked = pairing.asks.length > (before?.asks.length ?? 0);
+  if (moved && pairing.pair) notify(t('pairedNow', partnerName()), 8000);
+  drawPairing();
+  if (asked && openSheet?.id !== 'pairing-panel') showSheet('pairing', byId('menu'));
+}
+// The server closed this room for us: someone else's home, or one whose pairing ended.
+async function putOut(code) {
+  await ensureAccount();
+  await readPairing();
+  if (homePath() === location.pathname) return location.reload(); // it is ours after all
+  if (code === 4006) {
+    // Not a room of ours, so it does not belong in our list.
+    const room = loadRooms().find(entry => entry.path === location.pathname);
+    saveRooms(loadRooms().filter(entry => entry.path !== location.pathname));
+    if (room) pushRemove(room);
+    if (!pairing.pair) return location.replace('/pair?home');
+  }
+  moveHome();
+}
+if (accountsOn) {
+  byId('pairing').hidden = false;
+  byId('pairing').addEventListener('click', () => { pairingStep = ''; sayPairing(); drawPairing(); readPairing().then(drawPairing, () => {}); });
+  langListeners.push(drawPairing);
+  drawPairing();
+}
 
 setupSignIns();
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
@@ -1933,6 +2243,14 @@ stir();
 try {
   const note = sessionStorage.getItem(noteKey);
   sessionStorage.removeItem(noteKey);
+  if (note === 'paired' && pairing?.pair) notify(t('pairedNow', partnerName()), 8000);
+  // Alone at home: say so once, and whenever someone asks to pair.
+  if (atHome && pairing && !pairing.pair && (note === 'unpaired' || note === 'alone' || pairing.asks.length || !localStorage.getItem(aloneKey))) {
+    pairingStep = note === 'unpaired' ? note : '';
+    drawPairing();
+    showSheet('pairing', byId('menu'));
+    localStorage.setItem(aloneKey, '1');
+  }
   if (['googleAdded', 'googleTaken', 'signInCancelled', 'signInFail'].includes(note)) showNotice(note, 8000);
 } catch {}
 setInterval(render, 250);

@@ -10,9 +10,10 @@
 </head>
 <body>
   <main id="rooms-view" hidden>
-    <header><h1 data-i18n="myRooms">我的房间</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
+    <header><h1 id="rooms-title" data-i18n="myRooms">我的房间</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
+    <p id="rooms-hint" class="muted" data-i18n="oldRoomsHint" hidden></p>
     <ul id="room-list"></ul>
-    <div class="clock list-actions"><button id="list-new-room" data-i18n="copyMyLink">复制我的链接</button><button id="link-device" class="subtle" data-i18n="linkDevice" hidden>连接其他设备</button></div>
+    <div class="clock list-actions"><button id="list-new-room" data-i18n="copyMyLink">复制我的链接</button><button id="link-device" class="subtle" data-i18n="linkDevice" hidden>连接其他设备</button><a id="rooms-back" class="muted" href="/" data-i18n="goHome" hidden>回家</a></div>
     <p id="list-notice" class="muted" role="status"></p>
     <input id="list-link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
     <section id="pair-panel" class="panel" hidden>
@@ -35,8 +36,30 @@
         <input id="own-link-input" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
         <button id="own-link-copy" data-i18n="copyMyLink">复制我的链接</button>
         <button id="solo" class="subtle" data-i18n="solo" hidden>先自己专注</button>
+        <a id="have-invite" class="muted" href="/invite" data-i18n="haveInvite" hidden>我有配对码</a>
         <a id="have-account" class="muted" href="/pair" data-i18n="haveAccount" hidden>已经有账号？登录</a>
       </div>
+    </section>
+  </main>
+  <main id="invite-view" hidden>
+    <header><h1 data-i18n="title" translate="no">Nearo</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
+    <section class="panel">
+      <form id="invite-form" class="ways">
+        <h2 data-i18n="inviteEnter">输入配对码</h2>
+        <label for="invite-input" class="muted" data-i18n="inviteEnterHint"></label>
+        <input id="invite-input" class="code-input" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="1234 5678" translate="no">
+        <button class="primary" data-i18n="next">下一步</button>
+      </form>
+      <div id="invite-offer" class="ways" hidden>
+        <h2 id="invite-from"></h2>
+        <p class="muted" data-i18n="pairMeans"></p>
+        <p id="invite-iphone" class="muted" hidden></p>
+        <button id="invite-accept" class="primary" data-i18n="accept">接受</button>
+        <button id="invite-refuse" class="subtle" data-i18n="refuse">不要</button>
+        <a id="invite-signin" class="muted" href="/pair" data-i18n="signInOther" hidden>我在别的设备用过，先登录</a>
+      </div>
+      <p id="invite-status" role="status"></p>
+      <a href="/" class="muted" data-i18n="signInBack">返回</a>
     </section>
   </main>
   <main id="pair-view" hidden>
@@ -125,6 +148,7 @@
       <section id="menu-panel" class="sheet" tabindex="-1" aria-label="菜单" data-i18n-label="menu" hidden>
         <div class="sheet-head"><h2 data-i18n="menu">菜单</h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
         <div class="card"><button class="row me" data-open="me"><span class="face"><svg class="i" aria-hidden="true"><use href="#i-hood"/></svg></span><span><b id="me-name" translate="no"></b><small id="me-sub"></small></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
+        <div class="card" id="home-card"><button class="row" id="pairing" data-open="pairing" aria-controls="pairing-panel" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><use href="#i-heart"/></svg><span id="pairing-now"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" id="go-home" hidden><svg class="i" aria-hidden="true"><use href="#i-cabin"/></svg><span data-i18n="goHome">回家</span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
         <div class="card"><button class="row" id="look" data-open="look"><svg class="i" aria-hidden="true"><use href="#i-hood"/></svg><span data-i18n="myLook"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" data-open="turn"><svg class="i" aria-hidden="true"><use href="#i-spin"/></svg><span data-i18n="turnAria"></span><span id="turn-value" class="value"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" id="saving" role="switch" aria-checked="false"><svg class="i" aria-hidden="true"><use href="#i-leaf"/></svg><span data-i18n="saving"></span><span class="switch" aria-hidden="true"></span></button><button class="row" id="pip" hidden><svg class="i" aria-hidden="true"><use href="#i-mini"/></svg><span data-i18n="pip"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
         <div class="card"><button class="row" id="day" data-open="day"><svg class="i" aria-hidden="true"><use href="#i-wheel"/></svg><span data-i18n="day">今天的时间</span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" id="album-entry" data-open="album"><svg class="i" aria-hidden="true"><use href="#i-frame"/></svg><span data-i18n="album">相册</span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
         <div class="card"><button class="row" id="invite"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><span data-i18n="invite"></span></button><input id="link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden><button class="row" id="signins" data-open="account" hidden><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><span data-i18n="signIns"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button><button class="row" id="my-rooms"><svg class="i" aria-hidden="true"><use href="#i-door"/></svg><span data-i18n="myRooms"></span><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
@@ -133,7 +157,7 @@
       <section id="me-panel" class="sheet sub" tabindex="-1" data-i18n-label="myName" hidden>
         <div class="sheet-head"><button class="round" data-open="menu" aria-label="返回" data-i18n-label="signInBack"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="names"></h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
         <label class="field"><span data-i18n="myName">你的名字</span><input id="my-name" translate="no" maxlength="20" autocomplete="off"></label>
-        <label class="field"><span data-i18n="roomName">房间名字</span><input id="room-name" translate="no" maxlength="30" autocomplete="off"></label>
+        <label id="room-name-row" class="field"><span data-i18n="roomName">房间名字</span><input id="room-name" translate="no" maxlength="30" autocomplete="off"></label>
       </section>
       <section id="turn-panel" class="sheet sub" tabindex="-1" data-i18n-label="turnAria" hidden>
         <div class="sheet-head"><button class="round" data-open="menu" aria-label="返回" data-i18n-label="signInBack"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="turnAria"></h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
@@ -142,6 +166,12 @@
       <section id="lang-panel" class="sheet sub" tabindex="-1" data-i18n-label="language" hidden>
         <div class="sheet-head"><button class="round" data-open="menu" aria-label="返回" data-i18n-label="signInBack"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="language"></h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
         <div class="card pick langs" role="group" data-i18n-label="language" translate="no"></div>
+      </section>
+      <section id="pairing-panel" class="sheet sub" tabindex="-1" aria-label="配对" data-i18n-label="pairing" hidden>
+        <div class="sheet-head"><button class="round" data-open="menu" aria-label="返回" data-i18n-label="signInBack"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 id="pairing-title"></h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+        <div id="pairing-body"></div>
+        <input id="invite-link" class="link" type="url" aria-label="邀请链接" data-i18n-label="inviteLink" readonly hidden>
+        <p id="pairing-status" role="status"></p>
       </section>
       <section id="day-panel" class="sheet day" tabindex="-1" aria-label="今天的时间" data-i18n-label="day" hidden>
         <div class="sheet-head"><h2 class="day-title"></h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
