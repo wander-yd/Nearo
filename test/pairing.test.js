@@ -262,3 +262,30 @@ test('without a waiting server the page still opens the last known home', { skip
 test('no console errors', { skip }, () => {
   for (const page of users) assert.deepEqual(page.errors, []);
 });
+
+test('a home keeps its decor for both, also after everyone left and the server restarted', { skip }, async () => {
+  ip = '10.0.0.77';
+  const [a, b] = [await person('A'), await person('B')], room = await pair(a, b);
+  // Opens the home, may say something, and gives back the first decor that passes.
+  const visit = (who, say, passes, at = server) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(at.url.replace('http', 'ws') + '/r/' + room + '?id=' + who.self, ['nearo', who.token]), late = setTimeout(() => reject(new Error('no such decor')), 8000);
+    ws.on('open', () => { for (const message of say) ws.send(JSON.stringify(message)); });
+    ws.on('message', bytes => {
+      const { decor } = JSON.parse(bytes);
+      if (!decor || !passes(decor)) return;
+      clearTimeout(late); ws.close(); ws.on('close', () => resolve(decor));
+    });
+    ws.on('error', reject);
+  });
+  assert.equal((await visit(a, [], () => true)).sofa, 'purple');
+  const noel = { sofa: 'cream', rug: 'green', wall: 'rose', season: 'christmas' };
+  assert.deepEqual(await visit(a, [{ decor: { ...noel, more: 'x' } }], ({ sofa }) => sofa === 'cream'), noel);
+  assert.deepEqual(await visit(b, [], () => true), noel);
+  const later = await startServer({ env: { DATABASE_URL: database } });
+  try { assert.deepEqual(await visit(b, [], () => true, later), noel, 'from the database'); } finally { await later.stop(); }
+
+  // Refused during a focus: the answer is what it was.
+  let answers = 0;
+  assert.deepEqual(await visit(a, [{ end: Date.now() + 60_000 }, { decor: { sofa: 'green' } }], () => ++answers === 3), noel);
+  assert.deepEqual(await visit(b, [], () => true), noel);
+});
