@@ -86,3 +86,21 @@ test('strolls are the same on both devices, about every five minutes, for both p
   for (const visit of Object.keys(visits)) assert.ok(list.filter(stroll => stroll.visit === visit).length > 25, visit);
   list.forEach(({ start }, i) => assert.ok(start >= i * 300_000 && start < (i + 1) * 300_000 - 30_000));
 });
+
+test('a tap sends someone there from anywhere, and a second tap calls them back', () => {
+  const taps = [['fireLeft', 'warm'], ['fireRight', 'warm'], ['bySofa', 'toast'], ['byChairSide', 'toast'], ['byPetSofa', 'pet'], ['byPetChair', 'pet']];
+  for (const seat of [0, 1]) for (const from of poses) for (const [goal, pose] of taps) {
+    const walker = createWalker(seat), name = `seat ${seat} ${from} to ${goal}`;
+    walker.want(from, 0, false);
+    const begins = walker.go(goal, 1, pose, 4000, 1000, { after: 3000 });
+    assert.ok(begins >= 3000 && begins < 8500, name + ' ' + begins);
+    assert.equal(walker.now(begins + 10).pose, pose, name);
+    assert.ok(follow(walker, 1000, name) < 18_000, name);
+    assert.equal(walker.now(60_000).pose, from);
+    walker.go(goal, 1, pose, 4000, 60_000);
+    const home = walker.back(61_500);
+    assert.ok(home < 70_000, name);
+    follow(walker, 61_500, name + ' and back');
+    assert.equal(walker.now(home + 1).pose, from);
+  }
+});

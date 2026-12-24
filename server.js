@@ -771,7 +771,7 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     try { message = JSON.parse(bytes); } catch { return; }
     if (message && 'react' in message) {
       const kind = message.react;
-      if (!['wave', 'heart', 'drink'].includes(kind)) return;
+      if (!['wave', 'heart', 'drink', 'warm', 'toast'].includes(kind)) return;
       const now = Date.now();
       if (now - (person.reacted ?? 0) < 2000) return;
       person.reacted = now;
