@@ -291,6 +291,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     live.setWeather(now.weather);
     live.setClock(now.clock ?? 610);
     live.showRadio(now.radio ?? radios[0]);
+    if (now.decor) live.showDecor(now.decor);
     now.seats.forEach((s, i) => {
       if (s.visiting) return; // an animal in the place of someone who has not left
       if (s.cat) walkers[i].leaveRoom();
@@ -325,7 +326,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), seats: [{ look, pose, free } or { cat: one of the animals in animals.js, asleep, plans, style, visiting }] }
+    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), decor (as in ../decor.js, or none for the usual), seats: [{ look, pose, free } or { cat: one of the animals in animals.js, asleep, plans, style, visiting }] }
     // plans: 'sleep' or 'out', what the friend who is away said they would do.
     // free: just here, so they may get up for a moment.
     show(state) {
@@ -333,6 +334,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       if (next === key) return;
       const first = !key;
       key = next;
+      if (JSON.stringify(state.decor) !== JSON.stringify(now?.decor)) portraits.clear(); // some show the room around them
       now = state;
       wrap.dataset.time = state.time;
       if (first) begin();
