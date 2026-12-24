@@ -15,6 +15,8 @@ import androidx.credentials.exceptions.GetCredentialException;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.android.gms.common.moduleinstall.ModuleInstall;
 import com.google.android.gms.common.moduleinstall.ModuleInstallRequest;
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
@@ -51,6 +53,13 @@ class SignIn {
   }
 
   private void scan(JavaScriptReplyProxy page) {
+    // Switched off or missing, Google's own message would leave the page waiting. It may still offer an update.
+    int google = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(activity);
+    if (google != ConnectionResult.SUCCESS && google != ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED) {
+      Log.w("Nearo", "No scanner: Google services " + google);
+      page.postMessage("failed");
+      return;
+    }
     GmsBarcodeScannerOptions options = new GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build();
     GmsBarcodeScanner scanner = GmsBarcodeScanning.getClient(activity, options);
     // Play services fetches the scanner when it is first wanted.
