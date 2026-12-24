@@ -19,7 +19,7 @@ async function redraw(time) {
     const looks = { buzz: presets.black, short: cleanLook({ hair: 'short', shirt: 0 }), long: presets.white, messy: presets.wander };
     if (!view.start()) throw new Error('no 3D here: ' + view.report);
     const { width: w, height: h, across, angles } = places.SHEET;
-    const who = kind => kind === 'cat' ? { cat: true, asleep: false } : kind && { look: looks[kind], pose: 'sit' };
+    const who = kind => kind === 'cat' || kind === 'capybara' ? { cat: kind, asleep: false } : kind && { look: looks[kind], pose: 'sit' };
     const shoot = (angle, a, b) => {
       view.seat(0, who(a)); view.seat(1, who(b));
       view.draw({ angle, near: false, width: w, height: h });
@@ -29,7 +29,7 @@ async function redraw(time) {
     };
     window.sheets = time => {
       view.setLight(time, time !== 'day');
-      const names = ['', ...['0', '1'].flatMap(seat => [...Object.keys(looks), 'cat'].map(kind => seat + '-' + kind))];
+      const names = ['', ...['0', '1'].flatMap(seat => [...Object.keys(looks), 'cat', 'capybara'].map(kind => seat + '-' + kind))];
       const out = names.map(() => { const c = document.createElement('canvas'); c.width = w * across; c.height = h * angles / across; return c.getContext('2d'); });
       for (let n = 0; n < angles; n++) {
         const angle = places.DIAGONAL + n * places.STEP, at = [n % across * w, Math.floor(n / across) * h], empty = shoot(angle, null, null);

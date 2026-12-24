@@ -192,6 +192,10 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .bubble-name { display: inline-block; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .bubble-words, .bubble-later { display: block; overflow-wrap: anywhere; }
 .bubble-words:empty, .bubble-later[hidden] { display: none; }
+/* What someone who is away said they would do: a dotted thought bubble over the animal. */
+.person[data-said] .bubble { bottom: 22px; background: #b9aeb4; border-style: dashed; }
+.person[data-said] .bubble::before, .person[data-said] .bubble::after { content: ''; position: absolute; left: calc(50% - 4px); bottom: -11px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #4a3240; background: #b9aeb4; }
+.person[data-said] .bubble::after { left: calc(50% - 9px); bottom: -18px; width: 4px; height: 4px; }
 .person[data-pet] .bubble:has(.bubble-name:empty), .person .heart, .person .wave-hand { display: none; }
 .person .wave-hand, .person .heart { position: absolute; left: 2px; bottom: 54px; font-size: 26px; line-height: 1; }
 .person .wave-hand { left: -28px; }

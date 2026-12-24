@@ -8,6 +8,9 @@ const joined = 2000; // spans of one kind this close together are one span
 // after a silence this long. After a longer one nobody knows, and the time stays empty.
 export const longestSilence = 2 * 60 * 60_000;
 const awake = 2 * 60_000; // a page in the background still runs about once a minute
+// "Here" means you are, so it needs the page. Saying you go to sleep or out means
+// leaving it: that counts until you are back.
+const silenceFor = status => ({ here: awake, sleep: Infinity, out: Infinity })[status] ?? longestSilence;
 const saveEvery = 15_000;
 
 // The start of today, or another hour of today; 24 is the end of it.
@@ -38,14 +41,14 @@ function add(spans, kind, start, end) {
 
 // Adds what happened from `since`, the last moment the page was awake, to `now`.
 // timerAt(time) is the kind a timer gives at that moment ('focus', 'rest' for its
-// break) or null; turns are the moments it changes. status is what you picked.
+// break) or null; turns are the moments it changes. status is what you had picked at `since`.
 export function catchUp(spans, { since, now, timerAt, turns, status }) {
   const silence = now - since, moments = [since, ...turns.filter(t => t > since && t < now).sort((a, b) => a - b), now];
   for (let i = 1; i < moments.length; i++) {
     const from = moments[i - 1], to = moments[i], timed = timerAt((from + to) / 2);
-    // A timer keeps running while you are away. "Here" means you are, so it needs the page.
+    // A timer keeps running while you are away.
     if (timed) add(spans, timed, from, to);
-    else if (silence <= (status === 'here' ? awake : longestSilence)) add(spans, status, from, to);
+    else if (silence <= silenceFor(status)) add(spans, status, from, to);
   }
 }
 
@@ -57,17 +60,19 @@ export function totals(spans) {
 }
 
 export function createDay() {
-  let spans = [], since = 0, saved = 0, writing = false, stopped = false;
+  let spans = [], since = 0, was = null; // was: the status at `since`
+  let saved = 0, writing = false, stopped = false;
   function load(now) {
     try {
       const kept = JSON.parse(localStorage.getItem(key));
       spans = cleanSpans(kept?.spans, now);
       since = Number.isFinite(kept?.since) && kept.since <= now ? kept.since : now;
+      was = typeof kept?.status === 'string' ? kept.status : null;
     } catch { since = now; }
   }
   function save(now) {
     saved = now;
-    try { localStorage.setItem(key, JSON.stringify({ since, spans })); } catch {}
+    try { localStorage.setItem(key, JSON.stringify({ since, status: was, spans })); } catch {}
   }
   // Only one tab writes: the one you looked at last. It takes over from the others.
   function takeOver() {
@@ -85,13 +90,14 @@ export function createDay() {
     // Called all the time with what is going on now.
     note({ timerAt, turns, status }) {
       if (!writing) return;
-      const now = Date.now(), before = spans.length, last = spans.at(-1)?.[0];
+      const now = Date.now(), before = spans.length, last = spans.at(-1)?.[0], changed = was !== status;
       if (now < since) since = now; // the device's clock was set back
       const from = Math.max(since, midnight(now));
-      catchUp(spans, { since: from, now, timerAt, turns, status });
+      catchUp(spans, { since: from, now, timerAt, turns, status: was ?? status });
       since = now;
+      was = status;
       spans = cleanSpans(spans, now);
-      if (spans.length !== before || spans.at(-1)?.[0] !== last || now - saved > saveEvery) save(now);
+      if (changed || spans.length !== before || spans.at(-1)?.[0] !== last || now - saved > saveEvery) save(now);
     },
     today() {
       if (!writing) load(Date.now());

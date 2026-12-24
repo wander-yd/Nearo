@@ -44,7 +44,8 @@ const faded = index => (index === 0 ? '#5a5260' : '#' + new T.Color(hairColours[
 // pose: sit, stretch, focus, rest, eat, phone, laptop or drink. On their feet: walk, carry, warm, cook, sip, read or tune.
 // A walk and a drink run once from 0 to 1 in move(); the other poses breathe.
 export const onFeet = pose => ['walk', 'carry', 'warm', 'cook', 'sip', 'read', 'tune'].includes(pose);
-export function person(slot, look, pose, atDesk = false) {
+// gesture: wave or heart, on top of any pose. mood: happy, surprised or sleepy; none is the usual face.
+export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose), gesture = '', mood = '' } = {}) {
   const [hair, highlight] = hairColours[look.hairColour], top = shirts[look.shirt];
   const [trim, pants, shoes, inEar] = matching[look.shirt] ?? [lighter(top, .22), '#4a628c', '#8a5238', '#e8a9a9'];
   const hoodColour = look.top === 'jacket' ? INNER : top;
@@ -172,12 +173,12 @@ export function person(slot, look, pose, atDesk = false) {
     return a;
   });
   const legs = [1, -1].map(s => {
-    const l = limb(s * .27, onFeet(pose) ? 0 : .1); // sitting, the thighs lie on top of the seat
+    const l = limb(s * .27, stands ? 0 : .1); // sitting, the thighs lie on top of the seat
     l.lower.position.y = -.42;
     part(new T.CylinderGeometry(.24, .22, .48, 6), pants, [0, -.2, 0], 'leg' + s, l.upper);
     part(new T.CylinderGeometry(.21, .2, .38, 6), pants, [0, -.13, 0], 'leg' + s, l.lower);
     part(new T.BoxGeometry(.38, .22, .56), shoes, [0, -.39, .08], 'shoe' + s, l.lower);
-    if (!onFeet(pose)) { l.upper.rotation.x = -1.45; l.lower.rotation.x = atDesk ? 1.4 : .5; } // feet out over the front edge, or down from a stool
+    if (!stands) { l.upper.rotation.x = -1.45; l.lower.rotation.x = atDesk ? 1.4 : .5; } // feet out over the front edge, or down from a stool
     return l;
   });
   const reach = (upper, out, lower, inward) => arms.forEach((a, i) => {
@@ -253,8 +254,15 @@ export function person(slot, look, pose, atDesk = false) {
     shape(new T.CylinderGeometry(.045, .045, 1, 5), '#c79a6a', [0, 0, 0], { to: ladle, id: 'p' + slot + 'ladle' }).rotation.x = -.8;
   }
 
+  let love;
+  if (gesture === 'heart') {
+    if (['phone', 'drink', 'sip', 'read'].includes(pose)) held.visible = false;
+    love = group(body, [0, 1.02, .95]);
+    ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'].forEach((row, y) => [...row].forEach((c, x) => c === '#' && shape(new T.BoxGeometry(.105, .105, .1), y < 2 && x === 1 ? '#ff9a92' : '#e5484d', [(x - 3) * .1, (2.5 - y) * .1, 0], { to: love, id: 'p' + slot + 'love', flat: true })));
+  }
+
   const low = ['focus', 'phone', 'laptop', 'read'].includes(pose);
-  const eyes = { shut: false, low };
+  const eyes = { shut: false, low: low && !mood, mood };
   // t runs from 0 to 1 over one breath
   function move(t) {
     const b = Math.sin(t * TURN);
@@ -289,18 +297,44 @@ export function person(slot, look, pose, atDesk = false) {
       eyes.shut = lift > .9;
     }
     if (pose === 'stretch') { const up = Math.min(1, Math.max(0, b * 2 - .6)); reach(-.35 + up * .15, .12 + up * 2, -.75 + up * .7, -.75 + up * 1.05); }
+    if (gesture === 'wave') { // the hand goes from side to side four times
+      const arm = arms[1 - slot], s = slot ? 1 : -1; // the one people see first
+      arm.upper.rotation.set(-.9, 0, s * 2);
+      arm.lower.rotation.set(0, 0, s * (.1 + Math.round(Math.sin(t * TURN * 4)) * .4));
+    }
+    if (love) { reach(-1.05, .02, -.75, -.5); love.scale.setScalar(b > 0 ? 1.15 : 1); }
     if (ladle) ladle.position.x = -.45 + Math.round(b * 2) * .06;
     for (const { ribbon, rest } of ribbons) ribbon.rotation.z = rest + Math.round(b * 2) * .05;
-    if (!drinking) eyes.shut = pose === 'rest' || pose === 'eat' || (t > .45 && t < .5);
+    if (!drinking) eyes.shut = !mood && (pose === 'rest' || pose === 'eat') || (t > .45 && t < .5);
   }
   move(0);
   joinParts(root);
   return { root, move, head, headAt: [0, HEAD, 0], marks, eyes, hair, highlight, fringe: look.hair !== 'buzz' };
 }
 
+// Things the animals wear and pack.
+const brick = (x, y, z, square = .62) => {
+  const g = new T.IcosahedronGeometry(1, 3), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...[p.getX(i) , p.getY(i), p.getZ(i)].map((v, k) => Math.sign(v) * Math.abs(v) ** square * [x, y, z][k]));
+  return g;
+};
+function nightcap(part, cap) {
+  part(new T.CylinderGeometry(.4, .46, .17, 9), '#f7f0e2', [0, 0, 0], 'brim', cap);
+  part(new T.ConeGeometry(.37, .62, 9), '#4f6fa8', [0, .34, 0], 'cap', cap);
+  const tip = part(new T.ConeGeometry(.2, .6, 7), '#4f6fa8', [.27, .52, .1], 'cap', cap);
+  tip.rotation.z = -2.1;
+  part(new T.IcosahedronGeometry(.15, 2), '#fff6e4', [.54, .36, .14], 'bobble', cap);
+}
+function suitcase(part, bag) {
+  part(new T.BoxGeometry(1.0, .74, .36), '#b9773f', [0, .4, 0], 'case', bag);
+  for (const x of [-.27, .27]) part(new T.BoxGeometry(.1, .78, .42), '#6a3f28', [x, .4, 0], 'belt', bag);
+  part(new T.BoxGeometry(.32, .1, .1), '#6a3f28', [0, .88, 0], 'grip', bag);
+}
+
 // The cat keeps you company while your friend is away: a grey and white one that
 // always carries a slice of toast with sauce. It sleeps while you focus.
-export function cat(slot, asleep) {
+// plans: what the friend said they would do before they left: sleep or out.
+export function cat(slot, asleep, plans = '') {
   const grey = '#8f8580', white = '#f6efe6', root = new T.Group(), body = group(root, [0, .8, .1]);
   const part = (geometry, colour, at, name, to = body, options) => shape(geometry, colour, at, { to, id: 'c' + slot + name, ...options });
   const ball = (x, y, z) => new T.IcosahedronGeometry(1, 2).scale(x, y, z);
@@ -325,6 +359,20 @@ export function cat(slot, asleep) {
   }
   part(new T.BoxGeometry(.08, .06, .05), '#b8695c', [0, -.05, .45], '', head, { id: 'detail' });
   part(ball(.12, .12, .12), brass, [0, -.42, .3], 'bell', head);
+  if (plans === 'sleep') { // nightcap, pillow and a blanket under the toast
+    part(brick(.86, .36, .74, .7), '#5f7fb0', [0, .38, -.34], 'blanket');
+    part(brick(.88, .37, .13, .7), '#f0e6d2', [0, .38, .3], 'hem');
+    part(brick(.8, .16, .5, .7), '#f3ead8', [0, .05, .85], 'pillow');
+    nightcap(part, group(head, [0, .4, -.04]));
+  }
+  if (plans === 'out') { // cap, scarf and a suitcase, ready to go
+    part(new T.CylinderGeometry(.36, .43, .16, 9), '#c8453a', [0, .43, 0], 'hat', head);
+    part(ball(.37, .22, .37), '#c8453a', [0, .52, 0], 'hat', head);
+    part(ball(.09, .09, .09), '#f7efe0', [0, .76, 0], 'bobble', head);
+    part(new T.CylinderGeometry(.44, .5, .2, 9), '#4f8a6a', [0, .34, .62], 'scarf');
+    for (const s of [-1, 1]) part(new T.ConeGeometry(.17, .34, 4), grey, [s * .36, .66, .02], 'ear', head).rotation.z = s * -.35;
+    suitcase(part, group(body, [-1.38, -.05, .5], Math.PI / 4 - .3));
+  }
   const tail = group(body, [0, .35, -.8]);
   part(new T.CylinderGeometry(.13, .11, .8, 6), grey, [0, .4, 0], 'tail', tail);
   if (asleep) { tail.rotation.set(-.2, 0, -1.4); tail.position.set(-.35, .15, -.5); }
@@ -332,6 +380,57 @@ export function cat(slot, asleep) {
     const b = Math.sin(t * TURN);
     head.position.y = (asleep ? .5 : .66) - (b > 0 ? 0 : PIXEL * .99);
     if (!asleep) tail.rotation.z = Math.round(b * 2) * .14;
+  }
+  move(0);
+  joinParts(root);
+  return { root, move };
+}
+
+// The capybara keeps the other person company, with a yuzu on its head. What makes it one: a blunt brick of a
+// head, eyes and small round ears high up, a dark nose end, a barrel body and no tail.
+export function capybara(slot, asleep, plans = '') {
+  const fur = '#c08c60', dark = '#94623f', nose = '#7a4c36', root = new T.Group(), body = group(root, [0, .8, .1]);
+  const part = (geometry, colour, at, name, to = body, options) => shape(geometry, colour, at, { to, id: 'c' + slot + name, ...options });
+  const ball = (x, y, z) => new T.IcosahedronGeometry(1, 2).scale(x, y, z);
+  if (asleep) part(brick(.74, .5, .92, .8), fur, [0, .48, -.2], 'body');
+  else {
+    part(brick(.76, .62, .66, .8), fur, [0, .6, -.32], 'body');
+    part(brick(.66, .66, .56, .8), fur, [0, .68, -.04], 'body');
+  }
+  for (const s of [-1, 1]) {
+    part(ball(.21, .13, .26), dark, [s * .34, .11, asleep ? .72 : .6], 'paw' + s);
+    if (!asleep) part(new T.CylinderGeometry(.2, .2, .55, 7), fur, [s * .34, .36, .44], 'leg' + s);
+  }
+  const high = asleep ? .52 : 1.42, head = group(body, [0, high, asleep ? .66 : .3]);
+  part(brick(.5, .42, .5), fur, [0, 0, 0], 'head', head);
+  part(brick(.42, .33, .34), fur, [0, -.08, .5], 'head', head);
+  if (!asleep) part(ball(.5, .5, .5), fur, [0, -.24, -.3], 'head', head); // neck
+  part(brick(.36, .24, .12), nose, [0, -.02, .8], 'nose', head);
+  for (const s of [-1, 1]) {
+    part(ball(.13, .14, .1), dark, [s * .4, .42, -.2], 'ear' + s, head);
+    part(new T.BoxGeometry(asleep ? .1 : .14, asleep ? .02 : .1, asleep ? .3 : .24), '#2e1a20', [s * .42, .2, .4], '', head, { id: 'detail' });
+  }
+  const yuzu = group(head, [0, plans === 'sleep' ? .16 : plans ? .3 : 0, 0]); // on top of whatever it wears
+  if (plans !== 'sleep') {
+    part(ball(.27, .23, .27), '#f4b731', [0, .62, .02], 'yuzu', yuzu);
+    part(new T.BoxGeometry(.2, .06, .12), '#6f9a4a', [.08, .86, .02], 'leaf', yuzu);
+  }
+  if (plans === 'sleep') { // nightcap, pillow and blanket; the yuzu sleeps beside it
+    part(brick(.84, .5, .8, .75), '#5f7fb0', [0, .5, -.36], 'blanket');
+    part(brick(.86, .51, .12, .75), '#f0e6d2', [0, .5, .32], 'hem');
+    part(brick(.86, .16, .5, .7), '#f3ead8', [0, .05, .95], 'pillow');
+    nightcap(part, group(head, [0, .42, -.08]));
+    part(ball(.24, .21, .24), '#f4b731', [.98, .2, .55], 'yuzu');
+    part(new T.BoxGeometry(.18, .06, .12), '#6f9a4a', [1.03, .42, .55], 'leaf');
+  }
+  if (plans === 'out') {
+    part(new T.CylinderGeometry(.38, .44, .16, 9), '#c8453a', [0, .42, .02], 'hat', head);
+    part(ball(.38, .24, .38), '#c8453a', [0, .52, .02], 'hat', head);
+    part(new T.CylinderGeometry(.68, .74, .26, 9), '#4f8a6a', [0, 1.0, .02], 'scarf');
+    suitcase(part, group(body, [-1.38, -.05, .5], Math.PI / 4 - .3));
+  }
+  function move(t) {
+    head.position.y = high - (Math.sin(t * TURN) > 0 ? 0 : PIXEL * .99);
   }
   move(0);
   joinParts(root);
