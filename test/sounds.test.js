@@ -95,6 +95,22 @@ test('it is silent at first, and loads only what is turned on', async () => {
   await heard(page, 'fire-low');
 });
 
+test('the panel is names and switches, and the credits are in the settings', async () => {
+  const page = await enter();
+  await openPanel(page, 'sound');
+  assert.equal(await page.locator('#sounds p, #sounds a').count(), 0);
+  for (const what of ['alerts', 'actions']) {
+    const button = page.locator(`[data-allow=${what}]`);
+    assert.equal(await button.getAttribute('aria-checked'), 'false');
+    await button.click();
+    assert.equal(await button.getAttribute('aria-checked'), 'true');
+    assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem('body-doubling:sounds'))[key], what), true);
+  }
+  await closePanel(page);
+  await openPanel(page, 'settings');
+  assert.ok(await page.isVisible('#settings-panel a[href="/sounds/credits.txt"]'));
+});
+
 test('a focus keeps a mix of its own once it is changed', async () => {
   const page = await enter();
   await openPanel(page, 'sound');

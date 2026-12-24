@@ -49,19 +49,19 @@ export const fileText = file => 'sound' + file.split('-').map(capital).join('');
 // Texts carry data-i18n, so the page's own translation fills them in; draw()
 // writes what depends on the choices and is called after each change.
 export function mountSoundPanel(box, sounds, t) {
-  const several = Object.keys(kinds).filter(kind => kinds[kind].length > 1);
+  // A sound with several versions: its name opens the list of them.
+  const name = kind => {
+    const text = `<span data-i18n="${kindText(kind)}" aria-hidden="true"></span>`;
+    return kinds[kind].length < 2 ? text : `<label class="sound-pick">${text}${drawing('<path d="M6 9.5l6 6 6-6"/>')}<select data-kind="${kind}" data-i18n-label="${kindText(kind)}">${kinds[kind].map(file => `<option value="${file}" data-i18n="${fileText(file)}"></option>`).join('')}</select></label>`;
+  };
+  const allow = (what, icon, text) => `<button class="row" data-allow="${what}" role="switch" aria-checked="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span data-i18n="${text}"></span><span class="switch" aria-hidden="true"></span></button>`;
   box.innerHTML = `
     <div class="sound-tabs" role="tablist"><button id="sound-tab-room" role="tab" aria-controls="sound-room" data-i18n="soundRoom"></button><button id="sound-tab-songs" role="tab" aria-controls="sound-songs" data-i18n="soundSongs"></button></div>
     <div id="sound-room" role="tabpanel" aria-labelledby="sound-tab-room">
-      <div class="sound-tiles">${Object.keys(kinds).map(kind => `<div class="sound-tile" data-kind="${kind}"><button class="sound-round" data-i18n-label="${kindText(kind)}">${drawing(icons[kind])}</button><input type="range" min=".05" max="1" step=".05"><span data-i18n="${kindText(kind)}" aria-hidden="true"></span></div>`).join('')}</div>
-      <h3 data-i18n="soundOther"></h3>
-      ${several.map(kind => `<label class="field"><span data-i18n="${kindText(kind)}"></span><select data-kind="${kind}">${kinds[kind].map(file => `<option value="${file}" data-i18n="${fileText(file)}"></option>`).join('')}</select></label>`).join('')}
+      <div class="sound-tiles">${Object.keys(kinds).map(kind => `<div class="sound-tile" data-kind="${kind}"><button class="sound-round" data-i18n-label="${kindText(kind)}">${drawing(icons[kind])}</button><input type="range" min=".05" max="1" step=".05">${name(kind)}</div>`).join('')}</div>
     </div>
     <div id="sound-songs" class="sound-tiles" role="tabpanel" aria-labelledby="sound-tab-songs" hidden>${songs.map(song => `<div class="sound-tile" data-song="${song}"><button class="sound-tape" data-i18n-label="${fileText(song)}">${cassette(cassettes[song])}</button><span data-i18n="${fileText(song)}" aria-hidden="true"></span></div>`).join('')}</div>
-    <h3 data-i18n="soundEvents"></h3>
-    <div class="grid"><button data-allow="alerts"><b data-i18n="soundAlerts"></b><small data-i18n="soundAlertsHint"></small></button><button data-allow="actions"><b data-i18n="soundActions"></b><small data-i18n="soundActionsHint"></small></button></div>
-    <p class="muted" data-i18n="soundHint"></p>
-    <a class="muted" href="/sounds/credits.txt" target="_blank" rel="noopener" data-i18n="soundCredits"></a>
+    <div class="card">${allow('alerts', '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>', 'soundAlerts')}${allow('actions', '<path d="M5 8h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2.500 2.500 0 0 1 0 5h-2M9 5V3M12.500 5V3"/>', 'soundActions')}</div>
     <div class="sound-player"><button class="sound-round" data-do="pause"></button><div><b></b><small></small></div><button data-do="back" data-i18n-label="soundBack">${drawing(`<path d="${player.back}"/>`)}</button><button data-do="next" data-i18n-label="soundNext">${drawing(`<path d="${player.next}"/>`)}</button><label><span data-i18n="soundVolume"></span><input type="range" min="0" max="1" step=".01"></label></div>`;
   const find = what => box.querySelector(what), all = what => [...box.querySelectorAll(what)];
   const tiles = all('[data-kind].sound-tile').map(tile => ({ kind: tile.dataset.kind, tile, button: tile.querySelector('button'), bar: tile.querySelector('input') }));
@@ -86,11 +86,11 @@ export function mountSoundPanel(box, sounds, t) {
       tile.classList.toggle('on', sounding);
       press(button, sounding);
     }
-    for (const button of all('[data-allow]')) press(button, now[button.dataset.allow]);
+    for (const button of all('[data-allow]')) button.setAttribute('aria-checked', String(now[button.dataset.allow]));
     pause.innerHTML = drawing(`<path d="${now.playing ? player.pause : player.play}"/>`);
     pause.setAttribute('aria-label', t(now.playing ? 'soundPause' : 'soundPlay'));
     title.textContent = now.song ? t(fileText(now.song)) : t('soundNoSong');
-    about.textContent = (now.playing || !(on.length || now.song) ? '' : t('soundPaused')) + (on.length ? on.map(kind => t(kindText(kind))).join(t('soundComma')) : t('soundNothing'));
+    about.textContent = on.map(kind => t(kindText(kind))).join(t('soundComma'));
     fill(volume, now.volume);
     for (const name of ['room', 'songs']) {
       find('#sound-tab-' + name).setAttribute('aria-selected', String(tab === name));
