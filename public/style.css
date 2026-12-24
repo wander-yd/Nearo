@@ -226,6 +226,7 @@ body.mini { display: block; padding: 0; min-height: 0; }
 
 .look-row { display: flex; gap: 8px; align-items: start; }
 .look-row + .look-row { margin-top: 10px; }
+.look-row[hidden] { display: none; }
 .look-choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-title { flex: none; width: 5.5em; line-height: 44px; font-size: .85rem; color: #c9b8a7; }
 #look-panel button:disabled { opacity: .4; cursor: not-allowed; }
