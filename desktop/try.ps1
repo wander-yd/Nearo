@@ -1,0 +1,110 @@
+# Runs the program on a real Windows desktop: pictures, whether clicks go through, and memory.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Win {
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+}
+'@ -ReferencedAssemblies System.Drawing, System.Drawing.Primitives
+[void][Win]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0) # animations on, as on an ordinary computer; servers have them off
+$exe = Resolve-Path "$PSScriptRoot/out/Nearo.exe"
+$node = Start-Process node "$PSScriptRoot/try-server.mjs" -PassThru -NoNewWindow
+for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod http://localhost:3999/up | Out-Null; break } catch { Start-Sleep 1 } }
+function Friend($what) { Invoke-RestMethod "http://localhost:3999/$what" }
+$home_ = "$env:LOCALAPPDATA\NearoDesk"; New-Item -ItemType Directory -Force $home_ | Out-Null
+(New-Object -ComObject Shell.Application).MinimizeAll()
+
+function Picture($name) {
+  $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+  $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
+  $m = New-Object System.IO.MemoryStream; $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  $t = [Convert]::ToBase64String($m.ToArray())
+  Write-Host "PICTURE $name start"; for ($i = 0; $i -lt $t.Length; $i += 4000) { Write-Host $t.Substring($i, [Math]::Min(4000, $t.Length - $i)) }; Write-Host "PICTURE $name end"
+}
+function Use {
+  $all = Get-CimInstance Win32_Process; $ids = @($script:p.Id)
+  for ($n = 0; $n -lt 4; $n++) { $ids += $all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object ProcessId }
+  $list = Get-Process -Id ($ids | Select-Object -Unique) -ErrorAction SilentlyContinue
+  @{ mb = [Math]::Round(($list | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB); own = [Math]::Round($script:p.PrivateMemorySize64 / 1MB); cpu = ($list | Measure-Object CPU -Sum).Sum }
+}
+function Try-It($name, $settings, $seconds) {
+  "[nearo]`r`nserver=http://localhost:3998`r`n$settings" | Out-File -Encoding unicode "$home_\settings.ini"
+  $script:p = Start-Process $exe -PassThru; Start-Sleep $seconds
+  $a = Use; Start-Sleep 5; $script:p.Refresh(); $b = Use
+  Write-Host "RESULT $name memory $($b.mb) MB (program itself $($b.own)) cpu $([Math]::Round(($b.cpu - $a.cpu) / 5 * 100)) percent of one core"
+  $h = [Win]::FindWindow('NearoDesk', 'Nearo'); $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
+  Write-Host "RESULT $name window $($r.L),$($r.T) to $($r.R),$($r.B)"
+  Picture $name
+  $script:r = $r; $script:h = $h
+}
+function Under($x, $y) { [void][Win]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; [Win]::WindowFromPoint((New-Object System.Drawing.Point $x, $y)) -eq $script:h }
+function Click { [Win]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 80; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 700 }
+function Room { $script:h = [Win]::FindWindow('NearoDesk', 'Nearo'); $r = New-Object Win+Rect; [void][Win]::GetWindowRect($script:h, [ref]$r); $script:r = $r; $script:midX = [int](($r.L + $r.R) / 2); $script:low = $r.T + [int](($r.B - $r.T) * .75) }
+# Opens the card and goes to a place on it, given as on a screen at 100%.
+function On-Card($x, $y) {
+  Room; [void](Under $midX $low); Start-Sleep -Milliseconds 700
+  $c = New-Object Win+Rect; [void][Win]::GetWindowRect([Win]::FindWindow('NearoCard', ''), [ref]$c)
+  [void][Win]::SetCursorPos($midX, $r.T + 40); [void][Win]::SetCursorPos($c.L + $x, $c.T + $y); Start-Sleep -Milliseconds 300
+}
+$W = 268
+
+# ---- signing in with the 8 digits
+Try-It 'signin' "look=floor" 14
+[System.Windows.Forms.SendKeys]::SendWait('12345678{ENTER}'); Start-Sleep 4; Picture 'wrongcode'
+[System.Windows.Forms.SendKeys]::SendWait("$((Friend 'code').code){ENTER}"); Start-Sleep 8
+Write-Host "RESULT signed in: $(Friend 'seen' | ConvertTo-Json -Compress)"
+Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $home_\account -Pattern (Friend 'token').token -SimpleMatch -Quiet))"
+[void](Friend 'say?status=eat'); Start-Sleep 1
+On-Card 150 90; On-Card 150 90; Picture 'card'
+
+# ---- choosing on the card. The nine places of the third row are 244/8 wide.
+On-Card (12 + 30.5 * 5 + 15) 84; Click; Start-Sleep 1
+Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress)"
+On-Card 60 124; Click; Start-Sleep 1
+Write-Host "RESULT focus started: $(Friend 'seen' | ConvertTo-Json -Compress)"
+On-Card 200 26; Click; [void](Friend 'say?react=wave'); Start-Sleep 1
+Write-Host "RESULT heart or wave sent: $(Friend 'heard' | ConvertTo-Json -Compress)"
+Picture 'focus'
+On-Card 60 124; Click; [void][Win]::SetCursorPos(5, 5); Start-Sleep 2; Picture 'held' # what waited during the focus
+
+# ---- clicks, dragging, turning, the menu
+Room
+Write-Host "RESULT catches the mouse on the room: $(Under $midX $low), in the empty corner: $(Under ($r.L + 6) ($r.T + 6))"
+[void](Under $midX $low)
+[Win]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 200; [void][Win]::SetCursorPos($midX - 200, $low + 60); Start-Sleep -Milliseconds 200; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
+$n = $r; Room
+Write-Host "RESULT dragged by $($r.L - $n.L),$($r.T - $n.T) (asked for -200,60)"
+# ---- the taskbar is used, and the room stays before it
+$s = [System.Windows.Forms.Screen]::PrimaryScreen
+[void][Win]::SetCursorPos(400, $s.Bounds.Bottom - 12); Click; [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+Write-Host "RESULT before the taskbar at its top edge: $(Under $midX ($s.WorkingArea.Bottom + 6)) (room ends at $($r.B), taskbar starts at $($s.WorkingArea.Bottom))"
+Picture 'taskbar'
+[void](Under $midX $low); [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1
+Picture 'menu'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Stop-Process $p; Start-Sleep 2
+
+# ---- power saving: still signed in, draws what is true now, and again after a change
+Try-It 'saver' "look=floor`r`nsaver=1" 20
+Write-Host "RESULT saver: $(Friend 'seen' | ConvertTo-Json -Compress) pictures $((Get-ChildItem $home_\pictures | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
+[void](Friend 'say?status=rest&shirt=2'); Start-Sleep 15; $p.Refresh()
+Write-Host "RESULT saver after a change: $((Get-ChildItem $home_\pictures).Count) pictures, $((Use).mb) MB"
+[void](Friend 'say?react=heart'); Start-Sleep 1; Picture 'changed'
+On-Card 150 90; Picture 'savercard'; Write-Host "RESULT saver with the card: $((Use).mb) MB"
+[void][Win]::SetCursorPos(5, 5); Start-Sleep 2; $p.Refresh(); Write-Host "RESULT saver after the card: $((Use).mb) MB"
+[void](Friend 'leave'); Start-Sleep 14; On-Card 150 90; Picture 'left'
+[void](Friend 'restart'); Start-Sleep 14; [void](Friend 'say?status=here'); Start-Sleep 1
+Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json -Compress)"
+$old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
+Stop-Process $p; Start-Sleep 1
+Try-It 'duo' "look=duo" 14
+Stop-Process $p
+Stop-Process $node

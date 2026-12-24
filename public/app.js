@@ -1557,9 +1557,10 @@ function friendStateAt(now) {
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
+let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later }));
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
 }
 
 // ---- Your own status. It stays until you change it, also after a reload.
@@ -1598,6 +1599,7 @@ drink.addEventListener('click', () => {
 });
 
 function pickStatus(kind, custom = myStatus.custom) {
+  choseAt = Date.now();
   const now = Date.now(), same = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
   if (stateFor(end, now) === 'break') end = 0; // picking a status ends the break
   if (!same) myStatus = { kind, since: now, custom };
@@ -1888,11 +1890,21 @@ function connect() {
       if (came) room.react(seat, 'surprised');
       if (came && stateFor(end, Date.now()) !== 'focus') sounds.alert('came');
       render();
+    } else if (message.type === 'set') {
+      // Chosen on the desktop program. Times are kept, so this page counts on from there.
+      const { status, custom } = message, same = status === myStatus.kind && JSON.stringify(custom ?? null) === JSON.stringify(status === 'custom' ? myStatus.custom : null);
+      end = message.end;
+      if (!same) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
+      try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+      showOwnStatus();
+      publish();
+      render();
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
     } else if (message.type === 'react') {
-      const { kind } = message;
-      if (kind in held && seenKind() === 'focus' && seen('focus').later) hold(kind);
+      const { kind, mine } = message;
+      if (mine) playReaction(seat, kind); // sent from the desktop program
+      else if (kind in held && seenKind() === 'focus' && seen('focus').later) hold(kind);
       else playReaction(1 - seat, kind);
     }
   });
@@ -1914,6 +1926,7 @@ function connect() {
 start.addEventListener('click', () => {
   const now = Date.now();
   end = end > now ? now : now + duration;
+  choseAt = now;
   closeCard(false);
   publish();
   render();
@@ -1923,6 +1936,7 @@ start.addEventListener('click', () => {
 join.addEventListener('click', () => {
   if (!friend || friend.end <= Date.now()) return;
   end = friend.end;
+  choseAt = Date.now();
   publish();
   render();
 });
