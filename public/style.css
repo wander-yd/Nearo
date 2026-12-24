@@ -33,6 +33,8 @@ header { margin-bottom: 22px; }
 .google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
 .ways form button { width: min(100%, 272px); }
 a.muted { padding: 10px; }
+.sheet > a.muted { display: block; padding: 14px; }
+#account-hint:empty { display: none; }
 :is(#have-account, #have-invite, #rooms-back, #room-list, #link-device)[hidden] { display: none; }
 #pair-status, #pair-message { color: #c9b8a7; min-height: 1.3em; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
@@ -252,11 +254,10 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #sounds input::-moz-range-track { height: 16px; border: 2px solid currentColor; border-radius: 10px; background: linear-gradient(90deg, currentColor var(--full), #0000 var(--full)); }
 #sounds input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; opacity: 0; }
 #sounds input::-moz-range-thumb { width: 16px; height: 16px; border: 0; opacity: 0; }
-#sounds select { font: inherit; color: #f5e8d5; background: #40352b; border: 0; border-radius: 10px; min-height: 44px; padding: 0 10px; width: 100%; min-width: 0; }
-#sounds .grid button { display: grid; align-content: start; gap: 2px; padding: 10px 12px; }
-#sounds small { color: #c9b8a7; font-size: .8125rem; font-weight: 400; line-height: 1.35; }
-#sounds [aria-pressed=true] small { color: #5b4025; }
-#sounds > a { display: block; padding: 10px 0; }
+.sound-pick { position: relative; display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 100%; min-height: 44px; margin: -13px 0; } /* the name is the button for the other versions */
+.sound-pick svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.sound-pick:focus-within { outline: 3px solid #ffda99; border-radius: 10px; }
+.sound-pick select { position: absolute; inset: 0; width: 100%; min-height: 44px; font-size: 1rem; color: #f5e8d5; background: #40352b; opacity: 0; cursor: pointer; }
 .sheet:has(> #sounds) { padding-bottom: 0; }
 .sound-player { position: sticky; bottom: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 8px; margin: 6px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #251b15; box-shadow: 0 -6px 16px #0006; }
 @media (max-height: 499px) { .sound-player { position: static; } } /* a phone on its side needs the room */
