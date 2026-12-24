@@ -1,0 +1,267 @@
+// Tries the room that floats over other apps on a running emulator, against this repo's server.
+// Usage: node android/check-float.mjs <debug apk>
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import { copyApp, sleep, startServer } from '../test/helpers.js';
+import { adb, connect, failures, measureTop, onTop, part, prepare, shell, shot, until } from './phone.mjs';
+
+const apk = process.argv[2];
+// Where our windows are: [{ left, top, right, bottom, touchable, alpha }], the topmost first.
+function windows() {
+  return shell('dumpsys window windows').split(/\n  Window #\d+ /).filter(text => /^Window\{\S+ u0 Nearo Float\}/.test(text)).map(text => {
+    const [left, top, right, bottom] = /\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(text).slice(1).map(Number);
+    return { left, top, right, bottom, width: right - left, height: bottom - top, touchable: !/NOT_TOUCHABLE/.test(text), alpha: Number(/\balpha=([\d.]+)/.exec(text)?.[1] ?? 1), shown: /isOnScreen=true/.test(text) && !/mViewVisibility=0x8/.test(text) };
+  });
+}
+const room = () => windows().at(-1);
+const middle = box => [Math.round((box.left + box.right) / 2), Math.round((box.top + box.bottom) / 2)];
+const tap = async (x, y) => { shell(`input tap ${x} ${y}`); await sleep(700); };
+const settings = () => shell('run-as app.nearo cat shared_prefs/float.xml');
+const log = () => shell('logcat -d -s NearoFloat');
+function find(name, more = '') {
+  shell('uiautomator dump --windows /sdcard/ui.xml');
+  const found = new RegExp(`${more}content-desc="${name}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(shell('cat /sdcard/ui.xml'));
+  assert.ok(found, name + ' is on the card');
+  const [left, top, right, bottom] = found.slice(1).map(Number);
+  return { left, top, right, bottom };
+}
+// Presses a button on the card, found by its name as a screen reader would.
+const press = name => tap(...middle(find(name)));
+const openCard = async () => { if (windows().length === 1) await tap(...middle(room())); assert.equal(windows().length, 2, 'the card is open'); };
+const closeCard = async () => { if (windows().length > 1) await tap(20, 300); assert.equal(windows().length, 1); };
+const dialer = async () => { // not Settings: Android hides floating windows there
+  shell('am start -W -a android.intent.action.DIAL');
+  await until('the room', () => room()?.shown);
+};
+
+const app = copyApp();
+const index = join(app.dir, 'public/index.html');
+writeFileSync(index, readFileSync(index, 'utf8').replace('<script type="module"', "<script>window.roomForce = 'pictures'; window.keepControls = true;</script>\n  $&"));
+// The emulator dies drawing 3D. So this page says the same things to the app as the real one, but draws plain
+// colours: one for each thing someone can do. The imports stay named, because the site collects them.
+const desk = join(app.dir, 'desktop/page/desk.js');
+const names = [...readFileSync(desk, 'utf8').matchAll(/(?:from|import\()\s*'(\/[^']+)'/g)].map(match => match[1]);
+writeFileSync(desk, `if (window.never) { ${names.map(name => `await import('${name}');`).join(' ')} }
+const { look, saver, key } = window.desk, tell = text => window.chrome.webview.postMessage(text);
+const wrap = document.getElementById('room'), canvas = wrap.querySelector('canvas'), ink = canvas.getContext('2d');
+const [w, h] = look === 'duo' ? [146, 136] : [232, 226], colours = { focus: '#4a6fa5', phone: '#8a5fb0', break: '#5c9c62', here: '#e0a850', eat: '#d9534f', sleep: '#334', pet: '#ddd' };
+const draw = (scene, x, y, n) => {
+  ink.fillStyle = scene.time === 'day' ? '#cfa77a' : '#6b4c35'; ink.fillRect(x + 20, y + 60, w - 40, h - 70);
+  scene.seats.forEach((who, i) => { ink.fillStyle = who.pet ? colours.pet : colours[who.state === 'idle' ? who.kind : who.state] ?? '#0ff'; ink.fillRect(x + (i ? w - 90 : 50), y + 50, 40, h - 90); ink.fillStyle = '#fff'; ink.fillText(String(n), x + (i ? w - 80 : 60), y + 80); });
+};
+tell('size ' + w + ' ' + h);
+if (saver) {
+  canvas.width = w * 8; canvas.height = h * 5;
+  const heads = [];
+  for (let n = 0; n < 40; n++) { draw(JSON.parse(window.desk.scene), n % 8 * w, Math.floor(n / 8) * h, n); heads.push(70, 45, w - 70, 45); }
+  tell('picture ' + key + ' ' + btoa(atob(canvas.toDataURL('image/png').split(',')[1]) + 'heads ' + heads.join(' ')));
+} else {
+  canvas.width = w; canvas.height = h; canvas.style.width = '100%';
+  draw(JSON.parse(window.desk.scene), 0, 0, 'live');
+  wrap.dataset.kind = 'live'; wrap.dataset.drawn = '1';
+  tell('heads 70 45 ' + (w - 70) + ' 45');
+  window.hear = text => { tell('heard ' + text); if (text.startsWith('scene ')) { ink.clearRect(0, 0, w, h); draw(JSON.parse(text.slice(6)), 0, 0, 'live'); } };
+}
+tell('ready');
+`);
+const server = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
+const call = async (method, path, token, body) => {
+  const response = await fetch(server.url + path, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
+  assert.ok(response.ok, path + ' ' + response.status);
+  return response.status === 204 ? null : response.json();
+};
+const account = async letter => (await call('POST', '/api/account', '', { self: letter.repeat(32), rooms: [] })).token;
+let page, friend;
+try {
+  adb('wait-for-device');
+  prepare();
+  adb('reverse', 'tcp:3000', 'tcp:3000');
+  // Two people who are paired; the first one's account goes on the phone.
+  const mine = await account('a'), theirs = await account('b');
+  await call('POST', '/api/invite/accept', theirs, { code: (await call('POST', '/api/invite', mine, {})).code });
+  const { pairing: { home } } = await call('GET', '/api/me', mine);
+  const heard = [];
+  friend = new WebSocket(`${server.url.replace('http', 'ws')}/r/${home}?id=${'c'.repeat(32)}`, ['nearo', theirs]);
+  friend.on('message', bytes => heard.push(JSON.parse(bytes)));
+  await new Promise((resolve, reject) => { friend.on('open', resolve); friend.on('error', reject); });
+  const say = message => friend.send(JSON.stringify(message));
+  const does = (status, end = 0) => say({ end, name: 'Bea', status });
+  const presence = () => heard.findLast(message => message.type === 'presence');
+  does('eat');
+
+  adb('install', '-r', apk);
+  shell('pm grant app.nearo android.permission.POST_NOTIFICATIONS');
+  shell('am start -W -n app.nearo/.MainActivity');
+  page = await connect();
+  await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
+  await sleep(1500);
+  await measureTop(page);
+  const { code } = await call('POST', '/api/pair', mine);
+  await page.tap('#pair-input');
+  shell('input text ' + code);
+  await sleep(1000);
+  await page.tap('#pair-submit');
+  await until('home', () => page.run(`location.pathname === '/r/${home}' && !document.getElementById('room-view').hidden`));
+  await sleep(5000);
+
+  await part('off by default; the switch asks Android first and then turns on', async () => {
+    assert.equal(await page.run(`document.getElementById('floating').hidden + ' ' + document.getElementById('floating').getAttribute('aria-pressed')`), 'false false');
+    assert.doesNotMatch(shell('dumpsys activity services app.nearo'), /ServiceRecord/);
+    assert.equal(shell('pidof app.nearo:float || true').trim(), '', 'nothing of it runs');
+    await page.run(`document.querySelector('[data-open=settings]').click()`);
+    await sleep(800);
+    shot('1-switch-off');
+    await page.tap('#floating');
+    await until('Android\'s question', () => !onTop(), 15_000);
+    await sleep(1500);
+    shot('1-question');
+    shell('appops set app.nearo SYSTEM_ALERT_WINDOW allow');
+    shell('input keyevent 4');
+    await until('Nearo again', () => onTop() || void shell('input keyevent 4'), 15_000);
+    await until('on', () => page.run(`document.getElementById('floating').getAttribute('aria-pressed') === 'true'`), 10_000);
+    shot('1-switch-on');
+    assert.ok(!room()?.shown, 'not over Nearo itself');
+  });
+  await part('floats over another app with what the other one really does', async () => {
+    await dialer();
+    await until('the picture', () => /NearoFloat: picture/.test(log()), 60_000);
+    await until('the connection', () => /NearoFloat: connected/.test(log()), 20_000);
+    await sleep(1500);
+    assert.equal(windows().length, 1);
+    shot('2-eats');
+    const before = (log().match(/NearoFloat: picture/g) ?? []).length;
+    does('sleep');
+    await until('another picture', () => (log().match(/NearoFloat: picture/g) ?? []).length > before, 30_000);
+    await sleep(700);
+    shot('2-sleeps');
+  });
+  await part('drags', async () => {
+    const before = room(), [x, y] = middle(before);
+    shell(`input swipe ${x} ${y} ${x - 150} ${y - 300} 600`);
+    await sleep(700);
+    const after = room();
+    assert.ok(Math.abs(after.left - before.left + 150) < 12 && Math.abs(after.top - before.top + 300) < 12, JSON.stringify([before, after]));
+    assert.equal(windows().length, 1, 'the ✕ is gone again');
+  });
+  await part('a tap opens the card, a tap elsewhere closes it', async () => {
+    await openCard();
+    shot('3-card');
+    await closeCard();
+    await openCard();
+    await tap(...middle(room()));
+    assert.equal(windows().length, 1, 'a second tap on the room closes it too');
+  });
+  await part('a status and a wave reach the other one, and theirs come back', async () => {
+    await openCard();
+    await press('Cook');
+    await until('the status', () => presence().friend?.status === 'cook', 10_000);
+    await until('it on the page too', () => page.run(`JSON.parse(localStorage.getItem('body-doubling:/r/${home}')).status === 'cook'`), 10_000).catch(error => console.log('the page sleeps behind other apps:', error.message));
+    await press('Wave');
+    await until('the wave', () => heard.some(message => message.type === 'react' && message.kind === 'wave'), 10_000);
+    await closeCard();
+    await sleep(5500);
+    say({ react: 'heart' });
+    await until('the heart', () => /bubble \d ❤/.test(log()), 10_000);
+    shot('4-heart');
+  });
+  await part('during a focus the card shows until when', async () => {
+    does('here', Date.now() + 20 * 60_000);
+    await openCard();
+    await sleep(1500);
+    shot('4-friend-focuses');
+    await closeCard();
+  });
+  await part('looks, turning, size and opacity', async () => {
+    await openCard();
+    await press('Settings');
+    shot('5-more');
+    for (const [name, key] of [['Cabin', 'cabin'], ['Just us', 'duo'], ['No walls', 'floor']]) {
+      await press(name);
+      assert.match(settings(), new RegExp(`name="look">${key}<`));
+    }
+    await press('Turn right');
+    assert.match(settings(), /angle-floor" value="1"/);
+    const before = room();
+    for (const name of ['Size', 'Opacity']) {
+      const bar = find(name, 'class="android.widget.SeekBar"[^>]*');
+      await tap(Math.round(bar.left + (bar.right - bar.left) * .6), middle(bar)[1]);
+    }
+    const after = room();
+    assert.ok(after.width > before.width + 20, JSON.stringify([before, after]));
+    assert.ok(after.alpha > .4 && after.alpha < .9, 'alpha ' + after.alpha);
+  });
+  await part('the live room takes over from the picture, and back', async () => {
+    await press('Live 3D');
+    await until('the live room', () => /NearoFloat: drawn/.test(log()), 60_000);
+    does('eat');
+    await until('news in it', () => /heard scene .*/.test(log()), 10_000);
+    await sleep(700);
+    shot('6-live');
+    await press('Power saving');
+    await sleep(1500);
+    assert.match(settings(), /name="saver" value="true"/);
+  });
+  await part('tap through reaches the app behind', async () => {
+    await press('Tap through');
+    assert.equal(windows().length, 1);
+    assert.equal(room().touchable, false);
+    assert.ok(room().alpha <= .8);
+    shell('logcat -c');
+    await tap(...middle(room()));
+    await sleep(1500);
+    assert.doesNotMatch(shell('logcat -d'), /Untrusted touch/);
+    // The notification's button; the service is not open to other apps, so root presses it here.
+    adb('root'); await sleep(2000); adb('wait-for-device'); adb('reverse', 'tcp:3000', 'tcp:3000');
+    shell('am start-foreground-service -n app.nearo/.FloatService -a touch');
+    await until('touch again', () => room().touchable);
+  });
+  await part('rests while the screen is off, and its owner stays', async () => {
+    shell('logcat -c');
+    shell('input keyevent 223');
+    await until('sleep', () => /NearoFloat: asleep/.test(log()), 15_000);
+    await sleep(1500);
+    assert.equal(presence().friend?.online, true, 'still here for the other one');
+    shell('input keyevent 224');
+    shell('wm dismiss-keyguard');
+    await until('awake', () => /NearoFloat: awake[^]*connected/.test(log()), 30_000);
+    assert.ok(room().shown);
+  });
+  await part('makes way for Nearo and comes back', async () => {
+    await openCard();
+    await press('Open Nearo');
+    await until('Nearo', onTop, 15_000);
+    await until('no window over it', () => !room()?.shown, 10_000);
+    await dialer();
+  });
+  await part('comes back after an update of the app', async () => {
+    page.close();
+    adb('install', '-r', apk);
+    await until('the room again', () => room()?.shown, 30_000);
+  });
+  console.log(/TOTAL PSS:.*/.exec(shell('dumpsys meminfo app.nearo:float'))?.[0]);
+  await part('dropping it on the ✕ switches it off', async () => {
+    const [x, y] = middle(room()), to = [270, Math.round(1204 - 110 * 220 / 160)];
+    shell(`input swipe ${x} ${y} ${to[0]} ${to[1]} 900`);
+    await until('no window', () => windows().length === 0);
+    assert.doesNotMatch(shell('dumpsys activity services app.nearo'), /ServiceRecord/);
+    shell('am start -W -n app.nearo/.MainActivity');
+    page = await connect();
+    await until('off in the settings', () => page.run(`!document.getElementById('floating').hidden && document.getElementById('floating').getAttribute('aria-pressed') === 'false'`));
+    shell('input keyevent 3');
+    await sleep(2500);
+    assert.equal(windows().length, 0, 'and it stays off');
+  });
+} catch (error) {
+  failures.push('the check itself');
+  console.log(error.stack);
+  try { shot('failed'); } catch { /* the emulator is gone */ }
+}
+try { console.log(adb('logcat', '-d').split('\n').filter(line => /NearoFloat|AndroidRuntime|nearo.*(died|crash|Killing|denied|not allowed|service)/i.test(line)).slice(-80).map(line => line.slice(0, 300)).join('\n')); } catch { /* the emulator is gone */ }
+console.log(failures.length ? 'failed: ' + failures.join(', ') : 'all fine');
+page?.close();
+friend?.close();
+await Promise.race([server.stop(), sleep(5000)]);
+app.remove();
+process.exit(failures.length ? 1 : 0);

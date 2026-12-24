@@ -113,9 +113,9 @@ function roomStatus(query) {
     let found = null;
     for (const [id, person] of rooms.get(code) ?? []) {
       if (id === self) continue;
-      if (!devices(person).length && !(person.away && person.end > now)) continue;
-      if (!found || (devices(person).length && !found.online)) {
-        found = { ...turnOf(person), away: Boolean(person.away), online: devices(person).length > 0, name: person.name ?? '', ...statusOf(person) };
+      if (!visible(person, now)) continue;
+      if (!found || (online(person, now) && !found.online)) {
+        found = { ...turnOf(person), away: Boolean(person.away), online: online(person, now), name: person.name ?? '', ...statusOf(person) };
       }
     }
     result[code] = found;
@@ -617,7 +617,7 @@ server.on('upgrade', async (request, socket, head) => {
   const origin = request.headers.origin;
   if (origin && URL.parse(origin)?.host !== request.headers.host) return socket.destroy();
   const phone = url.searchParams.get('phone') === '1';
-  const desk = url.searchParams.get('desk') === '1';
+  const place = url.searchParams.get('desk') === '1' ? 'desk' : url.searchParams.get('float') === '1' ? 'float' : 'ws';
   // A home only opens for the people who live there. A browser cannot add a
   // header here, so the page sends its token as a second subprotocol.
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
@@ -634,7 +634,7 @@ server.on('upgrade', async (request, socket, head) => {
       ws.on('error', () => {});
       return residents.length ? ws.close(4006, 'Private home') : ws.close(4007, 'Pairing ended');
     }
-    join(ws, room, id, phone, account, Boolean(residents), desk, saved, decor);
+    join(ws, room, id, phone, account, Boolean(residents), place, saved, decor);
   });
 });
 
@@ -642,11 +642,16 @@ function send(ws, data) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
 }
 
-// Someone is here through a page (ws), the small room on their desktop (desk), or both at once.
-const devices = person => [person.ws, person.desk].filter(Boolean);
+// Someone is here through a page (ws), the small room on their desktop (desk) or
+// floating on their phone (float), or several of them at once.
+const devices = person => [person.ws, person.desk, person.float].filter(Boolean);
+// The floating room rests whenever the phone's screen is off. They stay for a while, so
+// that a friend doesn't see them come and go each time they look at their phone.
+const floatRests = Number(process.env.FLOAT_RESTS || 10 * 60_000);
+const online = (person, now) => devices(person).length > 0 || Boolean(person.floats && now - person.seen < floatRests);
 
 // A phone that left mid-focus often loses its socket; keep showing it until focus ends.
-const visible = (person, now) => person.ws || person.desk || (person.away && person.end > now);
+const visible = (person, now) => online(person, now) || (person.away && person.end > now);
 
 function broadcast(room) {
   const people = [...room.values()];
@@ -661,13 +666,13 @@ function broadcast(room) {
       decor: room.decor,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: devices(friend).length > 0, name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
         : null,
       left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
     if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk) }); // so the page can call it up
-    // The desktop shows what they chose on the page, so it also hears about themselves.
-    if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
+    // The small rooms show what they chose on the page, so they also hear about themselves.
+    for (const small of [person.desk, person.float]) if (small) send(small, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
   }
 }
 
@@ -705,7 +710,7 @@ function closeRoom(code, reason, words, matches = () => true) {
     room.delete(id);
     said.get(code)?.delete(id);
     const open = devices(person);
-    person.ws = person.desk = null;
+    person.ws = person.desk = person.float = null;
     for (const ws of open) ws.close(reason, words);
   }
   if (room.size) broadcast(room);
@@ -733,10 +738,11 @@ function tellLook(account, saved) {
 const tellPairing = accounts => tell(accounts, 'pairing');
 
 // account is null without one; closed is true for a home.
-// desk is true for the desktop program, which shares the seat with an open page instead of taking it over.
+// place is ws for a page, desk for the desktop program and float for the phone's floating room; those two
+// share the seat with an open page instead of taking it over.
 // saved is what the account wears, or null: then the page says what to show.
 // decor is how the home is furnished, as last saved.
-function join(ws, code, id, phone, account, closed, desk, saved, decor) {
+function join(ws, code, id, phone, account, closed, place, saved, decor) {
   if (!rooms.has(code)) {
     if (rooms.size >= maxRooms) {
       ws.on('error', () => {});
@@ -757,24 +763,25 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
   }
   const taken = new Set([...room.values()].map(other => other.seat));
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
-  const place = desk ? 'desk' : 'ws', previous = person[place];
+  const small = place !== 'ws', previous = person[place];
   person[place] = ws;
+  if (place === 'float') person.floats = true;
   Object.assign(person, { id, code, account, saved });
   if (saved) person.look = cleanLook(saved);
   said.get(code)?.delete(id);
-  if (!desk) {
+  if (!small) {
     person.phone = phone;
     person.away = false;
   }
   room.set(id, person);
   previous?.close(4004, 'Opened in another tab');
-  if (saved && !desk) send(ws, { type: 'look', look: saved }); // it may have missed a change
+  if (saved && !small) send(ws, { type: 'look', look: saved }); // it may have missed a change
   ws.alive = true;
   ws.on('error', () => ws.terminate());
   ws.on('pong', () => { ws.alive = true; });
-  // What was chosen on the desktop goes to the page, and a page that opens meanwhile starts with it.
+  // What was chosen in a small room goes to the page, and a page that opens meanwhile starts with it.
   const tellPage = () => { if (person.ws) send(person.ws, { type: 'set', ...turnOf(person), ...statusOf(person) }); };
-  let follows = !desk && Boolean(person.desk) && person.status !== undefined;
+  let follows = !small && Boolean(person.desk || person.float) && person.status !== undefined;
   ws.on('message', bytes => {
     if (person[place] !== ws) return;
     let message;
@@ -786,7 +793,9 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
       if (now - (person.reacted ?? 0) < 2000) return;
       person.reacted = now;
       for (const other of room.values()) {
-        if (other !== person) for (const device of devices(other)) send(device, { type: 'react', kind });
+        if (other === person) continue;
+        for (const device of devices(other)) send(device, { type: 'react', kind });
+        if (!devices(other).length && other.floats) other.missed = kind; // for when they look at their phone again
       }
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
       return;
@@ -796,7 +805,7 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     const turn = cleanTurn(message, Date.now());
     if (!turn) return;
     if (typeof away !== 'boolean') return;
-    if (desk) {
+    if (small) {
       // A program from before the rhythms sends only the end, which may be of a turn that it did not start.
       if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
       Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
@@ -822,16 +831,19 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     follows = false;
     broadcast(room);
   });
-  ws.on('close', () => {
+  ws.on('close', reason => {
     if (person[place] !== ws) return;
     person[place] = null;
     person.seen = Date.now();
+    if (place === 'float' && reason === 4000) person.floats = false; // switched off
     // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.
-    if (!desk && person.phone && person.end > person.seen) person.away = true;
-    if (!devices(person).length) remember(code, id, person);
+    if (!small && person.phone && person.end > person.seen) person.away = true;
+    if (!online(person, person.seen)) remember(code, id, person);
     broadcast(room);
   });
   broadcast(room);
+  if (small && person.missed) send(ws, { type: 'react', kind: person.missed });
+  person.missed = null;
 }
 
 setInterval(() => {
@@ -842,8 +854,14 @@ setInterval(() => {
       ws.ping();
     }
   }
+  const now = Date.now();
   for (const [code, room] of rooms) {
     for (const [id, person] of room) {
+      if (person.floats && !online(person, now)) {
+        person.floats = false;
+        remember(code, id, person);
+        broadcast(room);
+      }
       if (!devices(person).length && Date.now() - person.seen > 60 * 60 * 1000) room.delete(id);
     }
     if (!room.size) rooms.delete(code);

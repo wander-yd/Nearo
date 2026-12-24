@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
   private FrameLayout root;
   private WebView web;
   private Music music;
+  private Floating floating;
   private LinearLayout cover;
   private TextView message;
   private Button retry;
@@ -77,8 +78,8 @@ public class MainActivity extends Activity {
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
     // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
-    // from 4 on, pausing other music apps.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/4");
+    // from 4 on, pausing other music apps; from 5 on, the room over other apps.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/5");
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
     // Fingerprint sign-in; the site vouches for this app in assetlinks.json.
@@ -86,6 +87,7 @@ public class MainActivity extends Activity {
       WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
     }
     music = new Music(this, web, getString(R.string.site));
+    floating = new Floating(this, web, getString(R.string.site));
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());
     root.addView(web);
@@ -276,6 +278,7 @@ public class MainActivity extends Activity {
     super.onStart();
     visible = true;
     TimerEnd.cancel(this);
+    floating.inside();
     Update.check(this);
     Intent question = Update.takeQuestion();
     if (question != null) startActivity(question);
@@ -287,6 +290,7 @@ public class MainActivity extends Activity {
     super.onStop();
     visible = false;
     Log.i("Nearo", "Off screen");
+    if (picking == null) floating.outside(); // not over the camera or the music picker
     if (web == null || web.getUrl() == null || !isNearo(Uri.parse(web.getUrl()))) return;
     web.evaluateJavascript(TIMER_END, value -> {
       Log.i("Nearo", "Timer ends at " + value);

@@ -1,6 +1,7 @@
-package app.nearo.floating;
+package app.nearo;
 
 import android.annotation.SuppressLint;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -21,6 +22,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
@@ -30,20 +32,30 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
+import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import java.io.File;
+import java.util.Calendar;
+import java.util.Map;
 
 /**
  * The room over other apps: drag to move, pinch to size, tap for the card, drop on the ✕ to close.
- * Everything stops while the screen is off.
+ * It shows what Nearo says both people do (FloatLink.java). Everything stops, the connection too, while the
+ * phone is locked or Nearo itself is open. Switched on and off by Floating.java.
  */
 public class FloatService extends Service {
   static final int SMALLEST = 80, LARGEST = 360; // dp for the whole room's width
   private static final int NORMAL = 232; // that width in room pixels; the two people alone are less wide
   private static final double STEP = Math.PI / 20;
+  static final String SHOW = "show", HIDE = "hide", OFF = "off";
   private static final String TOUCH_AGAIN = "touch";
+  private static final int NOTICE = 7; // TimerEnd has 1
+  private static final long ROOM_AGE = 6 * 3600_000; // how often to ask for a newer room
+  private static final Map<String, String> REACTIONS = Map.of("wave", "👋", "heart", "❤️", "drink", "☕", "surprised", "❗");
 
-  String look, status;
+  FloatLink link;
+  String look;
   boolean saver;
   int size, opacity;
   private boolean through;
@@ -54,38 +66,62 @@ public class FloatService extends Service {
   private WindowManager manager;
   private LayoutParams place;
   private FrameLayout room;
-  private SheetView sheet;
-  private LiveView live;
-  private Card card;
+  private FloatRoom files;
+  private FloatPicture sheet;
+  private FloatPage live, painter; // painter draws the next picture for power saving
+  private boolean liveDrawn, renewing;
+  private int[] heads; // of the live room
+  private String shown = "", painting, cannot; // the scene on the screen, the picture being drawn, the one that failed
+  private long renewed;
+  private TextView bubble;
+  private FloatCard card;
   private long cardClosed;
   private View bin;
-  private String time = "";
-  private boolean asleep;
+  private boolean asleep = true, inside; // inside: Nearo itself is open
   private final Handler clock = new Handler(Looper.getMainLooper());
   private final Runnable minute = new Runnable() {
     @Override public void run() {
-      if (!Scenes.time().equals(time)) showStatus();
-      clock.postDelayed(this, 60_000);
+      clock.removeCallbacks(this);
+      link.letGo();
+      showScene();
+      if (card != null) card.refresh();
+      long turn = link.nextTurn() - System.currentTimeMillis();
+      clock.postDelayed(this, turn > 0 ? Math.min(turn + 200, 60_000) : 60_000);
     }
   };
   private final BroadcastReceiver screen = new BroadcastReceiver() {
-    @Override public void onReceive(Context context, Intent intent) { sleep(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())); }
+    @Override public void onReceive(Context context, Intent intent) { settle(); }
   };
 
   @Override public IBinder onBind(Intent intent) { return null; }
 
+  @Override public void onCreate() {
+    super.onCreate();
+    WebView.setDataDirectorySuffix("float"); // this process has its own
+  }
+
   @Override public int onStartCommand(Intent intent, int flags, int id) {
-    notice();
-    if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY; }
+    String wish = intent == null ? "" : String.valueOf(intent.getAction()); // null: Android started it again
+    if (!wish.equals(OFF)) notice();
+    if (!Floating.isOn(this)) { end(); return START_NOT_STICKY; }
     if (room == null) begin();
-    else if (intent != null && TOUCH_AGAIN.equals(intent.getAction())) { through = false; apply(); notice(); }
+    if (wish.equals(SHOW) || wish.equals(HIDE)) prefs.edit().putBoolean("inside", inside = wish.equals(HIDE)).apply();
+    if (wish.equals(TOUCH_AGAIN)) { through = false; apply(); notice(); }
+    settle();
     return START_STICKY;
+  }
+
+  /** Switched off. Nearo's settings switch it on again. */
+  void end() {
+    Floating.switchOff(this);
+    if (link != null) link.close(4000);
+    stopSelf();
   }
 
   private void begin() {
     prefs = getSharedPreferences("float", MODE_PRIVATE);
     look = prefs.getString("look", "floor");
-    status = prefs.getString("status", "focus");
+    inside = prefs.getBoolean("inside", false);
     saver = prefs.getBoolean("saver", true);
     size = prefs.getInt("size", 170);
     opacity = prefs.getInt("opacity", 100);
@@ -95,21 +131,23 @@ public class FloatService extends Service {
     manager = windows.getSystemService(WindowManager.class);
     room = new Room(windows);
     room.setContentDescription("Nearo");
-    sheet = new SheetView(windows);
+    sheet = new FloatPicture(windows);
+    files = new FloatRoom(this);
+    link = new FloatLink(this, new People());
     room.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
     place = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL);
     Rect whole = bounds();
     x = prefs.getInt("x", whole.width() - px(size) - px(8));
     y = prefs.getInt("y", whole.height() - px(size) - px(120));
-    showSheet();
-    if (!saver) openLive();
+    room.setVisibility(View.GONE);
     keepOnScreen();
     fit();
     manager.addView(room, place);
+    sheet.turnTo(angle);
     IntentFilter changes = new IntentFilter(Intent.ACTION_SCREEN_OFF);
     changes.addAction(Intent.ACTION_SCREEN_ON);
+    changes.addAction(Intent.ACTION_USER_PRESENT);
     registerReceiver(screen, changes);
-    clock.postDelayed(minute, 60_000);
   }
 
   private LayoutParams window(int flags) {
@@ -129,6 +167,8 @@ public class FloatService extends Service {
       closeCard();
       showBin(false);
       closeLive();
+      closePainter();
+      link.close(1000);
       manager.removeView(room);
       room = null;
     }
@@ -140,23 +180,17 @@ public class FloatService extends Service {
     look = next;
     angle = prefs.getInt("angle-" + look, look.equals("duo") ? 5 : 0);
     prefs.edit().putString("look", look).apply();
+    sheet.turnTo(angle);
     closeLive();
-    showSheet();
-    if (!saver) openLive();
-    apply();
+    showScene();
   }
 
   void setSaver(boolean next) {
     if (saver == next) return;
     saver = next;
     prefs.edit().putBoolean("saver", saver).apply();
-    if (saver) { closeLive(); showSheet(); apply(); } else openLive();
-  }
-
-  void setStatus(String next) {
-    status = next;
-    prefs.edit().putString("status", status).apply();
-    showStatus();
+    if (saver) closeLive();
+    showScene();
   }
 
   void setSize(int next) { size = Math.max(SMALLEST, Math.min(LARGEST, next)); prefs.edit().putInt("size", size).apply(); apply(); }
@@ -167,59 +201,202 @@ public class FloatService extends Service {
     angle += steps;
     prefs.edit().putInt("angle-" + look, angle).apply();
     if (live != null) live.say("turn " + steps * STEP);
-    if (sheet.getVisibility() == View.VISIBLE) showSheet();
+    sheet.turnTo(angle);
   }
 
   /** Taps go to what is behind, until the notification's button brings them back. */
   void tapThrough() { through = true; closeCard(); apply(); notice(); }
 
+  /** A second tap within a few seconds does nothing, as on the site. */
+  void react(String kind) { link.react(kind); }
+
+  void openNearo() {
+    closeCard();
+    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+  }
+
   // ---- what is shown
-  private void showSheet() {
-    time = Scenes.time();
-    sheet.setVisibility(View.VISIBLE);
-    sheet.show(look + "-" + time + "-" + status, angle);
-    if (sheet.roomWidth() > 0) { roomWidth = sheet.roomWidth(); roomHeight = sheet.roomHeight(); }
+  private class People implements FloatLink.Owner {
+    @Override public void changed() { if (!asleep) minute.run(); }
+    @Override public void signedOut() { end(); }
+
+    @Override public void reacted(int seat, String kind) {
+      if (asleep || !REACTIONS.containsKey(kind)) return;
+      if (live != null) live.say("react " + seat + " " + kind);
+      showBubble(seat, REACTIONS.get(kind));
+    }
   }
 
-  private void showStatus() {
-    if (live != null) live.say("scene " + Scenes.scene(status, time = Scenes.time()));
-    if (sheet.getVisibility() == View.VISIBLE) { showSheet(); apply(); }
+  /** The same hours as the site. */
+  private static String time() {
+    int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+    return hour >= 7 && hour < 17 ? "day" : hour >= 17 && hour < 19 ? "evening" : "night";
   }
 
-  /** The stored picture stays until the live room is drawn. */
-  private void openLive() {
-    live = new LiveView(windows, message -> {
-      Log.i("NearoFloat", message.length() > 60 ? message.substring(0, 60) : message);
-      if (live == null) return;
-      String[] words = message.split(" ");
-      if (words[0].equals("size")) { roomWidth = Integer.parseInt(words[1]); roomHeight = Integer.parseInt(words[2]); apply(); }
-      if (words[0].equals("drawn")) { sheet.clear(); sheet.setVisibility(View.GONE); }
-      if (words[0].equals("gone") || words[0].equals("no3d")) { // no memory or no graphics: the stored pictures still work
+  private void showScene() {
+    if (asleep) return;
+    renew();
+    if (files.hash() == null) return; // the icon stays until the site has answered
+    String scene = link.scene(time());
+    if (saver) { showPicture(scene); return; }
+    if (live == null) openLive(scene);
+    else if (!scene.equals(shown)) live.say("scene " + scene);
+    shown = scene;
+  }
+
+  /** The picture on the screen stays until the next one is drawn. */
+  private void showPicture(String scene) {
+    String key = files.key(look, scene);
+    File file = files.picture(key);
+    if (file.exists()) {
+      if (sheet.show(file, key)) {
+        file.setLastModified(System.currentTimeMillis());
+        roomWidth = sheet.roomWidth();
+        roomHeight = sheet.roomHeight();
+        apply();
+        return;
+      }
+      file.delete();
+    }
+    if (painter != null || key.equals(cannot)) return; // when that one is done this is asked again
+    painting = key;
+    painter = new FloatPage(windows, files, this::heard);
+    room.addView(painter, 0, new FrameLayout.LayoutParams(1, 1));
+    painter.draw(look, scene, key);
+    clock.postDelayed(tooSlow, 60_000);
+  }
+
+  private final Runnable tooSlow = () -> heard(painter, "failed too slow");
+
+  private void openLive(String scene) {
+    closePainter();
+    liveDrawn = false;
+    live = new FloatPage(windows, files, this::heard);
+    room.addView(live, 0, new FrameLayout.LayoutParams(-1, -1));
+    live.live(look, scene, Math.PI / 4 + angle * STEP);
+  }
+
+  /** What the room's page says; see desktop/page/desk.js. */
+  private void heard(FloatPage page, String message) {
+    if (page == null || (page != live && page != painter)) return; // already closed
+    String[] words = message.split(" ", 3);
+    if (!words[0].equals("mask") && !words[0].equals("heads")) Log.i("NearoFloat", message.length() > 90 ? message.substring(0, 90) : message);
+    if (page == painter) {
+      boolean stored = words[0].equals("picture") && words.length == 3 && files.store(words[1], words[2]);
+      if (!stored && !words[0].equals("failed") && !words[0].equals("picture")) return;
+      if (!stored) cannot = painting;
+      closePainter();
+      showScene();
+      return;
+    }
+    switch (words[0]) {
+      case "size" -> { roomWidth = Integer.parseInt(words[1]); roomHeight = Integer.parseInt(words[2]); apply(); }
+      case "heads" -> {
+        String[] at = message.split(" ");
+        heads = new int[4];
+        for (int i = 0; i < 4; i++) heads[i] = Integer.parseInt(at[i + 1]);
+      }
+      case "drawn" -> { liveDrawn = true; sheet.clear(); sheet.setVisibility(View.GONE); files.rest(); }
+      case "failed", "failed:" -> { // no memory or no graphics: the pictures may still work
+        if (liveDrawn && words[0].equals("failed")) return; // something small, in a room that works
         setSaver(true);
         if (card != null) card.refresh();
       }
-    });
-    room.addView(live, 0, new FrameLayout.LayoutParams(-1, -1));
-    live.open(look, Scenes.scene(status, Scenes.time()), Math.PI / 4 + angle * STEP);
+      default -> { }
+    }
   }
 
   private void closeLive() {
     if (live == null) return;
-    LiveView old = live;
+    FloatPage old = live;
     live = null;
+    heads = null;
+    shown = "";
+    sheet.setVisibility(View.VISIBLE);
     room.removeView(old);
     old.destroy();
   }
 
-  private void sleep(boolean now) {
+  private void closePainter() {
+    clock.removeCallbacks(tooSlow);
+    if (painter == null) return;
+    FloatPage old = painter;
+    painter = null;
+    room.removeView(old);
+    old.destroy();
+    files.rest();
+  }
+
+  /** The site may have a newer room, with new people or furniture. */
+  private void renew() {
+    long now = SystemClock.elapsedRealtime();
+    if (renewing || (renewed > 0 && now - renewed < (files.hash() == null ? 50_000 : ROOM_AGE))) return;
+    renewing = true;
+    renewed = now;
+    new Thread(() -> {
+      boolean another = files.renew(getString(R.string.site));
+      clock.post(() -> {
+        renewing = false;
+        if (room == null || !another) return;
+        cannot = null;
+        closeLive();
+        closePainter();
+        showScene();
+      });
+    }).start();
+  }
+
+  /** An emoji over someone's head, for a moment. */
+  private void showBubble(int seat, String emoji) {
+    hideBubble.run();
+    int[] at = live != null && heads != null ? new int[] { heads[seat * 2], heads[seat * 2 + 1] } : sheet.head(seat);
+    if (at == null) at = new int[] { roomWidth * (seat + 1) / 3, roomHeight / 4 };
+    bubble = new TextView(windows);
+    bubble.setText(emoji);
+    bubble.setTextSize(15);
+    bubble.setGravity(Gravity.CENTER);
+    GradientDrawable paper = new GradientDrawable();
+    paper.setShape(GradientDrawable.OVAL);
+    paper.setColor(0xfffff6e4);
+    bubble.setBackground(paper);
+    int size = px(28), x = place.width * at[0] / roomWidth - size / 2, y = place.height * at[1] / roomHeight - size;
+    FrameLayout.LayoutParams spot = new FrameLayout.LayoutParams(size, size);
+    spot.leftMargin = Math.max(0, Math.min(place.width - size, x));
+    spot.topMargin = Math.max(0, Math.min(place.height - size, y));
+    room.addView(bubble, spot);
+    clock.postDelayed(hideBubble, 5000);
+    Log.i("NearoFloat", "bubble " + seat + " " + emoji);
+  }
+
+  private final Runnable hideBubble = new Runnable() {
+    @Override public void run() {
+      clock.removeCallbacks(this);
+      if (bubble != null) room.removeView(bubble);
+      bubble = null;
+    }
+  };
+
+  /** Asleep or awake, as the phone and Nearo are. */
+  private void settle() {
+    boolean now = inside || !getSystemService(PowerManager.class).isInteractive() || getSystemService(KeyguardManager.class).isKeyguardLocked();
     if (asleep == now) return;
     asleep = now;
-    if (now) closeCard();
-    room.setVisibility(now ? View.GONE : View.VISIBLE);
-    if (live != null) { if (now) live.onPause(); else live.onResume(); }
-    clock.removeCallbacks(minute);
-    if (!now) minute.run();
     Log.i("NearoFloat", now ? "asleep" : "awake");
+    if (now) {
+      closeCard();
+      hideBubble.run();
+      closePainter();
+      clock.removeCallbacks(minute);
+      link.close(1000);
+    }
+    room.setVisibility(now ? View.GONE : View.VISIBLE);
+    if (live != null) {
+      if (now) { live.onPause(); live.pauseTimers(); } else { live.resumeTimers(); live.onResume(); }
+    }
+    if (now) return;
+    cannot = null;
+    link.open(Floating.token(this));
+    minute.run();
   }
 
   // ---- where it is
@@ -308,7 +485,7 @@ public class FloatService extends Service {
         case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           boolean drop = moved && !pinching && event.getActionMasked() == MotionEvent.ACTION_UP && overBin(event);
           showBin(false);
-          if (drop) { stopSelf(); return true; }
+          if (drop) { end(); return true; }
           if (moved || pinching) {
             if (!pinching && event.getActionMasked() == MotionEvent.ACTION_UP) follow(event); // a quick flick ends past its last move
             keepOnScreen();
@@ -368,7 +545,14 @@ public class FloatService extends Service {
 
   // ---- the card
   private void openCard() {
-    card = new Card(windows, this, this::closeCard);
+    card = new FloatCard(windows, this, this::closeCard);
+    manager.addView(card, cardPlace());
+  }
+
+  /** The card has got another height. */
+  void moveCard() { if (card != null) manager.updateViewLayout(card, cardPlace()); }
+
+  private LayoutParams cardPlace() {
     LayoutParams spot = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL | LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
     Rect whole = bounds();
     spot.width = Math.min(px(300), whole.width() - px(16));
@@ -377,7 +561,7 @@ public class FloatService extends Service {
     spot.x = Math.max(px(8), Math.min(whole.width() - spot.width - px(8), x + place.width / 2 - spot.width / 2));
     int above = y - spot.height - px(8), below = y + place.height + px(8);
     spot.y = above >= px(32) ? above : below + spot.height <= whole.height() - px(48) ? below : px(40);
-    manager.addView(card, spot);
+    return spot;
   }
 
   private void closeCard() {
@@ -388,19 +572,19 @@ public class FloatService extends Service {
   // ---- the notification Android wants while this runs
   private void notice() {
     NotificationManager notices = getSystemService(NotificationManager.class);
-    NotificationChannel quiet = new NotificationChannel("float", "Nearo Float", NotificationManager.IMPORTANCE_LOW);
+    NotificationChannel quiet = new NotificationChannel("float", getString(R.string.float_name), NotificationManager.IMPORTANCE_LOW);
     notices.createNotificationChannel(quiet);
-    PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+    PendingIntent open = PendingIntent.getActivity(this, NOTICE, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
     Notification.Builder notice = new Notification.Builder(this, "float")
       .setSmallIcon(R.drawable.notification)
       .setContentTitle(getString(R.string.float_on))
       .setContentIntent(open)
       .setOngoing(true);
     if (through) {
-      PendingIntent touch = PendingIntent.getService(this, 1, new Intent(this, FloatService.class).setAction(TOUCH_AGAIN), PendingIntent.FLAG_IMMUTABLE);
+      PendingIntent touch = PendingIntent.getService(this, NOTICE, new Intent(this, FloatService.class).setAction(TOUCH_AGAIN), PendingIntent.FLAG_IMMUTABLE);
       notice.setContentIntent(touch).addAction(new Notification.Action.Builder(null, getString(R.string.float_touch), touch).build());
     }
-    if (Build.VERSION.SDK_INT >= 34) startForeground(1, notice.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-    else startForeground(1, notice.build());
+    if (Build.VERSION.SDK_INT >= 34) startForeground(NOTICE, notice.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+    else startForeground(NOTICE, notice.build());
   }
 }
