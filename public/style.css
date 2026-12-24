@@ -48,7 +48,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 
 /* ---- The room page: the cabin fills the screen and the controls float over it, hidden until a tap. */
 #room-view { position: fixed; inset: 0; width: auto; }
-#stage { --panel: #302821; --line: #6d5544; position: absolute; inset: 0; overflow: hidden; background: #0d1230; }
+#stage { --panel: #302821; --line: #6d5544; position: absolute; inset: 0; overflow: hidden; overflow: clip; background: #0d1230; }
 #stage[data-time=evening] { background: #7a4f66; }
 #stage[data-time=day] { background: #cfe3ee; }
 #stage[data-time=day]:is([data-weather=rain], [data-weather=snow]) { background: #9fb0bd; }
