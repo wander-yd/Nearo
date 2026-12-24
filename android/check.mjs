@@ -259,7 +259,7 @@ try {
   await askForMusic('audio/*');
   await until('the picker', () => !onTop(), 20_000);
   await sleep(1500);
-  shell('input keyevent 4');
+  await until('Nearo again', () => onTop() || void shell('input keyevent 4'), 15_000); // back out of each folder first
   await until('the page to hear there is none', () => page.run(`window.songs === 'none'`), 10_000);
   });
   if (!onTop()) { shell('input keyevent 4'); await sleep(1000); }
