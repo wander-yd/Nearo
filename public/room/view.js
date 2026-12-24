@@ -8,7 +8,7 @@ import { atDesk, camera, seats, spotFor, spots, CAT, FULL, SHEET } from './place
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
 export const canvas = document.createElement('canvas');
-const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: false });
+const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true });
 renderer.outputColorSpace = T.LinearSRGBColorSpace;
 renderer.setPixelRatio(1);
 renderer.setClearColor(0, 0);

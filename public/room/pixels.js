@@ -131,7 +131,7 @@ void main(){
     if(same(n0,c)+same(n1,c)+same(n2,c)+same(n3,c)<.5){
       float a=same(n0,n1)+same(n0,n2)+same(n0,n3),b=same(n1,n2)+same(n1,n3);
       if(a>.5&&a>=b)c=n0;else if(b>.5)c=n1;else if(same(n2,n3)>.5)c=n2;}}
-  o=vec4(c.a>0.?c.rgb:bg,1.);
+  o=c.a>0.?vec4(c.rgb,1.):vec4(0.);
 }`;
 
 export const FACE = 64;
