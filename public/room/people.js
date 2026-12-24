@@ -299,8 +299,8 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     if (pose === 'stretch') { const up = Math.min(1, Math.max(0, b * 2 - .6)); reach(-.35 + up * .15, .12 + up * 2, -.75 + up * .7, -.75 + up * 1.05); }
     if (gesture === 'wave') { // the hand goes from side to side four times
       const arm = arms[1 - slot], s = slot ? 1 : -1; // the one people see first
-      arm.upper.rotation.set(-.3, 0, s * 2.15);
-      arm.lower.rotation.set(0, 0, s * (.45 + Math.round(Math.sin(t * TURN * 4)) * .4));
+      arm.upper.rotation.set(-.9, 0, s * 2);
+      arm.lower.rotation.set(0, 0, s * (.1 + Math.round(Math.sin(t * TURN * 4)) * .4));
     }
     if (love) { reach(-1.05, .02, -.75, -.5); love.scale.setScalar(b > 0 ? 1.15 : 1); }
     if (ladle) ladle.position.x = -.45 + Math.round(b * 2) * .06;
