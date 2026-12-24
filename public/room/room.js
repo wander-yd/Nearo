@@ -1,7 +1,7 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
 import { createWalker, strollAt, DRINK } from './walks.js';
-import { camera, objects, overHead, project, spotFor, spots, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
+import { camera, objectBox, objects, overHead, project, spotFor, spots, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 250, WALK = 125; // fire and breathing; someone walking
@@ -101,13 +101,13 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
       top.style.setProperty('--pixel', size * looking.zoom + 'px');
     });
-    const [tx, , ty] = looking.toward;
     for (const thing of things) {
-      const { wall, at, size: [w, h] } = objects[thing.dataset.object], [x, y] = project(looking, at), least = 44; // a finger's width
-      thing.hidden = [tx, ty, -tx, -ty][wall - 1] < .2 || inMini() || Boolean(around());
+      const box = around() || inMini() ? null : objectBox(looking, a, objects[thing.dataset.object]);
+      thing.hidden = !box;
+      if (!box) continue;
       Object.assign(thing.style, {
-        left: wrap.clientWidth / 2 + x * size + 'px', top: wrap.clientHeight / 2 - y * size + 'px',
-        width: Math.max(w * looking.unit * size, least) + 'px', height: Math.max(h * looking.unit * size, least) + 'px',
+        left: (wrap.clientWidth / 2 + (box.left + box.right) / 2 * size).toFixed(1) + 'px', top: (wrap.clientHeight / 2 - (box.top + box.bottom) / 2 * size).toFixed(1) + 'px',
+        width: ((box.right - box.left) * size).toFixed(1) + 'px', height: ((box.top - box.bottom) * size).toFixed(1) + 'px',
       });
     }
     wrap.dataset.drawn = Number(wrap.dataset.drawn || 0) + 1;
