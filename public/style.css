@@ -151,13 +151,13 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .slide input::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; background: #fff3dc; box-shadow: 0 1px 4px #0008; }
 .slide input::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff3dc; }
 /* A pill with one choice lit. */
-.segs { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.segs { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 6px; }
 .sheet .seg-box h3 { margin: 8px 0 6px; }
-.seg { display: flex; width: max-content; padding-bottom: 22px; position: relative; }
+.seg { display: flex; width: max-content; position: relative; }
 .seg::before { content: ''; position: absolute; inset: 0 0 22px; border: 1px solid var(--line); border-radius: 26px; }
-.sheet .seg button { position: relative; width: 46px; min-height: 50px; padding: 0; background: none; color: #c9b8a7; border-radius: 26px; overflow: visible; }
-.seg button .i { width: 42px; height: 42px; padding: 9px; margin: 4px auto; border-radius: 50%; }
-.seg button span { position: absolute; left: 50%; top: 53px; transform: translateX(-50%); font-size: .8125rem; line-height: 1.3; white-space: nowrap; }
+.sheet .seg button { position: relative; min-width: 46px; min-height: 72px; padding: 0 1px; display: grid; justify-items: center; align-content: start; background: none; color: #c9b8a7; border-radius: 26px; overflow: visible; }
+.seg button .i { width: 42px; height: 42px; padding: 9px; margin: 4px 0; border-radius: 50%; }
+.seg button span { margin-top: 3px; font-size: .8125rem; line-height: 1.3; white-space: nowrap; }
 .seg button[aria-pressed=true] { color: #f5e8d5; }
 .seg button[aria-pressed=true] .i { background: #ebc28b; color: #251b15; }
 /* Cards of rows, as in a phone's settings. */
