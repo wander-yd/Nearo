@@ -22,16 +22,19 @@ export const plan = {
 };
 
 // Every spot a person can be on. at: [x, height, y], turn: which way they face.
+// A seat also says how far forward people sit, so their feet reach past its front edge,
+// and how high its top is.
 export const spots = {
-  chair: { at: [1.42, 0, 6.07], turn: Math.PI / 2 },
-  sofaLeft: { at: [5.15, 0, 1.28], turn: 0 },
-  sofaRight: { at: [7.25, 0, 1.28], turn: 0 },
-  deskLeft: { at: [3.95, 0, 7.9], turn: 0 },
-  deskRight: { at: [6.05, 0, 7.9], turn: 0 },
+  chair: { at: [1.42, 0, 6.07], turn: Math.PI / 2, forward: .5, top: .8 },
+  sofaLeft: { at: [5.15, 0, 1.28], turn: 0, forward: .62, top: .92 },
+  sofaRight: { at: [7.25, 0, 1.28], turn: 0, forward: .62, top: .92 },
+  deskLeft: { at: [3.95, 0, 7.9], turn: 0, forward: .35, top: .92 },
+  deskRight: { at: [6.05, 0, 7.9], turn: 0, forward: .35, top: .92 },
   // on their feet, on either side of the pot
   fireLeft: { at: [2.8, 0, 1.2], turn: -.15, standing: true },
   fireRight: { at: [2.7, 0, 3.95], turn: -2.5, standing: true },
 };
+export const CAT = .35; // the cat curls up further back
 // Where each seat's person goes for each pose, so two people never share a spot.
 const goes = [
   { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft' },
@@ -42,7 +45,6 @@ export const atDesk = spot => spot.startsWith('desk');
 
 // What people wear until they pick something themselves.
 export const seats = [{ look: presets.black }, { look: presets.white }];
-export const cushion = .92; // height of every seat
 
 // Pixels per unit of length, before the picture is enlarged.
 const UNIT = 12.4 * Math.sqrt(1.5);
@@ -70,7 +72,7 @@ export function project(view, point) {
 }
 
 // The point just above the head of whoever is there, for the bubble. where: a spot, or a place on the way.
-export function overHead({ at, turn, standing }, who) {
-  const forward = standing ? 0 : .35;
+export function overHead({ at, turn, forward = 0 }, who) {
+  if (who.cat) forward = CAT;
   return [at[0] + Math.sin(turn) * forward, at[1] + (who.cat ? 2.3 : who.look?.hood ? 4 : 3.75), at[2] + Math.cos(turn) * forward];
 }

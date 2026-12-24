@@ -172,12 +172,12 @@ export function person(slot, look, pose, atDesk = false) {
     return a;
   });
   const legs = [1, -1].map(s => {
-    const l = limb(s * .27, 0);
+    const l = limb(s * .27, onFeet(pose) ? 0 : .1); // sitting, the thighs lie on top of the seat
     l.lower.position.y = -.42;
     part(new T.CylinderGeometry(.24, .22, .48, 6), pants, [0, -.2, 0], 'leg' + s, l.upper);
     part(new T.CylinderGeometry(.21, .2, .38, 6), pants, [0, -.13, 0], 'leg' + s, l.lower);
     part(new T.BoxGeometry(.38, .22, .56), shoes, [0, -.39, .08], 'shoe' + s, l.lower);
-    if (!onFeet(pose)) { l.upper.rotation.x = -1.45; l.lower.rotation.x = 1.4; }
+    if (!onFeet(pose)) { l.upper.rotation.x = -1.45; l.lower.rotation.x = atDesk ? 1.4 : .5; } // feet out over the front edge, or down from a stool
     return l;
   });
   const reach = (upper, out, lower, inward) => arms.forEach((a, i) => {

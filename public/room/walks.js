@@ -60,7 +60,7 @@ function nearby(at) {
 
 const standing = spot => Boolean(spots[spot].standing);
 // Where a seated person's middle is, and where they stand in front of the seat.
-const onSeat = spot => { const { at, turn } = spots[spot]; return [at[0] + Math.sin(turn) * .35, at[2] + Math.cos(turn) * .35]; };
+const onSeat = spot => { const { at, turn, forward } = spots[spot]; return [at[0] + Math.sin(turn) * forward, at[2] + Math.cos(turn) * forward]; };
 const doorOf = spot => (standing(spot) ? spot : front[spot] ?? spot);
 
 // Off a seat to the point in front of it (door), or back onto it. low: how high they start.
