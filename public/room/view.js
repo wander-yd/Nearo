@@ -33,7 +33,7 @@ const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, 
 // ---- who sits where
 // Someone standing right at the fire would darken half the room, so the fire's light goes past them.
 const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
-const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
+const sitting = seats.map((seat, i) => ({ spot: group(scene), at: spots[spotFor(i)].at, key: '', who: null }));
 
 // who: { look, pose } for a person, { cat: one of the animals in animals.js, asleep, plans, style } for an animal, or null for an empty chair.
 // where: { at, turn, phase, rise } while they are on their way, else their usual spot for that pose.
@@ -62,7 +62,7 @@ export function seat(index, who, where, blend = false) {
     else place.who.root.position.set(0, who.cat ? .1 : spots[name].top - .8, who.cat ? CAT : spots[name].forward);
     place.spot.add(place.who.root);
     if (place.who.hair) paint.uHair.value[index].setFromColor(new T.Color(place.who.hair));
-    paint.uFringe.value.setComponent(index, place.who.fringe === false ? 0 : 1);
+    paint.uFringe.value[index] = place.who.fringe === false ? 0 : 1;
   }
   return true;
 }
@@ -120,7 +120,7 @@ export function moveAll(s, tick = 0, few = false) {
   return Math.max(...sitting.map((place, i) => {
     const { who, phase, rise, slow, at, turn } = place;
     if (!who) return 0;
-    const other = sitting[1 - i];
+    const other = sitting[i ^ 1]; // the one beside them
     let glance = 0;
     if (other.who) { // half way round to the other one, so the face stays in sight
       const away = Math.atan2(other.at[0] - at[0], other.at[2] - at[2]) - turn;
@@ -149,7 +149,7 @@ const SHINE = [[-4, 1], [-3, 0], [-2, 0], [-1, 0], [-1, -1], [0, -1], [1, -1], [
 const INK = 0x2e1a20, LID = 0xc98a68, IRIS = 0x6b4038, LIP = 0xa5423c, BLUSH = 0xf0907e;
 function stampFace(slot, w, h, size) {
   const data = pixels.face, { who } = sitting[slot], at = { eye: [], cheek: [] };
-  for (let y = 0; y < FACE; y++) data.fill(0, (y * FACE * 2 + slot * FACE) * 4, (y * FACE * 2 + slot * FACE + FACE) * 4);
+  for (let y = 0; y < FACE; y++) data.fill(0, (y * FACE * seats.length + slot * FACE) * 4, (y * FACE * seats.length + slot * FACE + FACE) * 4);
   if (!who?.marks) { paint.uFace.value.set([0, 0, 0, 0], slot * 4); return; }
   middle.set(...who.headAt).applyMatrix4(who.head.matrixWorld);
   for (const [kind, o] of who.marks) {
@@ -170,7 +170,7 @@ function stampFace(slot, w, h, size) {
     for (let b = Math.round(j * size); b < Math.round((j + 1) * size); b++) for (let a = Math.round(i * size); a < Math.round((i + 1) * size); a++) {
       const x = p.x + a - ox, y = p.y - b - oy;
       if (x < 0 || y < 0 || x >= FACE || y >= FACE) continue;
-      data.set([colour >> 16, colour >> 8 & 255, colour & 255, strength], (y * FACE * 2 + slot * FACE + x) * 4);
+      data.set([colour >> 16, colour >> 8 & 255, colour & 255, strength], (y * FACE * seats.length + slot * FACE + x) * 4);
     }
   };
   if (shine?.seen > .2) for (const [i, j] of SHINE) dot(shine, i, j, parseInt(who.highlight.slice(1), 16), 200);
@@ -229,7 +229,7 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   front.position.set(5 + 7.6 * Math.cos(angle + .2), 5.5, 5 + 7.6 * Math.sin(angle + .2));
   sitting.forEach(place => snap(place, unit));
   scene.updateMatrixWorld(true);
-  for (const i of [0, 1]) stampFace(i, w, h, zoom);
+  sitting.forEach((place, i) => stampFace(i, w, h, zoom));
   pixels.tFace.needsUpdate = true;
   paint.uS.value = zoom;
   if (shadows) renderer.shadowMap.needsUpdate = true;
