@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
       }
     });
     setContentView(web);
-    web.loadUrl(PAGE + (getIntent().hasExtra("fast") ? "?fast" : ""));
+    web.loadUrl(PAGE + (getIntent().hasExtra("fast") ? "?" + getIntent().getStringExtra("fast") : ""));
   }
 
   @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {

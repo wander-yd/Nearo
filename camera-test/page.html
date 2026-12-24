@@ -16,5 +16,5 @@ pre{margin:0;text-align:start;font-family:inherit;font-size:15px;line-height:1.6
 <section id="scene"><canvas width="1" height="1"></canvas><div id="seat0-scene" class="person"></div><div id="seat1-scene" class="person"></div></section>
 <video autoplay muted playsinline hidden></video><div id="now"></div>
 <div id="card"><h1>鏡頭測試</h1><p id="hint"></p><button id="go">開始（約 15 分鐘）</button><pre id="out" hidden></pre></div>
-<script>window.roomForce = 'live'; // no stored pictures in here to fall back on
+<script>window.roomForce = location.search.includes('plain') ? 'pictures' : 'live'; // no stored pictures in here to fall back on
 /*PAGE*/</script></body></html>

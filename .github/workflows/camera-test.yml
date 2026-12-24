@@ -9,7 +9,11 @@ on:
 jobs:
   phone:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: # drawing in 3D without a graphics chip can be too much for the pretend phone
+        room: [fast, fast-plain]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,13 +27,15 @@ jobs:
         working-directory: camera-test/phone
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 7
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_5
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-front emulated -camera-back emulated
-          script: sh camera-test/phone/check.sh test-output/phone.apk
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          ram-size: 4096M
+          script: sh camera-test/phone/check.sh test-output/phone.apk ${{ matrix.room }}
       - name: Print the app and the pictures
         if: always()
         run: for file in test-output/*; do echo "BEGIN $(basename "$file")"; base64 -w 4000 "$file"; echo "END"; done

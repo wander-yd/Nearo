@@ -4,7 +4,7 @@
 import { createRoom, seats } from '../public/room/room.js';
 
 const $ = id => document.getElementById(id), video = document.querySelector('video'), scene = $('scene');
-const fast = location.search === '?fast', LONG = fast ? 12 : 300, SKIP = fast ? 4 : 90; // seconds; the start of each part is left out
+const fast = location.search.startsWith('?fast'), LONG = fast ? 12 : 300, SKIP = fast ? 4 : 90; // seconds; the start of each part is left out
 const parts = [
   { name: '只有小屋' },
   { name: '小屋＋小畫面', key: 'small', width: 320, height: 240, fps: 15, kbps: 250 },
