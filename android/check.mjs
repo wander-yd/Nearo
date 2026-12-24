@@ -72,6 +72,11 @@ writeFileSync(index, readFileSync(index, 'utf8').replace('<script type="module"'
 const server = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
 let page;
 try {
+  // Root only to move the clock: nobody waits 25 minutes here.
+  adb('root');
+  await sleep(2000);
+  adb('wait-for-device');
+  shell('settings put global auto_time 0');
   adb('reverse', 'tcp:3000', 'tcp:3000');
   for (const name of ['com.android.chrome', 'org.chromium.webview_shell']) { try { shell('pm disable-user --user 0 ' + name); } catch {} }
   const browsers = shell('cmd package query-activities -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com');
@@ -144,6 +149,7 @@ try {
   });
   await page.run(`localStorage.setItem('nearo:album', 'kept')`);
 
+  try {
   await part('a locked, sleeping phone still tells that the timer ended', async () => {
   const focusing = () => page.run(`JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end > Date.now()`);
   await page.tap('#start'); // the first tap may only bring the buttons back
@@ -151,10 +157,11 @@ try {
   await until('focus', focusing, 10_000);
   await sleep(1500);
   console.log('screen kept on while focusing:', /KEEP_SCREEN_ON/.test(shell('dumpsys window windows')));
-  await page.run(`(() => { const k = 'body-doubling:' + location.pathname, v = JSON.parse(localStorage.getItem(k)); v.end = Date.now() + 20000; localStorage.setItem(k, JSON.stringify(v)); })()`);
   shell('input keyevent 223'); // screen off
   await until('the alarm to be set', () => /app\.nearo/.test(shell('dumpsys alarm')), 10_000);
+  console.log('next alarm:', shell('dumpsys alarm | grep -A4 "Next alarm clock"').trim());
   shell('dumpsys deviceidle force-idle');
+  shell('cmd alarm set-time ' + (Date.now() + 24.9 * 60_000)); // almost the end of the 25 minutes
   await until('the notification', () => /NotificationRecord.*app\.nearo/.test(shell('dumpsys notification --noredact')), 40_000);
   shell('dumpsys deviceidle unforce');
   shell('input keyevent 224');
@@ -165,6 +172,12 @@ try {
   shell('am start -n app.nearo/.MainActivity');
   await until('the notification to go away', () => !/NotificationRecord.*app\.nearo/.test(shell('dumpsys notification --noredact')), 10_000);
   });
+  } finally {
+    shell('dumpsys deviceidle unforce');
+    shell('cmd alarm set-time ' + Date.now());
+    shell('input keyevent 224');
+    shell('wm dismiss-keyguard');
+  }
 
   // The site changes: the open app shows it by itself. The app has a new version: it installs itself.
   page.close();
