@@ -616,6 +616,7 @@ static void hearNews(const wstring &text) {
   else if (type == L"presence") {
     seat = numberIn(all, L"seat") == 1 ? 1 : 0;
     clockOff = (long long)numberIn(all, L"now") - nowMs();
+    readDecor(all);
     bool before = matePresent;
     JsonObject friend_ = partOf(all, L"friend"), left = partOf(all, L"left"), own = partOf(all, L"me");
     wstring name = mate.name;
