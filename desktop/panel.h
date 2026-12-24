@@ -242,12 +242,12 @@ static void openPanel(bool fromClock) {
   panelTop = work.top + gap;
   panelAt.y = std::clamp<LONG>(at.top, panelTop, std::max<LONG>(panelTop, work.bottom - h - gap)) + h;
   menuOpen = true;
-  restMusic(); // look at what plays
   readLookPictures();
   drawPanel();
   ShowWindow(panel, SW_SHOWNOACTIVATE);
   raisePanel();
   SetForegroundWindow(panel); // it closes when something else is used
+  restMusic(); // look at what plays; last, because the first time Windows loads its part for that, which would hold the panel up
 }
 
 static void slideTo(int id, int value) {

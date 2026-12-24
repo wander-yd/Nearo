@@ -100,7 +100,10 @@ $s = [System.Windows.Forms.Screen]::PrimaryScreen
 Write-Host "RESULT before the taskbar at its top edge: $(Under $midX ($s.WorkingArea.Bottom + 6)) (room ends at $($r.B), taskbar starts at $($s.WorkingArea.Bottom))"
 Picture 'taskbar'
 # ---- the panel: pictures, sliders, switches, and what is behind the dots
-[void](Under $midX $low); RightClick; $open = Panel; $was = $q
+[void](Under $midX $low); $since = [Diagnostics.Stopwatch]::StartNew()
+[Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0)
+while (-not ($open = Panel) -and $since.ElapsedMilliseconds -lt 10000) { Start-Sleep -Milliseconds 20 }
+Write-Host "RESULT the first panel took $($since.ElapsedMilliseconds) ms"; Start-Sleep 1; $open = Panel; $was = $q
 Write-Host "RESULT panel open $open at $($q.L),$($q.T) to $($q.R),$($q.B), room from $($r.L) to $($r.R)"; Picture 'menu'
 On-Panel 80 124; [Win]::mouse_event(2, 0, 0, 0, 0); foreach ($x in 60, 50, 46) { On-Panel $x 124 }; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
 $n = $r; Room; $open = Panel
