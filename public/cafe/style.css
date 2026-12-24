@@ -1,0 +1,15 @@
+/* What only the café page has. The rest is in ../style.css. */
+.person[hidden] { display: none; }
+.person .bubble { left: 0; top: auto; bottom: 7px; transform: translateX(-50%); --tail: calc(50% - 5px); }
+.bubble-name { max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+.bubble-name:empty { display: none; }
+.person.gone { opacity: .55; } /* their connection broke; the seat waits a moment for them */
+#stage[data-kind=pictures] .room-tools { display: none; } /* the stored picture has one side only */
+#home .i { color: #ebc28b; }
+#status-row { grid-template-columns: repeat(5, 1fr); }
+.greet { display: flex; gap: 10px; }
+.sheet .greet button { flex: 1; min-height: 64px; font-size: 1.8rem; border-radius: 18px; }
+.greet [hidden] { display: none; }
+@media (max-width: 379px) { #status-row button > :first-child { width: 52px; height: 52px; } }
+#join .left { margin-left: .6em; }
+@media (orientation: portrait) { #undo:not([hidden]) ~ #notice { bottom: 154px; } }
