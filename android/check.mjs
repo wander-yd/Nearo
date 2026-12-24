@@ -292,6 +292,7 @@ try {
   await sleep(2000);
   assert.equal(heard(), 'pause play pause');
   });
+  console.log(shell('logcat -d -s Nearo Player MediaSessionService MediaSessionStack | tail -40'), shell('dumpsys audio | grep -iE "AudioPlaybackConfiguration|media button" | tail -12'));
   shell('input keyevent 224');
   shell('wm dismiss-keyguard');
   await sleep(1500);

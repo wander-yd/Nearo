@@ -66,20 +66,23 @@ public class Rests extends BroadcastReceiver {
 
     boolean resting = prefs.getBoolean("resting", false);
     if (rest == resting) { done.run(); return; }
-    Log.i("Nearo", rest ? "Rest" : "Rest over");
     if (rest) {
       int before = playing(audio);
+      Log.i("Nearo", "Rest, playing: " + before);
       prefs.edit().putBoolean("resting", true).putBoolean("paused", false).apply();
       if (before == 0) { done.run(); return; }
       Music.press(audio, "pause");
       // Nearo's own sounds go on; only what fell silent is resumed later.
       new Handler(Looper.getMainLooper()).postDelayed(() -> {
         int after = playing(audio);
+        Log.i("Nearo", "Still playing: " + after);
         if (prefs.getBoolean("resting", false)) prefs.edit().putBoolean("paused", after < before).putInt("others", after).apply();
         done.run();
       }, HEARD);
     } else {
-      if (prefs.getBoolean("paused", false) && playing(audio) <= prefs.getInt("others", 0)) Music.press(audio, "play");
+      boolean paused = prefs.getBoolean("paused", false);
+      Log.i("Nearo", "Rest over, paused: " + paused + ", playing: " + playing(audio));
+      if (paused && playing(audio) <= prefs.getInt("others", 0)) Music.press(audio, "play");
       prefs.edit().putBoolean("resting", false).putBoolean("paused", false).apply();
       done.run();
     }
