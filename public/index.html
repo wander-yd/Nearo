@@ -101,17 +101,20 @@
       <div id="plain" class="plain" hidden><dl><dt id="plain-me" translate="no"></dt><dd id="plain-mine"></dd><dt id="plain-friend" translate="no"></dt><dd id="plain-theirs"></dd></dl><button id="show-room" class="subtle" data-i18n="showRoom">显示房间</button></div>
       <article class="seat seat-0"><div class="caption">
         <strong id="seat0-name" translate="no"></strong>
-        <span class="status"><span id="seat0-status" aria-live="polite"></span><span id="seat0-left" class="left" translate="no" hidden></span></span>
+        <span class="status"><span class="card-icon" aria-hidden="true"></span><span id="seat0-status" aria-live="polite"></span><span id="seat0-left" class="left" translate="no" hidden></span></span>
         <span id="seat0-sub" class="sub" hidden></span>
+        <span class="gone" aria-hidden="true" translate="no" hidden><span class="card-icon"></span><span class="gone-who"></span><span class="gone-at"></span></span>
       </div></article>
       <article class="seat seat-1"><div class="caption">
         <strong id="seat1-name" translate="no"></strong>
-        <span class="status"><span id="seat1-status" aria-live="polite"></span><span id="seat1-left" class="left" translate="no" hidden></span></span>
+        <span class="status"><span class="card-icon" aria-hidden="true"></span><span id="seat1-status" aria-live="polite"></span><span id="seat1-left" class="left" translate="no" hidden></span></span>
         <span id="seat1-sub" class="sub" hidden></span>
+        <span class="gone" aria-hidden="true" translate="no" hidden><span class="card-icon"></span><span class="gone-who"></span><span class="gone-at"></span></span>
       </div></article>
-      <div id="react-menu" role="menu" tabindex="-1" aria-label="和朋友互动" data-i18n-label="reactMenu" hidden><button role="menuitem" data-kind="wave" aria-label="挥手" data-i18n-label="wave">👋</button><button role="menuitem" data-kind="heart" aria-label="送爱心" data-i18n-label="heart">❤️</button></div>
-      <div id="my-menu" hidden><button id="drink" class="subtle"><span aria-hidden="true">🥤</span> <span data-i18n="drink">喝口水</span></button><button class="subtle" data-open="status" data-i18n="changeStatus">换状态</button><button class="subtle" data-open="look" data-i18n="myLook">我的形象</button></div>
-      <div id="pet-menu" hidden><button class="subtle" data-open="look" data-side="pet" data-i18n="petDress">打扮</button></div>
+      <div id="react-menu" class="card-acts" role="menu" tabindex="-1" aria-label="和朋友互动" data-i18n-label="reactMenu" hidden><button role="menuitem" data-kind="wave" aria-label="挥手" data-i18n-label="wave"><span class="card-icon" data-emoji="👋" aria-hidden="true"></span></button><button role="menuitem" data-kind="heart" aria-label="送爱心" data-i18n-label="heart"><span class="card-icon" data-emoji="❤️" aria-hidden="true"></span></button></div>
+      <div id="my-menu" class="card-acts" hidden><button id="drink" aria-label="喝口水" data-i18n-label="drink"><span class="card-icon" data-emoji="🥤" aria-hidden="true"></span></button><button data-open="look" aria-label="我的形象" data-i18n-label="myLook"><span class="card-icon" data-emoji="👕" aria-hidden="true"></span></button></div>
+      <div id="pet-menu" class="card-acts" hidden><button id="pat" aria-label="摸摸" data-i18n-label="petPat"><span class="card-icon" data-emoji="🐾" aria-hidden="true"></span></button><button data-open="look" data-side="pet" aria-label="打扮" data-i18n-label="petDress"><span class="card-icon" data-emoji="👕" aria-hidden="true"></span></button></div>
+      <svg id="card-tail" viewBox="0 0 5 4" shape-rendering="crispEdges" aria-hidden="true" hidden><path d="M0 0h5v1h-1v1h-1v2h-1v-2h-1v-1h-1z"/><path class="bubble-fill" d="M1 0h3v1h-1v1h-1v-1h-1z"/></svg>
       <div class="room-tools"><button id="turn-left" aria-label="向左转" data-i18n-label="turnLeft"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button><button id="near" aria-pressed="false" aria-label="近看" data-i18n-label="near"><svg class="i" aria-hidden="true"><use href="#i-near"/></svg></button><button id="turn-right" aria-label="向右转" data-i18n-label="turnRight"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
       <div id="old-room" hidden><span data-i18n="oldRoomNow"></span><button id="go-home" class="primary" hidden data-i18n="goHome">回家</button></div>
       <div id="undo" role="status" hidden><span data-i18n="stopped"></span><button id="undo-stop" data-i18n="undo"></button></div>
