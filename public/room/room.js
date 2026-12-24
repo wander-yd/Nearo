@@ -208,11 +208,31 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   wrap.addEventListener('pointercancel', drop);
   wrap.addEventListener('click', event => { if (dragged) { dragged = false; event.stopPropagation(); event.preventDefault(); } }, true);
 
+  // ---- small pictures of one person or animal, a few at a time so the page stays quick
+  const portraits = new Map(); // what they show -> the picture
+  let wanted = [], painting = 0;
+  function paint() {
+    painting = 0;
+    if (!wanted.length || !(live || pictures)) return;
+    const until = performance.now() + 12;
+    while (wanted.length && performance.now() < until) {
+      const { who, done } = wanted.shift(), name = JSON.stringify(who);
+      if (live && !portraits.has(name)) {
+        if (portraits.size > 100) portraits.clear();
+        portraits.set(name, live.portrait(who));
+      }
+      done(portraits.get(name) ?? null); // none without a 3D room
+    }
+    if (live) { live.setLight(now.time, now.lampOn); act(); refresh(); }
+    if (wanted.length) painting = setTimeout(paint, 20);
+  }
+
   // ---- starting
   function usePictures() {
     pictures = true; live = null; slow = rough = false;
     wrap.dataset.kind = 'pictures';
     refresh();
+    paint();
   }
   function apply() { // tells the 3D room what app.js told us
     live.setLight(now.time, now.lampOn);
@@ -233,7 +253,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       // Drawing without a graphics chip works but would keep the processor busy.
       if (window.roomForce !== 'live' && next.measure() > TOO_SLOW) return usePictures();
       live = next;
-      const useLive = () => { live = next; pictures = false; wrap.dataset.kind = 'live'; apply(); refresh(); };
+      const useLive = () => { live = next; pictures = false; wrap.dataset.kind = 'live'; apply(); refresh(); paint(); };
       // Phones, iPhones above all, take the graphics chip away from a page in the background and may give it back.
       next.canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); usePictures(); });
       next.canvas.addEventListener('webglcontextrestored', () => setTimeout(useLive)); // after three.js has set itself up again
@@ -279,6 +299,16 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       setTimeout(refresh, FEELING + 50);
     },
     visit(index, name) { if (idles() && walkers[index].visit(name, Date.now())) refresh(); },
+    // Pictures of people or animals: each is given to done(canvas), or done(null) where
+    // there is no 3D room. A new list takes the place of the one before.
+    portraits(list) {
+      wanted = list.filter(({ who, done }) => {
+        const picture = portraits.get(JSON.stringify(who));
+        if (picture) done(picture);
+        return !picture;
+      });
+      if (wanted.length && !painting) painting = setTimeout(paint);
+    },
     changeSettings(next) {
       Object.assign(settings, next);
       if ('dressing' in next) { // turn to see their face, and back afterwards

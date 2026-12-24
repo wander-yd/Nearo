@@ -161,6 +161,22 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   pixels.draw(scene, view3, detail.value, level === 2 && plain);
 }
 
+// One person or animal alone on a clear background, in daylight, for a small picture on a button.
+// It borrows the first seat, the light and the canvas: the caller puts the room back.
+export const PORTRAIT = 150;
+export function portrait(who) {
+  const others = scene.children.filter(o => !o.isLight && o !== sitting[0].spot && o.visible);
+  const spot = spotFor(0, who);
+  seat(0, who);
+  setLight('day', true);
+  for (const o of others) o.visible = false;
+  draw({ angle: Math.PI / 2 - spots[spot].turn + .35, around: spot, width: PORTRAIT, height: PORTRAIT });
+  for (const o of others) o.visible = true;
+  const picture = Object.assign(document.createElement('canvas'), { width: PORTRAIT, height: PORTRAIT });
+  picture.getContext('2d').drawImage(canvas, 0, 0);
+  return picture;
+}
+
 export function setLight(time, lampOn) {
   light(time, lampOn);
   paint.time.value = ['night', 'evening', 'day'].indexOf(time);
