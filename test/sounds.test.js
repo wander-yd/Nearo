@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { cleanSounds, kinds, places, songs } from '../public/sounds.js';
 import { strings } from '../public/strings.js';
 import { fileText, kindText, placeText } from '../public/sound-panel.js';
-import { closePanel, launch, newProfile, newUser, openPanel, output, roomPath, roomReady, sleep, startFocus, startServer, until } from './helpers.js';
+import { closePanel, launch, newProfile, newUser, openPanel, output, roomPath, roomReady, shiftTurn, sleep, startFocus, startServer, until } from './helpers.js';
 
 let server, browser;
 before(async () => { server = await startServer(); browser = await launch(); });
@@ -399,5 +399,31 @@ test('the room sounds the way it looks, and the dice puts sounds together', asyn
   await page.click('[data-do=dice]');
   assert.notDeepEqual(await on(), first);
   assert.equal(await page.locator('[data-level]').count(), (await on()).length);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the music stops for a break and goes on where it was', async () => {
+  const page = await enter(), title = () => page.textContent('[data-part=music] b');
+  await openPanel(page, 'sound');
+  await tap(page, 'rain');
+  await page.click('#sound-tab-songs');
+  await page.click('.song-list [data-pick] >> nth=0');
+  await heard(page, 'lofi-b');
+  await page.click('#sound-tab-more');
+  assert.ok(await page.isHidden('.quiet'));
+  await page.click('[data-allow=small]');
+  await page.click('[data-allow=breaks]');
+  await page.click('[data-more=stop]');
+  assert.deepEqual(await page.locator('.quiet output').allTextContents(), ['14', '2']);
+  await page.screenshot({ path: join(output, 'sounds-quiet.png') });
+  await closePanel(page);
+  await startFocus(page);
+  await shiftTurn(page, { from: -14.5 * 60_000, end: 35.5 * 60_000 }); // half a minute into the first pause
+  await openPanel(page, 'sound');
+  await until(page, 'a pause', () => /^☕ 1:\d\d$/.test(document.querySelector('[data-part=music] b').textContent));
+  assert.equal(await page.textContent('[data-part=room] b'), '下雨', 'the rain goes on');
+  await page.click('[data-part=music] [data-do=pause]');
+  await until(page, 'music through the pause', () => !document.querySelector('[data-part=music] b').textContent.includes('☕'));
+  assert.equal(await title(), strings.zh.soundLofiB);
   assert.deepEqual(page.errors, []);
 });

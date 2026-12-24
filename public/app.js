@@ -6,7 +6,7 @@ import { mountLookPanel } from '/look-panel.js';
 import { animals, styleOf } from '/pets.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
-import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
+import { cleanTurn, noTurn, overAt, quiet, restAfter, stateOf, turnFor } from '/turns.js';
 import { createBubbles } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
@@ -1235,6 +1235,7 @@ applyStatic();
 soundPanel.draw();
 langListeners.push(soundPanel.draw);
 const alarm = createAlarm(() => render());
+const quietAlarm = createAlarm(() => render()); // when the music stops or goes on
 const steps = [null, null];
 // What someone is seen doing in the 3D room. A sip has its own way, see playReaction.
 function hearDoing(index, what, before) {
@@ -1452,6 +1453,7 @@ function render() {
   pressStatus(state === 'idle');
   offerPhoto(state === 'idle' && myStatus.kind === 'out');
   setText(phase, state === 'idle' ? '' : state === 'focus' && !turn.up ? t('until', shortTime(turn.end)) : t(state));
+  soundPanel.tick();
   setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
   more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
