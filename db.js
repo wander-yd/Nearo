@@ -63,6 +63,21 @@ export function setup() {
       SELECT left(encode(sha256(convert_to('nearo-link:' || self_id, 'UTF8')), 'hex'), 16), id
       FROM accounts WHERE self_id IS NOT NULL AND merged_into IS NULL ORDER BY created_at
       ON CONFLICT DO NOTHING;
+    -- Ways to sign in without another device.
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id text PRIMARY KEY,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      public_key bytea NOT NULL,
+      counter bigint NOT NULL DEFAULT 0,
+      transports text[] NOT NULL DEFAULT '{}',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS google_logins (
+      sub text PRIMARY KEY,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      email text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
   `).catch(error => {
     ready = null;
     throw error;
@@ -106,13 +121,15 @@ async function mergeRooms(accountId, rooms) {
   }
 }
 
-// A link stays with the account that has it, unless no device can open that account any more.
+// A link stays with the account that has it, unless nobody can open that account any more.
 async function addLink(accountId, self) {
   if (!self) return;
   await query(`
     INSERT INTO account_links (code, account_id) VALUES ($1, $2)
     ON CONFLICT (code) DO UPDATE SET account_id = EXCLUDED.account_id
       WHERE NOT EXISTS (SELECT 1 FROM devices WHERE devices.account_id = account_links.account_id)
+        AND NOT EXISTS (SELECT 1 FROM passkeys WHERE passkeys.account_id = account_links.account_id)
+        AND NOT EXISTS (SELECT 1 FROM google_logins WHERE google_logins.account_id = account_links.account_id)
   `, [publicCode(self), accountId]);
 }
 
@@ -219,16 +236,19 @@ export async function createPairCode(accountId) {
   return { code, expires: Date.now() + pairLife };
 }
 
-// Moves a device to the account that made the code. token is the device's own
-// when it already had an account; that account's rooms come along, and when no
-// other device uses it, so do its personal links. Nothing is deleted.
-export async function claimPairCode(code, { rooms, self, token }) {
+// Moves a device to the account that made the code.
+export async function claimPairCode(code, from) {
   const { rows } = await query(
     'DELETE FROM pair_codes WHERE code_hash = $1 AND expires_at > now() RETURNING account_id',
     [hash(code)],
   );
-  const accountId = rows[0]?.account_id;
-  if (!accountId) return null;
+  return rows[0] ? joinAccount(rows[0].account_id, from) : null;
+}
+
+// token is the device's own when it already had an account; that account's rooms
+// come along, and when no other device uses it, so do its personal links and
+// ways to sign in. Nothing is deleted. Returns the device's token.
+async function joinAccount(accountId, { rooms, self, token }) {
   const before = await accountFor(token);
   if (before === accountId) return token;
   await mergeRooms(accountId, rooms);
@@ -241,8 +261,79 @@ export async function claimPairCode(code, { rooms, self, token }) {
   await query('UPDATE devices SET account_id = $2 WHERE token_hash = $1', [hash(token), accountId]);
   const left = await query('SELECT 1 FROM devices WHERE account_id = $1 LIMIT 1', [before]);
   if (!left.rows.length) {
-    await query('UPDATE account_links SET account_id = $2 WHERE account_id = $1', [before, accountId]);
+    for (const table of ['account_links', 'passkeys', 'google_logins']) {
+      await query(`UPDATE ${table} SET account_id = $2 WHERE account_id = $1`, [before, accountId]);
+    }
     await query('UPDATE accounts SET merged_into = $2 WHERE id = $1', [before, accountId]);
   }
   return token;
+}
+
+// Someone proved who they are with a passkey or Google. An account this browser
+// made by itself joins theirs. One with its own way to sign in is a person's
+// account too, maybe someone else's on a shared computer: the device leaves it
+// as it is and must forget it (switched).
+export async function signIn(accountId, from) {
+  const before = await accountFor(from.token);
+  if (!before || before === accountId || !await hasSignIns(before)) {
+    return { token: await joinAccount(accountId, from), switched: false };
+  }
+  await mergeRooms(before, from.rooms);
+  await query('UPDATE devices SET account_id = $2 WHERE token_hash = $1', [hash(from.token), accountId]);
+  return { token: from.token, switched: true };
+}
+
+async function hasSignIns(accountId) {
+  const { rows } = await query(`
+    SELECT 1 FROM passkeys WHERE account_id = $1 UNION ALL SELECT 1 FROM google_logins WHERE account_id = $1 LIMIT 1
+  `, [accountId]);
+  return rows.length > 0;
+}
+
+export async function signIns(accountId) {
+  const [passkeys, google] = await Promise.all([
+    query('SELECT id, transports, created_at FROM passkeys WHERE account_id = $1 ORDER BY created_at', [accountId]),
+    query('SELECT sub, email, created_at FROM google_logins WHERE account_id = $1 ORDER BY created_at', [accountId]),
+  ]);
+  return {
+    passkeys: passkeys.rows.map(row => ({ id: row.id, transports: row.transports, added: row.created_at.getTime() })),
+    google: google.rows.map(row => ({ id: row.sub, email: row.email, added: row.created_at.getTime() })),
+  };
+}
+
+export async function addPasskey(accountId, { id, publicKey, counter, transports = [] }) {
+  await query(`
+    INSERT INTO passkeys (id, account_id, public_key, counter, transports) VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT DO NOTHING
+  `, [id, accountId, Buffer.from(publicKey), counter, transports]);
+}
+
+export async function passkey(id) {
+  const { rows } = await query('SELECT * FROM passkeys WHERE id = $1', [id]);
+  const row = rows[0];
+  return row ? { id, account: row.account_id, publicKey: new Uint8Array(row.public_key), counter: Number(row.counter), transports: row.transports } : null;
+}
+
+export async function countPasskey(id, counter) {
+  await query('UPDATE passkeys SET counter = $2 WHERE id = $1', [id, counter]);
+}
+
+export async function googleAccount(sub) {
+  const { rows } = await query('SELECT account_id FROM google_logins WHERE sub = $1', [sub]);
+  return rows[0]?.account_id ?? null;
+}
+
+// False when this Google account already opens another Nearo account.
+export async function addGoogle(accountId, { sub, email }) {
+  const { rows } = await query(`
+    INSERT INTO google_logins (sub, account_id, email) VALUES ($1, $2, $3)
+    ON CONFLICT (sub) DO UPDATE SET email = EXCLUDED.email WHERE google_logins.account_id = EXCLUDED.account_id
+    RETURNING sub
+  `, [sub, accountId, email]);
+  return rows.length > 0;
+}
+
+export async function removeSignIn(accountId, kind, id) {
+  if (kind === 'google') await query('DELETE FROM google_logins WHERE account_id = $1 AND sub = $2', [accountId, id]);
+  else await query('DELETE FROM passkeys WHERE account_id = $1 AND id = $2', [accountId, id]);
 }

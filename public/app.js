@@ -3,6 +3,7 @@ import { createDay } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
 import { cleanCustom, cleanStatus, statuses } from '/status.js';
+import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
 const langKey = 'body-doubling:lang';
@@ -37,6 +38,10 @@ function applyStatic(doc = document) {
     for (const button of el.children) button.setAttribute('aria-pressed', String(button.dataset.lang === lang));
   }
 }
+
+// Remember what we last wrote instead of reading the DOM back: browser
+// translation replaces the text, and rewriting it makes labels flicker.
+let written = new WeakMap();
 
 function setLang(next) {
   lang = next;
@@ -289,9 +294,9 @@ async function syncAccount() {
   return true;
 }
 
-let accountsOn = false;
+let accountsOn = false, googleOn = false;
 const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
-  .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); })
+  .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
   .catch(() => {});
 
 // Gives this browser an account of its own, with everything it has so far. Two
@@ -320,45 +325,231 @@ function showOnly(view) {
   for (const id of ['room-view', 'rooms-view', 'pair-view', 'link-view']) document.getElementById(id).hidden = id !== view;
 }
 
-// /pair#12345678 on the new device.
-async function showPairClaim() {
+// ---- Signing in: a passkey, Google, or the 8-digit code from another device.
+let signingIn = false; // the page must not reload itself meanwhile
+const googleKey = 'body-doubling:google', noteKey = 'body-doubling:note';
+const bring = () => ({ rooms: loadRooms().map(roomPayload), self: selfId() });
+const post = (path, body = {}, timeout) => api(path, { method: 'POST', body, timeout });
+const optionsFrom = path => async () => {
+  const response = await post(path);
+  if (!response.ok) throw new Error(response.status);
+  return response.json();
+};
+// Which message fits an error from the browser's passkey sheet.
+const passkeyError = error => ({ NotAllowedError: 'signInCancelled', AbortError: 'signInCancelled', InvalidStateError: 'passkeyHere' })[error?.name] ?? 'accountError';
+
+// Google's page comes back to /google. What was started is remembered here, so
+// a link from someone else cannot sign this browser in to their account.
+async function goToGoogle(add) {
+  const response = await post('/api/google/start', { add });
+  if (!response.ok) throw new Error(response.status);
+  const { url, state } = await response.json();
+  localStorage.setItem(googleKey, JSON.stringify({ state, add, back: location.pathname }));
+  location.href = url;
+}
+
+// This browser now belongs to the account: take over what it holds.
+async function arrive({ token: next, switched }) {
+  const before = storedLook();
+  if (switched) {
+    // It was in someone's own account, which keeps everything; nothing of it stays here.
+    for (const key of Object.keys(localStorage)) if (key.startsWith('body-doubling:') && key !== langKey) localStorage.removeItem(key);
+    myName = '';
+  } else if (before) {
+    keepLooks(before); // first: the account's look replaces this device's as soon as it syncs
+  }
+  setToken(next);
+  if (await syncAccount()) forgetSyncedLooks();
+}
+
+// /pair, /pair#12345678 from another device's QR code, and /google.
+async function showSignIn() {
   showOnly('pair-view');
-  document.title = t('claimTitle') + ' · ' + t('title');
-  const input = document.getElementById('pair-input');
-  const status = document.getElementById('pair-status');
-  const submit = document.getElementById('pair-submit');
-  const claim = async () => {
-    const code = input.value.replace(/\D/g, '');
-    if (code.length !== 8) { status.textContent = t('claimFail'); return; }
-    submit.disabled = true;
-    status.textContent = t('linking');
-    try {
-      const rooms = loadRooms().map(roomPayload), before = storedLook();
-      const response = await api('/api/pair/claim', { method: 'POST', body: { code, rooms, self: selfId() } });
-      if (response.ok) {
-        // Kept first: the account's look replaces this device's as soon as it syncs.
-        if (before) keepLooks(before);
-        setToken((await response.json()).token);
-        if (await syncAccount()) forgetSyncedLooks();
-        location.replace('/?list');
-        return;
-      }
-      status.textContent = t(response.status === 429 ? 'claimBusy' : response.status === 404 || response.status === 400 ? 'claimFail' : 'accountError');
-    } catch {
-      status.textContent = t('accountError');
-    }
-    submit.disabled = false;
+  const setTitle = () => { document.title = t('signInTitle') + ' · ' + t('title'); };
+  setTitle();
+  langListeners.push(setTitle);
+  const byId = id => document.getElementById(id);
+  const input = byId('pair-input'), status = byId('pair-status'), view = byId('pair-view');
+  const passkeyButton = byId('signin-passkey'), googleButton = byId('signin-google');
+  const say = key => {
+    if (key) status.dataset.i18n = key;
+    else delete status.dataset.i18n;
+    status.textContent = key ? t(key) : '';
   };
-  document.getElementById('pair-form').addEventListener('submit', event => {
+  const options = ahead(optionsFrom('/api/signin/passkey/options'));
+  let ticket = null; // a Google account that waits to be added
+
+  // Runs one attempt; it returns the message to show, or nothing once signed in.
+  const attempt = async work => {
+    if (signingIn) return;
+    signingIn = true;
+    say('linking');
+    for (const button of view.querySelectorAll('.ways button')) button.disabled = true;
+    let problem;
+    try { problem = await work(); } catch { problem = 'accountError'; }
+    if (!problem) return;
+    say(problem === 'asked' ? null : problem);
+    for (const button of view.querySelectorAll('.ways button')) button.disabled = false;
+    signingIn = false;
+    if (!passkeyButton.hidden) options.prepare();
+  };
+  const finish = async result => {
+    await arrive(result);
+    if (ticket) await post('/api/me/google', { ticket }).catch(() => {});
+    location.replace('/?list');
+  };
+  const refused = (response, unknown) => ({ 404: unknown, 429: 'signInBusy', 400: 'signInFail' })[response.status] ?? 'accountError';
+
+  const claim = () => attempt(async () => {
+    const code = input.value.replace(/\D/g, '');
+    if (code.length !== 8) return 'claimFail';
+    const response = await post('/api/pair/claim', { code, ...bring() });
+    if (!response.ok) return response.status === 400 ? 'claimFail' : refused(response, 'claimFail');
+    await finish(await response.json());
+  });
+  byId('pair-form').addEventListener('submit', event => {
     event.preventDefault();
     claim();
   });
+  passkeyButton.addEventListener('click', () => attempt(async () => {
+    const wanted = await options.take();
+    let passkey;
+    try { passkey = await usePasskey(wanted); } catch (error) { return passkeyError(error); }
+    const response = await post('/api/signin/passkey', { passkey, ...bring() });
+    if (!response.ok) return refused(response, 'passkeyUnknown');
+    await finish(await response.json());
+  }));
+  googleButton.addEventListener('click', () => attempt(() => goToGoogle(false)));
+  byId('google-have').addEventListener('click', () => {
+    byId('signin-new').hidden = true;
+    byId('signin-ways').hidden = false;
+    googleButton.hidden = true;
+    say('googleWait');
+  });
+  byId('google-first').addEventListener('click', () => attempt(async () => {
+    await ensureAccount();
+    const response = await post('/api/me/google', { ticket });
+    if (!response.ok) return response.status === 409 ? 'googleTaken' : refused(response, 'signInFail');
+    location.replace('/');
+  }));
+  // Coming back from Google with the browser's back button shows this page again as it was left.
+  addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+
+  await configReady;
+  const showWays = () => {
+    passkeyButton.dataset.i18n = 'signIn' + passkeyKind;
+    passkeyButton.textContent = t(passkeyButton.dataset.i18n);
+    passkeyButton.hidden = !accountsOn || !passkeyFits;
+    googleButton.hidden = !googleOn;
+    if (!passkeyButton.hidden) options.prepare();
+  };
+
+  if (location.pathname === '/google') {
+    const answer = new URLSearchParams(location.search);
+    history.replaceState(null, '', '/pair');
+    let started = null;
+    try { started = JSON.parse(localStorage.getItem(googleKey)); localStorage.removeItem(googleKey); } catch {}
+    const back = roomPath.test(started?.back ?? '') ? started.back : '/?list';
+    const mine = started && started.state === answer.get('state');
+    await attempt(async () => {
+      if (!mine) return 'googleLost';
+      const code = answer.get('code');
+      const response = code ? await post('/api/google/finish', { code, state: started.state, ...bring() }, 20_000).catch(() => null) : null;
+      if (started.add) {
+        const note = !code ? 'signInCancelled' : response?.status === 204 ? 'googleAdded' : response?.status === 409 ? 'googleTaken' : 'signInFail';
+        try { sessionStorage.setItem(noteKey, note); } catch {}
+        location.replace(back);
+        return;
+      }
+      if (!code) return 'signInCancelled';
+      if (!response) return 'accountError';
+      if (!response.ok) return refused(response, 'signInFail');
+      const result = await response.json();
+      if (!result.ticket) return finish(result);
+      ticket = result.ticket;
+      byId('signin-ways').hidden = true;
+      byId('signin-new').hidden = false;
+      return 'asked';
+    });
+    if (!signingIn) showWays();
+    return;
+  }
+  showWays();
   const fromLink = location.hash.slice(1).replace(/\D/g, '');
   history.replaceState(null, '', '/pair');
   if (fromLink.length === 8) {
     input.value = fromLink.slice(0, 4) + ' ' + fromLink.slice(4);
     claim();
   }
+}
+
+// The panel in the room's menu with the ways to get back to this account.
+function setupSignIns() {
+  const say = key => { const status = byId('account-status'); status.dataset.i18n = key; status.textContent = t(key); };
+  const list = byId('signin-list'), addPasskey = byId('add-passkey'), addGoogle = byId('add-google');
+  const options = ahead(optionsFrom('/api/me/passkey/options'));
+  let ways = null;
+  const draw = () => {
+    addPasskey.textContent = t('add' + passkeyKind);
+    const count = ways ? ways.passkeys.length + ways.google.length : 0;
+    setText(byId('account-hint'), ways ? t(count ? 'signInSome' : 'signInNone') : t('linking'));
+    byId('signin-other').hidden = !ways || count > 0;
+    addPasskey.hidden = !ways || !passkeyFits;
+    addPasskey.className = (ways?.passkeys.length ? 'subtle' : 'primary') + ' wide';
+    addGoogle.hidden = !ways || !googleOn || ways.google.length > 0;
+    const row = (kind, id, text) => {
+      const item = document.createElement('li'), name = document.createElement('span'), remove = document.createElement('button');
+      name.textContent = text;
+      remove.className = 'subtle';
+      remove.textContent = t('remove');
+      remove.addEventListener('click', async () => {
+        if (!confirm(t(count === 1 ? 'signInRemoveLast' : 'signInRemove'))) return;
+        try {
+          const response = await api('/api/me/signins/' + kind + '/' + id, { method: 'DELETE' });
+          if (!response.ok) throw new Error(response.status);
+          await load();
+        } catch { say('accountError'); }
+      });
+      item.append(name, remove);
+      return item;
+    };
+    const day = added => new Date(added).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
+    list.replaceChildren(
+      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', day(added)))),
+      ...(ways?.google ?? []).map(({ id, email }) => row('google', id, t('googleOn', email))));
+  };
+  const load = async () => {
+    await ensureAccount();
+    const response = await api('/api/me/signins');
+    if (!response.ok) throw new Error(response.status);
+    ways = await response.json();
+    if (passkeyFits) options.prepare();
+    draw();
+  };
+  configReady.then(() => { byId('signins').hidden = !accountsOn; });
+  byId('signins').addEventListener('click', () => {
+    byId('account-status').textContent = '';
+    delete byId('account-status').dataset.i18n;
+    draw();
+    load().catch(() => say('accountError'));
+  });
+  addPasskey.addEventListener('click', async () => {
+    if (signingIn) return;
+    signingIn = true;
+    say('linking');
+    try {
+      const wanted = await options.take();
+      let passkey, problem;
+      try { passkey = await createPasskey(wanted); } catch (error) { problem = passkeyError(error); }
+      if (passkey && !(await post('/api/me/passkey', { passkey })).ok) problem = 'signInFail';
+      await load();
+      say(problem ?? 'passkeyAdded');
+    } catch { say('accountError'); }
+    signingIn = false;
+  });
+  addGoogle.addEventListener('click', () => { say('linking'); goToGoogle(true).catch(() => say('accountError')); });
+  byId('add-device').addEventListener('click', () => { location.href = '/?list#link'; });
+  langListeners.push(draw);
 }
 
 // The "link another device" panel on the room list.
@@ -414,6 +605,11 @@ function setupLinkDevice() {
   };
   button.addEventListener('click', open);
   again.addEventListener('click', open);
+  // From the room's menu: show the code right away.
+  if (location.hash === '#link') {
+    history.replaceState(null, '', location.pathname + location.search);
+    configReady.then(() => { if (accountsOn) open(); });
+  }
   document.getElementById('pair-done').addEventListener('click', () => {
     clearInterval(timer);
     panel.hidden = true;
@@ -446,7 +642,7 @@ function reloadFor(version) {
 }
 let onNewVersion = version => {
   const pairInput = document.getElementById('pair-input');
-  if (!document.getElementById('pair-view').hidden && pairInput.value.trim()) return; // typing a pair code
+  if (signingIn || !document.getElementById('pair-view').hidden && pairInput.value.trim()) return; // signing in
   reloadFor(version);
 };
 async function checkVersion() {
@@ -459,8 +655,8 @@ async function checkVersion() {
 setInterval(checkVersion, 60_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 
-if (location.pathname === '/pair') {
-  await showPairClaim();
+if (location.pathname === '/pair' || location.pathname === '/google') {
+  await showSignIn();
   await new Promise(() => {});
 }
 await syncAccount();
@@ -488,9 +684,6 @@ function elapsed(ms) {
   return minutes < 60 ? t('minutes', minutes) : t('hours', Math.floor(minutes / 60), minutes % 60);
 }
 
-// Remember what we last wrote instead of reading the DOM back: browser
-// translation replaces the text, and rewriting it makes labels flicker.
-let written = new WeakMap();
 function setText(el, text) {
   if (written.get(el) === text) return;
   written.set(el, text);
@@ -540,6 +733,7 @@ function showOwnLink(say, welcome = false) {
     const solo = document.getElementById('solo');
     solo.hidden = false;
     solo.addEventListener('click', goToNewRoom);
+    configReady.then(() => { document.getElementById('have-account').hidden = !accountsOn; });
   }
   const message = document.getElementById('link-message');
   delete message.dataset.i18n;
@@ -1458,6 +1652,7 @@ join.addEventListener('click', () => {
   render();
 });
 
+setupSignIns();
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
 // Short messages over the room. These stay until something else is said; the rest fade.
@@ -1625,5 +1820,10 @@ stir();
     saveKeptLooks({ ...kept, told: true });
   }
 }
+try {
+  const note = sessionStorage.getItem(noteKey);
+  sessionStorage.removeItem(noteKey);
+  if (['googleAdded', 'googleTaken', 'signInCancelled', 'signInFail'].includes(note)) showNotice(note, 8000);
+} catch {}
 setInterval(render, 250);
 connect();
