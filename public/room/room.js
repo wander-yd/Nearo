@@ -13,7 +13,8 @@ export const modes = ['step', 'smooth', 'four'];
 // settings: { mode, near, saving, dressing }. saving draws only when something changes.
 // dressing: the seat of the person choosing clothes, shown large in the middle; null for the whole room.
 // name and clock: the room's own name and the time on the server, so both people see the same strolls.
-export function createRoom(wrap, settings, { name = '', clock = Date.now } = {}) {
+// doing(index, what, before): someone in the 3D room started something else: 'walk', or the pose they are in.
+export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {} } = {}) {
   const walkers = [0, 1].map(createWalker);
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
@@ -24,6 +25,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
   let angle = DIAGONAL, spin = 0, ease = null, drag = null, dragged = false;
   const feelings = [{ until: 0 }, { until: 0 }]; // { gesture, mood, until }
   let walking = false, strolled = 0;
+  const did = [null, null];
   let frame = 0, timer = 0, last = 0, nextBeat = 0, beat = 0, shownAngle = null, changed = true, rough = false, slow = false, turnTimes = [];
 
   // The room can sit in the mini window, whose clock keeps running while this page is hidden.
@@ -50,10 +52,14 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
     }
     walking = false;
     now.seats.forEach((s, i) => {
+      if (s.cat) did[i] = null;
       if (s.cat) return void live.seat(i, { cat: s.cat, asleep: s.asleep, plans: s.plans });
       if (!moves || settings.dressing === i) walkers[i].settle();
       const { pose, where, walks } = walkers[i].now(t);
       if (walks && moves) walking = true;
+      const does = pose === 'carry' ? 'walk' : pose, before = did[i];
+      did[i] = does;
+      if (before && does !== before && moves && !hidden()) doing(i, does, before);
       const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: s.mood && pose === 'sit' ? s.mood : pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
       live.seat(i, { look: s.look, pose, mood, gesture: walks || pose === 'drink' || pose === 'sip' ? undefined : gesture }, where); // hands full on the way
     });

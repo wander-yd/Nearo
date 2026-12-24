@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createHash, createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
@@ -36,6 +36,11 @@ const sources = Object.entries({
   '/album.js': ['album.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
+  '/sounds.js': ['sounds.js', 'text/javascript'],
+  '/sound-panel.js': ['sound-panel.js', 'text/javascript'],
+  '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
+  ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
+    .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
   ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'people', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.

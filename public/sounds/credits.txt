@@ -1,0 +1,57 @@
+Where Nearo's sounds come from
+
+Recordings and music from Freesound (https://freesound.org), chosen by hand:
+  fire-soft       "20110503_fireplace00" by dobroide
+                  https://freesound.org/people/dobroide/sounds/120644/
+                  CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+                  Changed for Nearo: cut into a loop, softened, volume adjusted
+The others are CC0 1.0. Thank you to:
+  fire-low        wwstudioswastaken   https://freesound.org/s/624425/
+  rain-soft       visionear           https://freesound.org/s/573335/
+  crickets-soft   The_Sound_Side      https://freesound.org/s/331444/
+  breeze-trees    jordir              https://freesound.org/s/360568/
+  breeze-soft     florianreichelt     https://freesound.org/s/459977/
+  water-dive      DCSFX               https://freesound.org/s/366159/
+  water-calm      Tim_Verberne        https://freesound.org/s/482167/
+  water-sea       Fission9            https://freesound.org/s/504641/
+  water-deep      jhumbucker          https://freesound.org/s/193822/
+  pink-layers     assett1             https://freesound.org/s/403326/
+  brown-deep      georgedyer          https://freesound.org/s/171552/
+  drink-tea       stijn               https://freesound.org/s/22890/
+  drink-gulp      Q.K.                https://freesound.org/s/56270/
+  song-chill      holizna             https://freesound.org/s/629170/
+  song-moody      Seth_Makes_Sounds   https://freesound.org/s/659309/
+
+Made for Nearo, by program, without anyone's recordings:
+  lofi-b, end-bowl, back-bowl, wave-wood, heart-box, steps-soft, sit-chair,
+  cook-pot, cicada-soft, white-soft
+
+Wyzowl SFX Kit (https://wyzowl.com/sfx-kit/), CC0 1.0: files that start with kit-
+
+earshot by Leon Lin (https://github.com/Leonxlnx/earshot), MIT licence,
+remade from public-domain recordings or generated: files that start with ear-
+
+Most files were cut into loops or made softer for Nearo.
+
+
+MIT License
+
+Copyright (c) 2026 Leon Lin (earshot)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
