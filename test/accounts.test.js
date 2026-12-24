@@ -38,6 +38,7 @@ async function open(context, url) {
   return page;
 }
 // Links a second device to the first one's account, as the pair code flow does.
+// Returns what the home it lands in says, which is said only once.
 async function link(first, second) {
   const list = await open(first, '/?list');
   await list.click('#link-device');
@@ -46,7 +47,10 @@ async function link(first, second) {
   await list.close();
   const claim = await open(second, '/pair#' + code);
   await claim.waitForURL(/\/r\//);
+  await roomReady(claim);
+  const said = await claim.textContent('#notice');
   await claim.close();
+  return said;
 }
 const ownSeat = page => page.evaluate(() => (/^(你|You)/.test(document.querySelector('.seat-0 strong').textContent) ? 0 : 1));
 
@@ -245,13 +249,12 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   const { code: invite } = await call('/api/invite', {}, await get(await open(two, '/f/' + linkCode(oldSelf)), 'token'));
   const { room: shared } = await call('/api/invite/accept', { code: invite }, friendToken);
 
-  await link(one, two);
+  assert.match(await link(one, two), /原来的形象还留着/);
   other = await open(two, ownRoom);
   await roomReady(other);
   const newSelf = await get(other, 'self');
   assert.notEqual(newSelf, oldSelf);
   assert.equal(await seatLook(other, await ownSeat(other)), 'long #7fa6c9', 'wears the account\'s look');
-  assert.match(await other.textContent('#notice'), /原来的形象还留着/);
   await openPanel(other, 'look');
   await other.click('[data-kept="0"]');
   assert.equal(await seatLook(other, await ownSeat(other)), 'short #e0a066', 'the device\'s look comes back');
