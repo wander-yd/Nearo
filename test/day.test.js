@@ -125,6 +125,7 @@ test('the clock cannot be tapped once its wall is turned away, and a drag that s
   await page.mouse.move(x + width / 2, y + height / 2);
   await page.mouse.down();
   await page.mouse.move(x + width / 2 + 60, y + height / 2, { steps: 4 });
+  await page.waitForTimeout(120); // held still before letting go, or the room spins on, further on some runs than on others
   await page.mouse.up();
   assert.ok(await page.isHidden('#day-panel'));
   for (let i = 0; i < 3; i++) { await page.click('#turn-right'); await page.waitForTimeout(600); }

@@ -1,6 +1,7 @@
 // The page inside the desktop program. The program owns the window, the menu, the mouse
 // and the connection to Nearo; it talks to this page in short text messages:
-//   in:  "turn <angle>", "scene <json>", "react <seat> <wave|heart|drink|surprised>", "opacity <0 to 1>"
+//   in:  "turn <angle>", "scene <json>", "react <seat> <wave|heart|drink|surprised>", "opacity <0 to 1>",
+//        "tilt <20, 35 or 50>"
 //   out: "size <width> <height>" in room pixels, "mask <columns> <rows> <bits>" where something is drawn,
 //        "heads <x> <y> <x> <y>" just above both heads in room pixels, "picture <key> <base64>" for power saving
 //        (a PNG with the heads of all its sides written behind it), "ready"
@@ -45,6 +46,7 @@ desk.spot = (index, who) => who?.cat ? (working[index] ? 'deskCat' : index ? 'so
 const size = { cabin: [232, 226], floor: [232, 226], duo: [146, 136] }[look];
 async function arrange(seats) {
   let [width, height] = size;
+  if (!duo && desk.tilt === 50) height = 262; // the walls reach further up and down
   if (duo) {
     working = seats.map((who, i) => works(who.cat ? seats[1 - i] : who)); // an animal keeps close
     const table = working.includes(true), sofa = working.includes(false), both = table && sofa;
@@ -122,6 +124,11 @@ async function hear(text) {
   const [what, value, kind] = text.split(' ');
   if (what === 'opacity') document.documentElement.style.opacity = value;
   if (what === 'turn') room.turn(Number(value));
+  if (what === 'tilt') {
+    desk.tilt = { 20: 20, 50: 50 }[value];
+    await arrange(scene().seats);
+    room.turn(0);
+  }
   if (what === 'react') { if (kind === 'drink') room.drink(Number(value)); else room.react(Number(value), kind); }
   if (what === 'scene') {
     asked = text.slice(6);
