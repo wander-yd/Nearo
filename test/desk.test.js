@@ -1,0 +1,223 @@
+// The desktop program and a page of the same person at the same time: one seat, one status, one timer.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { WebSocket } from 'ws';
+import { buildPage } from '../desktop/build-page.mjs';
+import { launch, newUser, pickStatus, roomPath, roomReady, sleep, startServer, until } from './helpers.js';
+
+let server, browser;
+const open = [];
+before(async () => { server = await startServer(); browser = await launch(); });
+after(async () => { for (const ws of open) ws.close(); await browser?.close(); await server?.stop(); });
+
+// A connection that keeps what it hears. wait() resolves with the newest message that fits.
+async function enter(path, id, desk = false, phone = false, float = false) {
+  const ws = new WebSocket(server.url.replace('http', 'ws') + path + '?id=' + id + (desk ? '&desk=1' : '') + (phone ? '&phone=1' : '') + (float ? '&float=1' : ''));
+  open.push(ws);
+  const heard = [];
+  ws.on('message', bytes => heard.push(JSON.parse(bytes)));
+  ws.on('close', code => { ws.code = code; });
+  await new Promise(resolve => ws.on('open', resolve));
+  return {
+    ws, heard,
+    say: message => ws.send(JSON.stringify(message)),
+    async wait(label, fits) {
+      for (let i = 0; i < 60; i++) {
+        const found = heard.findLast(fits);
+        if (found) return found;
+        await sleep(50);
+      }
+      throw new Error('never heard: ' + label + '\n' + JSON.stringify(heard.at(-1)));
+    },
+  };
+}
+const hex32 = () => randomBytes(16).toString('hex');
+
+test('the desktop gets the room from the site, and only when it has another one', async () => {
+  const page = await (await fetch(server.url + '/app/room.json')).json(), made = buildPage();
+  assert.equal(page.hash, made.hash);
+  assert.ok(page.files['/desk.js'] && page.files['/index.html'] && page.files['/room/animals.js'] && page.files['/vendor/three.core.js']);
+  assert.equal((await fetch(server.url + '/app/room.json?have=' + page.hash)).status, 204);
+  assert.equal((await fetch(server.url + '/app/room.json?have=000000000000')).status, 200);
+});
+
+const state = (status, end = 0, more = {}) => ({ end, name: 'A', status, later: true, ...more });
+
+test('the desktop shares the seat with the page, and both hear what the other chose', async () => {
+  const path = roomPath(), me = hex32();
+  const friend = await enter(path, hex32());
+  friend.say(state('here', 0, { name: 'B' }));
+  const page = await enter(path, me);
+  page.say(state('eat'));
+  const desk = await enter(path, me, true);
+  const first = await desk.wait('what I do', m => m.me?.known);
+  assert.equal(first.me.status, 'eat');
+  assert.equal(first.me.page, true);
+  assert.equal(first.friend.name, 'B');
+
+  const end = Date.now() + 20 * 60_000;
+  desk.say(state('laptop', end));
+  const set = await page.wait('the choice from the desktop', m => m.type === 'set');
+  assert.deepEqual([set.status, set.end], ['laptop', end]);
+  const seen = await friend.wait('one friend', m => m.friend?.status === 'laptop');
+  assert.equal(seen.friend.end, end);
+  assert.equal(page.ws.code, undefined, 'the page stays connected');
+
+  page.say(state('rest', 0));
+  await desk.wait('the choice from the page', m => m.me?.status === 'rest' && m.me.end === 0);
+
+  // Waves reach both, and the sender's other device sees what was sent.
+  friend.say({ react: 'wave' });
+  for (const mine of [page, desk]) await mine.wait('a wave', m => m.type === 'react' && !m.mine);
+  desk.say({ react: 'heart' });
+  await friend.wait('a heart', m => m.type === 'react' && m.kind === 'heart');
+  await page.wait('my own heart', m => m.kind === 'heart' && m.mine);
+
+  // Closing one of them does not send the person away.
+  page.ws.close();
+  await desk.wait('the page is gone', m => m.me?.page === false);
+  await sleep(100);
+  assert.equal(friend.heard.at(-1).friend.online, true);
+  desk.ws.close();
+  await friend.wait('gone', m => m.type === 'presence' && m.left);
+  assert.equal(friend.heard.at(-1).friend, null);
+});
+
+test('a page that opens starts with the timer from the desktop, unless something newer was chosen on it', async () => {
+  const path = roomPath(), me = hex32(), end = Date.now() + 10 * 60_000;
+  const desk = await enter(path, me, true);
+  const first = await desk.wait('hello', m => m.me);
+  assert.equal(first.me.known, false);
+  desk.say(state('laptop', end));
+  await desk.wait('kept', m => m.me?.end === end);
+  const list = await fetch(server.url + '/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rooms: [{ code: path.slice(3) }] }) });
+  assert.match(await list.text(), /"online":true/, 'the room list shows someone who is only on the desktop');
+  await sleep(300);
+
+  let page = await enter(path, me);
+  page.say(state('here', 0));
+  assert.equal((await page.wait('the timer', m => m.type === 'set')).end, end);
+  await sleep(100);
+  assert.equal(desk.heard.at(-1).me.end, end, 'the old page did not stop the timer');
+  page.ws.close();
+
+  page = await enter(path, me);
+  page.say(state('cook', 0, { ago: 10 })); // chosen a moment ago, while the page had no connection
+  await desk.wait('the newer choice', m => m.me?.status === 'cook' && m.me.end === 0);
+  assert.ok(!page.heard.some(m => m.type === 'set'));
+});
+
+test('the length of the break and counting up reach the other device, and stay when an older program only picks a status', async () => {
+  const path = roomPath(), me = hex32(), minute = 60_000, now = Date.now();
+  const page = await enter(path, me), desk = await enter(path, me, true);
+  const turn = ({ end, up, rest }) => ({ end, up, rest });
+  const up = { end: now + 240 * minute, up: now, rest: 5 * minute }, long = { end: now + 50 * minute, up: 0, rest: 10 * minute };
+  page.say({ ...state('here'), ...up, ago: 0 });
+  assert.deepEqual(turn((await desk.wait('counting up', m => m.me?.up)).me), up);
+  desk.say({ ...state('here'), ...long });
+  assert.deepEqual(turn(await page.wait('50 and 10', m => m.type === 'set' && !m.up)), long);
+  desk.say(state('eat', long.end));
+  assert.deepEqual(turn(await page.wait('eating', m => m.type === 'set' && m.status === 'eat')), long);
+});
+
+test('a phone that locks during a focus still counts as away', async () => {
+  const path = roomPath(), me = hex32();
+  const friend = await enter(path, hex32()), desk = await enter(path, me, true), phone = await enter(path, me, false, true);
+  phone.say(state('here', Date.now() + 60_000, { ago: 0 }));
+  await friend.wait('the focus', m => m.friend?.end > Date.now());
+  phone.ws.terminate();
+  await friend.wait('away', m => m.friend?.away && m.friend.online);
+  desk.ws.close();
+});
+
+test('the page in a browser follows the desktop', async () => {
+  const path = roomPath(), user = await newUser(browser);
+  await user.goto(server.url + path);
+  await pickStatus(user, 'eat');
+  const id = await user.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path);
+  const desk = await enter(path, id, true);
+  await desk.wait('eating', m => m.me?.status === 'eat');
+  desk.say(state('laptop'));
+  await until(user, 'the status from the desktop', () => document.querySelector('[data-status=laptop]').getAttribute('aria-pressed') === 'true');
+  desk.say(state('laptop', Date.now() + 25 * 60_000));
+  await until(user, 'the timer from the desktop', () => document.getElementById('stage').dataset.state === 'focus');
+  await user.reload();
+  await until(user, 'the timer after a reload', () => document.getElementById('stage')?.dataset.state === 'focus');
+  await user.click('#start');
+  await desk.wait('stopped on the page', m => m.me && m.me.end <= Date.now());
+  assert.deepEqual(user.errors, []);
+});
+
+test('the mini window button calls up the desktop program where it is likely there, and opens its own window otherwise', async () => {
+  const path = roomPath(), page = await newUser(browser, { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' });
+  await page.goto(server.url + path);
+  await roomReady(page);
+  const id = await page.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path);
+  await page.evaluate(() => { window.asked = 0; (window.documentPictureInPicture ??= {}).requestWindow = async () => { asked++; throw new Error('only counting'); }; });
+  const press = () => page.evaluate(() => document.getElementById('pip').click()), asked = () => page.evaluate(() => window.asked);
+  await press();
+  assert.equal(await asked(), 1, 'no desktop program: at once');
+  const desk = await enter(path, id, true);
+  await desk.wait('the page is there', m => m.me?.page);
+  await sleep(200);
+  await press();
+  await sleep(300);
+  assert.equal(await asked(), 1, 'waits for the program');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await sleep(1600);
+  assert.equal(await asked(), 1, 'the program answered');
+  await press();
+  await until(page, 'its own window when nothing answers', () => asked === 2);
+  await page.context().close();
+});
+
+test('the room floating on a phone stays beside the desktop program, and its owner does not leave when the screen goes off', async () => {
+  const path = roomPath(), me = hex32();
+  const friend = await enter(path, hex32()), desk = await enter(path, me, true);
+  friend.say(state('here', 0, { name: 'B' }));
+  let float = await enter(path, me, false, false, true);
+  assert.equal((await float.wait('hello', m => m.me)).me.known, false);
+  float.say(state('eat'));
+  await friend.wait('the status from the phone', m => m.friend?.status === 'eat');
+  await desk.wait('it on the desktop', m => m.me?.status === 'eat');
+  desk.say(state('laptop'));
+  await float.wait('the status from the desktop', m => m.me?.status === 'laptop');
+  assert.equal(desk.ws.code, undefined, 'the desktop stays connected');
+
+  desk.ws.close(); float.ws.close();
+  await sleep(200);
+  assert.equal(friend.heard.at(-1).friend.online, true, 'the screen is off');
+  friend.say({ react: 'heart' });
+  await sleep(100);
+  float = await enter(path, me, false, false, true);
+  await float.wait('the heart that was missed', m => m.type === 'react' && m.kind === 'heart');
+  float.ws.close(4000);
+  await friend.wait('switched off', m => m.type === 'presence' && m.left);
+  assert.equal(friend.heard.at(-1).friend, null);
+});
+
+test('the switch for the floating room is there only in an app that can do it', async () => {
+  const page = await newUser(browser);
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  assert.equal(await page.evaluate(() => document.getElementById('floating').hidden), true);
+  await page.context().close();
+
+  const inApp = await newUser(browser);
+  await inApp.addInitScript(() => { // as the Android app does it
+    localStorage.setItem('body-doubling:token', 'a-token');
+    window.said = [];
+    window.nearoFloat = { postMessage(text) { said.push(text); setTimeout(() => this.onmessage({ data: text.startsWith('on') ? 'on' : 'off' })); } };
+  });
+  await inApp.goto(server.url + roomPath());
+  await inApp.waitForFunction(() => !document.getElementById('floating').hidden);
+  const pressed = () => inApp.evaluate(() => document.getElementById('floating').getAttribute('aria-pressed') + ' ' + document.getElementById('floating-value').textContent);
+  assert.equal(await pressed(), 'false 关');
+  for (const now of ['true 开', 'false 关']) {
+    await inApp.evaluate(() => document.getElementById('floating').click());
+    await until(inApp, now, now => document.getElementById('floating').getAttribute('aria-pressed') + ' ' + document.getElementById('floating-value').textContent === now, now);
+  }
+  assert.deepEqual(await inApp.evaluate(() => said), ['ask', 'on a-token', 'off']);
+  await inApp.context().close();
+});

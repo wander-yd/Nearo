@@ -1,11 +1,22 @@
-import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
-import { createDay, totals } from '/day.js';
+import { createRoom, modes, radios, seats as seatDefaults, graphicPresets, graphics } from '/room/room.js';
+import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
-import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
+import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
+import { mountLookPanel } from '/look-panel.js';
+import { animals, styleOf } from '/pets.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
+import { mountFocusPanel } from '/focus-panel.js';
+import { cleanTurn, noTurn, overAt, quiet, restAfter, rests, stateOf, turnFor } from '/turns.js';
+import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
+import { createBubbles, pixels } from '/bubbles.js';
+import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
-import { cleanCustom, cleanStatus, emojiFor, ownPose, statuses } from '/status.js';
+import { createMySongs } from '/my-songs.js';
+import { cleanShare, musicApps } from '/share.js';
+import { createTunes } from '/tunes.js';
+import { createPhoneMusic } from '/phone-music.js';
+import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
@@ -17,6 +28,7 @@ const t = (key, ...args) => {
   const value = strings[lang][key];
   return typeof value === 'function' ? value(...args) : value;
 };
+const capital = word => word[0].toUpperCase() + word.slice(1);
 const langListeners = [];
 const myNameKey = 'body-doubling:name';
 const cleanName = value => Array.from(
@@ -29,7 +41,10 @@ try { myName = cleanName(localStorage.getItem(myNameKey)); } catch {}
 function applyStatic(doc = document) {
   doc.documentElement.lang = languages[lang][1];
   for (const el of doc.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
-  for (const el of doc.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(el.dataset.i18nLabel));
+  for (const el of doc.querySelectorAll('[data-i18n-label]')) {
+    el.setAttribute('aria-label', t(el.dataset.i18nLabel));
+    if (el.matches('.card-acts button')) el.title = t(el.dataset.i18nLabel);
+  }
   for (const el of doc.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
   for (const el of doc.querySelectorAll('.langs')) {
     if (!el.children.length) el.append(...Object.entries(languages).map(([code, [name, tag]]) => {
@@ -105,7 +120,7 @@ function roomIdentity(path) {
   try { saved = JSON.parse(localStorage.getItem(roomStoreKey(path))); } catch {}
   if (/^[a-f0-9]{32}$/.test(saved?.id ?? '')) return saved.id;
   const id = hex(16);
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...saved, id, end: saved?.end ?? 0 })); } catch {}
   return id;
 }
 
@@ -113,7 +128,7 @@ function setRoomIdentity(path, id) {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(roomStoreKey(path))); } catch {}
   if (saved?.id === id) return;
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...saved, id, end: saved?.end ?? 0 })); } catch {}
 }
 
 // One private id per person. It never appears in a link: the server turns it
@@ -168,16 +183,17 @@ let saveNumber = 0;
 
 async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } = {}) {
   const headers = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const raw = body instanceof Blob; // a photo
+  if (body !== undefined) headers['Content-Type'] = raw ? body.type : 'application/json';
   if (auth && token) headers.Authorization = 'Bearer ' + token;
   if (method === 'PUT' || method === 'DELETE') headers['X-Save'] = pageId + '.' + ++saveNumber;
   return fetch(path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined || raw ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
-    // Saves to the account must survive the page closing right after a change.
-    keepalive: method !== 'GET',
+    // Saves to the account must survive the page closing right after a change. Only small ones can.
+    keepalive: method !== 'GET' && !raw,
   });
 }
 
@@ -201,7 +217,7 @@ function pushRemove(room) {
   if (token) quietly(api('/api/me/rooms/' + room.path.slice(3), { method: 'DELETE' }));
 }
 
-// Your two looks live in this browser and, with an account, on it too.
+// Your outfits live in this browser and, with an account, on it too.
 const lookKey = 'body-doubling:look';
 
 function storedLook() {
@@ -226,25 +242,28 @@ const sameLook = (a, b) => JSON.stringify(cleanLook(a)) === JSON.stringify(clean
 // Ready-made looks are always one tap away, so they are not worth keeping.
 function keepLooks(saved) {
   const { looks } = keptLooks();
-  for (const look of [cleanLook(saved), saved.other]) {
+  for (const look of (saved?.outfits ?? []).map(cleanLook)) {
     if (look && ![...Object.values(presets), ...looks].some(known => sameLook(known, look))) looks.push(look);
   }
   saveKeptLooks({ told: false, looks });
 }
 function forgetSyncedLooks() {
   const saved = storedLook(), kept = keptLooks();
-  saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !sameLook(look, saved) && !sameLook(look, saved?.other)) });
+  saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !saved?.outfits.some(outfit => sameLook(look, outfit))) });
 }
 
+let lookSaves = 0; // on their way: what the server says meanwhile is older
 function pushLook(look) {
-  if (token && look) quietly(api('/api/me/look', { method: 'PUT', body: look }));
+  if (!token || !look) return;
+  lookSaves++;
+  quietly(api('/api/me/look', { method: 'PUT', body: look }).finally(() => { lookSaves--; }));
 }
 
 function pushName(name) {
   if (token) quietly(api('/api/me/name', { method: 'PUT', body: { name } }));
 }
 
-// Where Nearo opens for this account and who it is paired with: { home, pair: { name } or null, asks, past }.
+// Where Nearo opens for this account and who it is paired with: { home, pair: { name } or null, asks }.
 // Null without accounts, or while the server cannot be asked.
 let pairing = null;
 const homeKey = 'body-doubling:home';
@@ -323,9 +342,9 @@ async function syncAccount() {
   return true;
 }
 
-let accountsOn = false, googleOn = false;
+let tunesOn = false, accountsOn = false, googleOn = false;
 const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
-  .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
+  .then(response => response.json()).then(config => { tunesOn = Boolean(config.tunes); accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
   .catch(() => {});
 
 // Gives this browser an account of its own, with everything it has so far. Two
@@ -668,9 +687,19 @@ function setupSignIns() {
   langListeners.push(draw);
 }
 
-// The "link another device" panel on the room list.
-function setupLinkDevice() {
-  const button = document.getElementById('link-device');
+// /?list#link: the code that signs another device in to this account.
+function showLinkDevice() {
+  showOnly('rooms-view');
+  for (const id of ['room-list', 'list-new-room']) document.getElementById(id).hidden = true;
+  document.getElementById('rooms-back').hidden = false;
+  const heading = document.getElementById('rooms-title');
+  heading.dataset.i18n = 'linkDevice';
+  const setTitle = () => {
+    heading.textContent = t('linkDevice');
+    document.title = t('linkDevice') + ' · ' + t('title');
+  };
+  setTitle();
+  langListeners.push(setTitle);
   const panel = document.getElementById('pair-panel');
   const qr = document.getElementById('pair-qr');
   const codeEl = document.getElementById('pair-code');
@@ -679,7 +708,6 @@ function setupLinkDevice() {
   const message = document.getElementById('pair-message');
   let expires = 0;
   let timer = 0;
-  configReady.then(() => { button.hidden = !accountsOn; });
   const tick = () => {
     const left = expires - Date.now();
     if (left <= 0) {
@@ -719,19 +747,11 @@ function setupLinkDevice() {
       again.hidden = false;
     }
   };
-  button.addEventListener('click', open);
   again.addEventListener('click', open);
-  // From the room's menu: show the code right away.
-  if (location.hash === '#link') {
-    history.replaceState(null, '', location.pathname + location.search);
-    configReady.then(() => { if (accountsOn) open(); });
-    if (accountsOn) for (const id of ['room-list', 'rooms-title', 'rooms-hint']) document.getElementById(id).hidden = true;
-  }
+  open();
   document.getElementById('pair-done').addEventListener('click', () => {
     clearInterval(timer);
-    panel.hidden = true;
-    if (accountsOn) location.replace('/');
-    else location.reload();
+    location.replace('/');
   });
 }
 
@@ -784,15 +804,6 @@ if (location.pathname === '/pair' || location.pathname === '/google') {
 }
 await syncAccount();
 
-const duration = 25 * 60_000;
-const breakLength = 5 * 60_000;
-
-function stateFor(deadline, now) {
-  if (!deadline) return 'idle';
-  if (deadline > now) return 'focus';
-  return now - deadline < breakLength ? 'break' : 'idle';
-}
-
 // ---- Statuses: what someone is doing while no timer runs.
 const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
@@ -818,6 +829,8 @@ function clock(ms) {
   return [Math.floor(seconds / 60), seconds % 60]
     .map(part => String(part).padStart(2, '0')).join(':');
 }
+
+const shortTime = moment => new Date(moment).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 function goToNewRoom() {
   location.href = '/r/' + hex(12);
@@ -899,8 +912,9 @@ if (location.pathname === '/') {
   saveRooms(rooms);
   const wantList = new URLSearchParams(location.search).has('list');
   await configReady;
-  if (wantList) {
-    showRoomList(rooms);
+  if (wantList && (!accountsOn || location.hash === '#link')) {
+    if (accountsOn) showLinkDevice();
+    else showRoomList(rooms);
     await new Promise(() => {});
   }
   if (accountsOn && (token || rooms.length)) {
@@ -920,19 +934,10 @@ if (location.pathname === '/') {
   await new Promise(() => {});
 }
 
-function showRoomList(all) {
+// Only without accounts: with them everyone has one home, and other rooms open by their link.
+function showRoomList(rooms) {
   showOnly('rooms-view');
-  // With accounts these are the old rooms; a home is not one of them.
-  const rooms = all.filter(room => room.path !== homePath() && !pairing?.past.includes(room.path.slice(3)));
-  if (accountsOn) {
-    document.getElementById('rooms-title').dataset.i18n = 'oldRooms';
-    document.getElementById('rooms-title').textContent = t('oldRooms');
-    document.getElementById('list-new-room').hidden = true;
-    document.getElementById('rooms-back').hidden = false;
-  }
-  setupLinkDevice();
-  if (rooms.length) ensureAccount().catch(() => {});
-  const setTitle = () => { document.title = t(accountsOn ? 'oldRooms' : 'myRooms') + ' · ' + t('title'); };
+  const setTitle = () => { document.title = t('myRooms') + ' · ' + t('title'); };
   setTitle();
   const list = document.getElementById('room-list');
   const views = new Map();
@@ -992,7 +997,7 @@ function showRoomList(all) {
       view.presence.hidden = !status;
       let text = t('nobody'), remaining = '';
       if (other) {
-        const state = stateFor(other.end, now);
+        const state = stateOf(other, now);
         if (other.away && state === 'focus') text = t('phone');
         else {
           text = other.name ? t('namedHere', other.name) : t('someone');
@@ -1000,7 +1005,7 @@ function showRoomList(all) {
           if (state !== 'idle') text += ' · ' + t(state);
           else if (status.kind !== 'here') text += ' · ' + status.text;
         }
-        if (state === 'focus') remaining = clock(other.end - now);
+        if (state === 'focus' && !other.up) remaining = clock(other.end - now);
       }
       view.item.classList.toggle('online', Boolean(other));
       setText(view.label, text);
@@ -1108,14 +1113,13 @@ const atHome = accountsOn && location.pathname === homePath();
   });
   myNameInput.addEventListener('keydown', event => { if (event.key === 'Enter') myNameInput.blur(); });
   nameInput.addEventListener('keydown', event => { if (event.key === 'Enter') nameInput.blur(); });
-  const old = document.getElementById('my-rooms'), label = old.querySelector('span');
-  if (accountsOn) label.dataset.i18n = 'oldRooms';
-  label.textContent = t(label.dataset.i18n);
+  const list = document.getElementById('my-rooms');
+  list.hidden = accountsOn;
   document.getElementById('invite').hidden = accountsOn;
   document.getElementById('room-name-row').hidden = accountsOn; // only rooms without accounts still have names to give
   document.getElementById('old-room').hidden = document.getElementById('go-home').hidden = !accountsOn || atHome;
   document.getElementById('go-home').addEventListener('click', () => { location.href = '/'; });
-  old.addEventListener('click', () => { location.href = '/?list'; });
+  list.addEventListener('click', () => { location.href = '/?list'; });
 }
 
 const isPhone = matchMedia('(pointer: coarse)').matches;
@@ -1124,7 +1128,7 @@ const byId = id => document.getElementById(id) ?? stage.querySelector('#' + id);
 const timer = byId('timer');
 const wall = byId('wall');
 const phase = byId('phase'); // kept: byId cannot find it while the stage is in the mini window
-const start = byId('start');
+const start = byId('start'), more = byId('more'), undo = byId('undo');
 const notice = byId('notice');
 const join = byId('join');
 const together = byId('together');
@@ -1134,7 +1138,8 @@ const roomKey = 'body-doubling:' + location.pathname;
 let saved;
 try { saved = JSON.parse(localStorage.getItem(roomKey)); } catch {}
 const id = saved?.id ?? hex(16);
-let end = saved?.end ?? 0;
+let turn = cleanTurn(saved, Date.now()) ?? noTurn;
+let again = saved?.again === true; // after its break, the next round starts by itself
 let friend = null;
 let seat = 0;
 let ws;
@@ -1143,22 +1148,93 @@ let retry = 1000;
 
 // ---- How the room looks and turns on this device.
 const viewKey = 'body-doubling:view';
-const viewSettings = { mode: 'step', near: false, saving: false };
+const viewSettings = { mode: 'step', near: false, ...graphicPresets.balanced, custom: { detail: 'standard', motion: 'few', fire: 'on' } }; // custom: their own mix, kept while a preset is on
+const knownParts = kept => Object.fromEntries(Object.entries(graphics).filter(([part, choices]) => choices.includes(kept?.[part])).map(([part]) => [part, kept[part]]));
 try {
   const kept = JSON.parse(localStorage.getItem(viewKey));
   if (modes.includes(kept?.mode)) viewSettings.mode = kept.mode;
-  for (const key of ['near', 'saving']) if (typeof kept?.[key] === 'boolean') viewSettings[key] = kept[key];
+  if (typeof kept?.near === 'boolean') viewSettings.near = kept.near;
+  Object.assign(viewSettings, kept?.saving ? graphicPresets.saving : knownParts(kept)); // saving: how it was kept before there were presets
+  Object.assign(viewSettings.custom, knownParts(kept?.custom));
 } catch {}
 let clockOff = 0; // how far the server's clock is ahead of this device's
 
 // ---- Sounds. Everyone hears only what they turned on themselves.
-let drawSounds = () => {};
-const sounds = createSounds(() => drawSounds());
-drawSounds = mountSoundPanel(byId('sounds'), sounds, t);
+const radio = byId('radio');
+let soundPanel = null;
+const mySongs = createMySongs(() => soundPanel?.draw());
+const songFailed = () => notify(t('soundFailed'));
+// ---- Songs you show each other. Yours goes to the server while this page is open, and nowhere else.
+const shareKey = 'body-doubling:share', musicAppKey = 'body-doubling:music-app';
+let myShare = null, musicApp = null; // myShare: as in share.js
+try {
+  myShare = cleanShare(JSON.parse(sessionStorage.getItem(shareKey)), Date.now() + 60_000);
+  musicApp = localStorage.getItem(musicAppKey);
+} catch {}
+if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
+let settled = false; // whether the rest of this file is ready: who you are and who your friend is
+const phoneMusic = createPhoneMusic();
+const tunes = createTunes(() => soundPanel?.draw());
+const sounds = createSounds(() => { if (settled) endShare(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
+function tellShare() {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
+}
+function setShare(share) {
+  myShare = share;
+  try {
+    if (share) sessionStorage.setItem(shareKey, JSON.stringify(share));
+    else sessionStorage.removeItem(shareKey);
+  } catch {}
+  tellShare();
+  soundPanel?.draw();
+}
+// The server has looked up what your song is called.
+function nameShare(named) {
+  myShare = cleanShare(named, Date.now());
+  try { sessionStorage.setItem(shareKey, JSON.stringify(myShare)); } catch {}
+}
+function useApp(app) {
+  musicApp = app;
+  try { localStorage.setItem(musicAppKey, app); } catch {}
+  soundPanel?.draw();
+}
+// One of Nearo's songs is only shared while it plays here.
+function endShare() {
+  // Together, songs from Jamendo follow each other.
+  const { together } = sounds.state();
+  if (myShare?.song && together?.at !== myShare.at) setShare(together);
+}
+const hoodOf = (look, otherwise) => shirts[look?.shirt] ?? otherwise;
+const pals = {
+  state: () => (!settled ? { shown: false, me: {}, friend: {} } : {
+    shown: !accountsOn || sharing(),
+    app: musicApp,
+    me: { share: myShare, colour: hoodOf(myLook, shirts[4]) },
+    friend: { share: friend?.share ?? null, name: cleanName(friend?.name) || partnerName(), colour: hoodOf(friend?.look, shirts[5]) },
+  }),
+  share(share) {
+    if (share?.song) {
+      sounds.joinSong(share.song);
+      setShare(sounds.state().together);
+    } else {
+      if (share) useApp(share.app); // the app you copy links from is the one you use
+      setShare(share);
+    }
+  },
+  // Both tapes turn: the friend sees that you listen too.
+  join({ song, at }) {
+    sounds.joinSong(song, at);
+    setShare({ song, at });
+  },
+  openIn: useApp,
+};
+soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, tunes, pals, t, songFailed, Boolean(phoneMusic));
+configReady.then(() => { if (tunesOn) tunes.allow(); });
 applyStatic();
-drawSounds();
-langListeners.push(drawSounds);
+soundPanel.draw();
+langListeners.push(soundPanel.draw);
 const alarm = createAlarm(() => render());
+const quietAlarm = createAlarm(() => render()); // when the music stops or goes on
 const steps = [null, null];
 // What someone is seen doing in the 3D room. A sip has its own way, see playReaction.
 function hearDoing(index, what, before) {
@@ -1170,23 +1246,48 @@ function hearDoing(index, what, before) {
   else if (before === 'walk' && ['sit', 'rest', 'eat', 'phone', 'laptop'].includes(what)) sounds.action('sit');
 }
 // Rings when a focus or a break ran out by itself, not when someone ended it.
-let heard = { end, state: null };
+let heard = { end: turn.end, state: null };
 function hearTime(state, now) {
   const was = heard;
-  heard = { end, state };
+  heard = { end: turn.end, state };
   sounds.setFocus(state === 'focus');
-  alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? end : end + breakLength);
-  if (!was.state || was.state === state || was.end !== end) return;
-  const over = state === 'break' ? end : end + breakLength;
+  const { until, next } = quiet(turn, now, sounds.state().quiet);
+  sounds.rest(until);
+  quietAlarm(next);
+  sounds.planRests(state === 'idle' ? [] : rests(turn, sounds.state().quiet));
+  alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? turn.end : overAt(turn));
+  if (!was.state || was.state === state || was.end !== turn.end) return;
+  const over = state === 'break' ? turn.end : overAt(turn);
   if (now - over < 90_000) sounds.alert(state === 'break' ? 'end' : 'back'); // later than that, it is old news
+  else return;
+  if (state === 'break') stir(); // shows the buttons of the break
+  else nextRound();
 }
 
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing });
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+// The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
+let floating = false;
+if (window.nearoFloat) {
+  nearoFloat.onmessage = event => {
+    floating = event.data === 'on';
+    byId('floating').hidden = !token && !floating;
+    byId('floating').setAttribute('aria-pressed', String(floating));
+    showViewSettings();
+  };
+  byId('floating').addEventListener('click', () => nearoFloat.postMessage(floating ? 'off' : 'on ' + token));
+  nearoFloat.postMessage('ask');
+}
+const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [part, viewSettings[part]]));
+const presetNow = () => Object.keys(graphicPresets).find(name => Object.entries(graphicPresets[name]).every(([part, choice]) => viewSettings[part] === choice)) ?? 'custom';
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
   setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
-  byId('saving').setAttribute('aria-checked', String(viewSettings.saving));
-  stage.toggleAttribute('data-saving', viewSettings.saving);
+  const preset = presetNow();
+  for (const button of document.querySelectorAll('[data-preset]')) button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
+  for (const part in graphics) for (const button of document.querySelectorAll(`#graphics-panel [data-${part}]`)) button.setAttribute('aria-pressed', String(button.dataset[part] === viewSettings[part]));
+  setText(byId('floating-value'), t(floating ? 'partOn' : 'partOff'));
+  setText(byId('graphics-value'), t({ saving: 'graphicSaving', balanced: 'graphicBalanced', fine: 'graphicFine', custom: 'graphicCustom' }[preset]));
+  stage.toggleAttribute('data-still', viewSettings.fire === 'off');
   nearButton.setAttribute('aria-pressed', String(viewSettings.near));
 }
 function changeView(next) {
@@ -1198,7 +1299,14 @@ const nearButton = byId('near');
 nearButton.addEventListener('click', () => changeView({ near: !viewSettings.near }));
 byId('turn-left').addEventListener('click', () => room.quarter(1));
 byId('turn-right').addEventListener('click', () => room.quarter(-1));
-byId('saving').addEventListener('click', () => changeView({ saving: !viewSettings.saving }));
+byId('graphics-panel').addEventListener('click', event => {
+  const chosen = event.target.closest('button')?.dataset ?? {}, part = Object.keys(graphics).find(part => chosen[part]);
+  if (chosen.preset) changeView(chosen.preset === 'custom' ? viewSettings.custom : graphicPresets[chosen.preset]);
+  else if (part) {
+    changeView({ [part]: chosen[part] });
+    if (presetNow() === 'custom') changeView({ custom: partsNow() });
+  }
+});
 byId('turn-panel').addEventListener('click', event => {
   const mode = event.target.closest('[data-turn]')?.dataset.turn;
   if (mode) changeView({ mode });
@@ -1215,26 +1323,32 @@ const seats = [0, 1].map(index => ({
   status: byId('seat' + index + '-status'),
   left: byId('seat' + index + '-left'),
   hit: byId('seat' + index + '-scene').querySelector('.hit'),
-  tag: byId('seat' + index + '-scene').querySelector('.bubble-name'),
-  bubble: byId('seat' + index + '-scene').querySelector('.bubble-emoji'),
-  words: byId('seat' + index + '-scene').querySelector('.bubble-words'),
-  later: byId('seat' + index + '-scene').querySelector('.bubble-later'),
   sub: byId('seat' + index + '-sub'),
+  icon: document.querySelector('.seat-' + index + ' .status .card-icon'),
+  gone: document.querySelector('.seat-' + index + ' .gone'),
 }));
-// ---- The light, weather and time of day outside. Only on this device.
+const bubbles = createBubbles(stage, seats.map(({ scene }) => scene));
+// The icons on the cards are the same small pixel drawings as in the bubbles.
+function showIcon(el, emoji) {
+  if (el.dataset.emoji !== emoji || !el.style.backgroundImage) el.style.backgroundImage = emoji ? pixels(emoji) : '';
+  el.dataset.emoji = emoji;
+}
+for (const el of document.querySelectorAll('.card-acts .card-icon')) showIcon(el, el.dataset.emoji);
+// ---- The light, the weather and time of day outside, and the radio. Only on this device.
 const airKey = 'body-doubling:air';
-const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'] };
-const air = { light: 100, weather: 'clear', time: 'auto' };
+const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'], radio: radios };
+const air = { light: 100, weather: 'clear', time: 'auto', radio: radios[0] };
 try {
   const kept = JSON.parse(localStorage.getItem(airKey));
   if (kept?.light >= 0 && kept.light <= 100) air.light = Number(kept.light);
-  for (const part of ['weather', 'time']) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
+  for (const part of Object.keys(airChoices)) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
 } catch {}
-const airButtons = [...stage.querySelectorAll('[data-weather], .seg [data-time]')], lightInput = byId('light');
+const airButtons = [...stage.querySelectorAll('.seg [data-weather], .seg [data-time], .seg [data-radio]')], lightInput = byId('light');
+const airPart = button => Object.keys(airChoices).find(part => part in button.dataset);
 function showAir() {
   lightInput.value = air.light;
   lightInput.style.setProperty('--at', air.light + '%');
-  for (const button of airButtons) button.setAttribute('aria-pressed', String(button.dataset.weather ? button.dataset.weather === air.weather : button.dataset.time === air.time));
+  for (const button of airButtons) button.setAttribute('aria-pressed', String(button.dataset[airPart(button)] === air[airPart(button)]));
 }
 function changeAir(next) {
   Object.assign(air, next);
@@ -1243,8 +1357,53 @@ function changeAir(next) {
   render();
 }
 lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.value) }));
-for (const button of airButtons) button.addEventListener('click', () => changeAir(button.dataset.weather ? { weather: button.dataset.weather } : { time: button.dataset.time }));
+for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
+// What you see outside is what you hear.
+const weatherSounds = { rain: 'rain', snow: 'breeze' };
+for (const button of airButtons) if (button.dataset.weather) button.addEventListener('click', () => {
+  for (const [weather, kind] of Object.entries(weatherSounds)) sounds.follow(kind, weather === button.dataset.weather);
+});
 showAir();
+
+// ---- How the home is furnished: the same for both, so the server keeps it and says what it is now.
+let decor = cleanDecor(null);
+const decorPanel = byId('decor-panel'), decorNote = byId('decor-note'), paints = {};
+for (const part of ['sofa', 'rug', 'wall']) {
+  const name = Object.assign(document.createElement('h3'), { id: 'paint-' + part }), dots = document.createElement('div');
+  dots.setAttribute('role', 'group');
+  dots.setAttribute('aria-labelledby', name.id);
+  paints[part] = { name, buttons: decorParts[part].map(choice => {
+    const button = Object.assign(document.createElement('button'), { className: 'paint' });
+    button.dataset[part] = choice;
+    button.append(document.createElement('span'));
+    return button;
+  }) };
+  dots.append(...paints[part].buttons);
+  decorPanel.querySelector('.paints').append(name, dots);
+}
+function showDecor(focusing) {
+  const set = setOf(decor);
+  setText(byId('decor-value'), t(set ? 'decor' + capital(set) : 'decorMix'));
+  for (const button of decorPanel.querySelectorAll('[data-set]')) button.setAttribute('aria-pressed', String(button.dataset.set === set));
+  for (const [part, { name, buttons }] of Object.entries(paints)) {
+    setText(name, t('part' + capital(part)));
+    for (const button of buttons) {
+      button.setAttribute('aria-pressed', String(button.dataset[part] === decor[part]));
+      button.setAttribute('aria-label', t('paint' + capital(button.dataset[part])));
+    }
+  }
+  for (const button of decorPanel.querySelectorAll('[data-set], .paint')) button.disabled = focusing;
+  const note = focusing ? 'decorFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
+  decorNote.hidden = !note;
+  if (note) setText(decorNote, t(note));
+}
+decorPanel.addEventListener('click', event => {
+  const { set, ...one } = event.target.closest('[data-set], .paint')?.dataset ?? {}, [part] = Object.keys(one);
+  if (!set && !part || ws?.readyState !== WebSocket.OPEN) return;
+  decor = set ? { ...sets[set] } : { ...decor, [part]: one[part] }; // seen at once; the server then says what it became
+  ws.send(JSON.stringify({ decor }));
+  render();
+});
 
 function timeOfDay(date = new Date()) {
   if (air.time !== 'auto') return air.time;
@@ -1255,9 +1414,9 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
 const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
+let cafe = null; // the café of this home while it is open: { count, friend }, friend when the other one is there
 const shown = [null, null]; // per seat, for the room
 
 const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of their status
@@ -1268,27 +1427,27 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, decor, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
 // status matters only while idle: a running timer or break shows instead.
-function updateSeat(index, { name, tag, state, status, time = '', later = false }) {
-  const { scene, hit, name: nameEl, status: statusEl, left, bubble, words } = seats[index];
+function updateSeat(index, { name, state, status, time = '', later = false }) {
+  const { scene, hit, name: nameEl, status: statusEl, left } = seats[index];
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
+  shown[index] = poseOf(state, status);
   const drinking = Date.now() < drinksUntil[index];
-  setText(bubble, drinking ? '🥤' : idle ? status.emoji : bubbleFor[state]);
-  setText(seats[index].tag, tag);
-  setText(words, idle && !drinking ? status.words : '');
-  seats[index].later.hidden = !later;
+  bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: bubbleFor[state], label: t(state), later }
+    : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.text, later }); // just being here needs no bubble
   const text = (idle ? status.text : t(state)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
   setText(statusEl, text);
+  // 💬 stands for no emoji, and just being here has none.
+  showIcon(seats[index].icon, !idle ? bubbleFor[state] : status.kind === 'here' || status.emoji === '💬' ? '' : status.emoji);
   if (hit.ariaLabel !== name + ' · ' + text) hit.ariaLabel = name + ' · ' + text;
-  seats[index].sub.hidden = true;
+  seats[index].sub.hidden = seats[index].gone.hidden = true;
   seats[index].seat.classList.remove('is-pet');
   left.hidden = !time;
   setText(left, time);
@@ -1299,23 +1458,28 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
 // If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, hit, name, tag, status, left, bubble, words, later, sub, seat: card } = seats[index];
+  const { scene, hit, name, status, left, sub, gone: short, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
-  const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
+  const out = cafe?.friend, plan = out ? { kind: 'cafe', emoji: '☕', words: '' } : gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
   if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
-  shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
+  const pet = myPet();
+  shown[index] = { cat: pet.animal, style: styleOf(pet), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
-  const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
-  setText(tag, offline);
-  setText(bubble, said ? plan.emoji : '');
-  setText(words, said ? plan.words : '');
-  later.hidden = true;
-  const petName = t(myPet() === 'cat' ? 'pet' : 'capybara');
+  const away = friendName || (said && t('friend')), offline = away && t(out ? 'friendInCafe' : 'friendOffline', away);
+  bubbles.say(index, said ? { emoji: plan.emoji, words: plan.words } : {});
+  const petName = t(pet.animal);
   setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
   sub.hidden = !away;
-  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  const leftAt = said && !out && new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const text = !said || out ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), leftAt);
   if (away) setText(sub, text);
+  // The card says it short: where your friend is. The sentence is for screen readers.
+  const [icon, who, at] = short.children;
+  short.hidden = !away;
+  showIcon(icon, said && plan.emoji !== '💬' ? plan.emoji : '');
+  setText(who, said && !out ? away + (said === 'custom' ? ' · ' + plan.text : '') : offline);
+  setText(at, leftAt || '');
   const label = petName + (said && ' · ' + text);
   if (hit.ariaLabel !== label) hit.ariaLabel = label;
   left.hidden = true;
@@ -1335,53 +1499,49 @@ function showAsk(friendHere, friendName) {
   if (askPair.parentNode !== scene) scene.append(askPair);
 }
 
-// Both in one corner of the room: lean the two name tags apart so neither is covered.
-function spreadTags() {
-  const [a, b] = seats.map(({ scene }) => ({ at: scene.getBoundingClientRect(), tag: scene.querySelector('.bubble') }));
-  const close = Math.abs(a.at.left - b.at.left) < (a.tag.offsetWidth + b.tag.offsetWidth) / 2 + 4
-    && Math.abs(a.at.top - b.at.top) < Math.max(a.tag.offsetHeight, b.tag.offsetHeight) + 4;
-  seats[0].scene.dataset.lean = !close ? '' : a.at.left <= b.at.left ? 'left' : 'right';
-  seats[1].scene.dataset.lean = !close ? '' : a.at.left <= b.at.left ? 'right' : 'left';
-}
-
 // In the room a new version waits while you focus or use the mini window.
 let waitingVersion = null;
 onNewVersion = version => { waitingVersion = version; };
 
 function render() {
   const now = Date.now();
-  const state = stateFor(end, now);
-  hearTime(state, now);
+  hearTime(stateOf(turn, now), now);
+  const state = stateOf(turn, now); // a next round may just have begun
   noteDay();
   dayWheel.keepUp();
   if (waitingVersion) {
-    if (state !== 'focus' && !pipWindow && !openSheet && !sounds.ringing()) return reloadFor(waitingVersion);
+    if (state !== 'focus' && !pipWindow && !openSheet && !photos.isOpen() && !sounds.ringing()) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
   // The timer shows only during a focus and its break; otherwise you are just together.
   stage.dataset.state = state;
   timer.hidden = state === 'idle';
   wall.hidden = state !== 'idle';
-  if (state !== 'idle') setText(timer, clock(state === 'focus' ? end - now : end + breakLength - now));
+  if (state !== 'idle') setText(timer, turn.up ? clock(now - turn.up) : clock((state === 'focus' ? turn.end : overAt(turn)) - now));
   else setText(wall, new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
   pressStatus(state === 'idle');
-  setText(phase, state === 'idle' ? '' : t(state));
-  setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
+  offerPhoto(state === 'idle' && myStatus.kind === 'out');
+  setText(phase, state === 'idle' ? '' : state === 'focus' && !turn.up ? t('until', shortTime(turn.end)) : t(state));
+  soundPanel.tick();
+  setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
+  more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
   setText(byId('now-emoji'), mine.emoji);
   setText(byId('now-label'), mine.kind === 'custom' ? mine.words : mine.text);
   // Only you see how long. Time spent in a focus and its break does not count.
-  const since = Math.max(myStatus.since, end ? end + breakLength : 0);
+  const since = Math.max(myStatus.since, overAt(turn));
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
-  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), tag: t('you'), state, status: mine, time: myTime });
+  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, time: myTime });
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
-  const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
+  const friendLeft = friendState === 'focus' && !friend.up ? clock(friend.end - now) : '';
   const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
   const friendText = friendHere
-    ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
+    ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
+  // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
+  if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet().animal, style: styleOf(myPet()), asleep: false, plans: '', visiting: friendHere };
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(byId('me-name'), myName || t('you'));
@@ -1393,24 +1553,47 @@ function render() {
   setText(plain.theirs, friendText + (friendLeft && ' · ' + friendLeft));
   giveHeld(state);
   if (friend) nameFromFriend(cleanName(friend.name));
-  applyLook(seat, myLook);
+  applyLook(seat, openSheet === lookPanel && lookChoices.hoodless ? { ...wearing(), hood: false } : myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
-  const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
+  const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && !friend.up && friend.end - now > 1000;
   if (join.hidden && canJoin) stir(); // a chance to join is worth showing the buttons for
   join.hidden = !canJoin;
+  showCafe(!canJoin && undo.hidden);
   if (canJoin) setText(byId('join-left'), friendLeft);
+  focusPanel.keepUp(canJoin ? { name: friendName || t('friend'), end: friend.end } : null);
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
-    && friend.end > now && Math.abs(friend.end - end) < 1000);
+    && friend.end > now && !friend.up && !turn.up && Math.abs(friend.end - turn.end) < 1000);
   updateWavable(friendHere && friend.online);
   phase.hidden = !together.hidden;
-  updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
-  spreadTags();
+  const focusing = state === 'focus' || (friendHere && friendState === 'focus');
+  showDecor(focusing);
+  updateScene(focusing);
+  photos.float(seats[1 - seat].scene, seats[seat].scene);
+  bubbles.place();
+  toastButton.hidden = !canToast(); // also while the card is open
   if (openCard >= 0) placeCard();
 }
 
+// ---- The café, on a page of its own (cafe/app.js). Only for two who are paired.
+const cafeRow = byId('cafe'), cafeGo = byId('cafe-go');
+function showCafe(room) {
+  cafeRow.hidden = !(atHome && pairing?.pair);
+  setText(byId('cafe-count'), cafe ? String(cafe.count) : '');
+  const invited = Boolean(cafe?.friend);
+  if (cafeGo.hidden && invited) stir();
+  cafeGo.hidden = !invited || !room;
+}
+for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // whatever they were doing here is over
+  if (myStatus.kind === 'here') return;
+  noteDay();
+  myStatus = { ...myStatus, kind: 'here', since: Date.now() };
+  try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+  publish();
+});
+
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
 let lastReact = 0;
-const menu = byId('react-menu'), myMenu = byId('my-menu');
+const menu = byId('react-menu'), toastButton = menu.querySelector('[data-kind=toast]'), myMenu = byId('my-menu'), petMenu = byId('pet-menu'), cardTail = byId('card-tail');
 
 // After a wave or heart, both buttons are disabled for 3 seconds so the
 // cooldown is visible instead of taps being silently ignored.
@@ -1423,7 +1606,44 @@ function updateCooldown() {
   if (left > 0) cooldownTimer = setTimeout(updateCooldown, left);
 }
 
+// ---- Tapping something sends your own person there, except while you focus.
+const freeToWalk = () => stateOf(turn, Date.now()) !== 'focus';
+const canToast = () => freeToWalk() && friendStateAt(Date.now()) !== 'focus' && room.canToast(seat);
+let petting = 0;
+function goPet(index) {
+  if (Date.now() < petting) return; // already on the way
+  const wait = freeToWalk() ? room.petFrom(seat) : null;
+  if (wait === null) return room.pet(index);
+  petting = Date.now() + wait + 4600;
+  setTimeout(() => { // when the hand is there; the card would cover it
+    if (Date.now() >= petting) return;
+    if (openCard === index) closeCard(false);
+    room.pet(index);
+  }, wait + 900);
+}
+function goToast(index) {
+  const wait = room.toast(index);
+  if (wait === null) return playReaction(index, 'drink');
+  setTimeout(() => sounds.action('clink'), wait + 1050);
+  setTimeout(() => sounds.action('drink'), wait + 2500);
+}
+let warmUntil = 0;
+byId('hearth').addEventListener('click', () => {
+  const { playing, kinds } = sounds.state(), burns = playing.room && kinds.fire.on, there = Date.now() < warmUntil;
+  const wait = freeToWalk() && !there ? room.warm(seat) : null;
+  if (wait !== null) {
+    petting = 0;
+    warmUntil = Date.now() + wait + 9000;
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ react: 'warm' }));
+  } else if (there) { warmUntil = 0; room.back(seat); }
+  // The first tap lights the sound, the second puts it out. Lit again, a paused mix that already has the fire goes on.
+  if (!burns) sounds.adjust('fire', {});
+  else if (wait === null) sounds.toggle('fire');
+});
+
 function playReaction(index, kind) {
+  if (kind === 'warm') return void room.warm(index);
+  if (kind === 'toast') return goToast(index);
   if (kind === 'drink') {
     drinksUntil[index] = Date.now() + 4000;
     room.drink(index);
@@ -1432,6 +1652,7 @@ function playReaction(index, kind) {
   }
   room.react(index, kind === 'heart' ? 'heart' : 'wave');
   if (index !== seat) sounds.alert(kind === 'heart' ? 'heart' : 'wave');
+  if (kind === 'heart' && room.pet(index)) return; // an animal in the 3D room has its own heart
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
@@ -1459,31 +1680,42 @@ let openCard = -1;
 function placeCard() {
   const { seat: card, scene, hit } = seats[openCard], home = stage.getBoundingClientRect();
   const body = hit.getBoundingClientRect(), tag = scene.querySelector('.bubble').getBoundingClientRect();
-  const top = (tag.height ? tag.top : body.top) - home.top - card.offsetHeight - 8, half = card.offsetWidth / 2 + 8;
-  card.style.left = Math.max(half, Math.min(home.width - half, body.left + body.width / 2 - home.left)) + 'px';
+  // Your own bubble stays, since your card doesn't repeat it; the others step aside for the card.
+  const top = (tag.height && openCard === seat ? Math.min(tag.top, body.top) : body.top) - home.top - card.offsetHeight - 12, half = card.offsetWidth / 2 + 8;
+  const middle = body.left + body.width / 2 - home.left, left = Math.max(half, Math.min(home.width - half, middle));
+  card.style.left = left + 'px';
   // No room above: go below, so the card never covers a face.
-  card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 8)) + 'px';
+  card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 12)) + 'px';
+  card.toggleAttribute('data-below', top < 8);
+  cardTail.style.left = Math.max(6, Math.min(card.offsetWidth - 21, middle - left + card.offsetWidth / 2 - 7)) + 'px';
 }
 
 function showCard(index) {
   closeCard(false);
-  const { seat: card, hit } = seats[index];
+  const { seat: card, scene, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
-  else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; }
+  else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; toastButton.hidden = !canToast(); }
+  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; goPet(index); }
   openCard = index;
+  card.append(cardTail);
+  cardTail.removeAttribute('hidden');
+  card.classList.toggle('is-me', index === seat);
+  scene.classList.toggle('carded', index !== seat);
   card.classList.add('open');
   hit.setAttribute('aria-expanded', 'true');
   placeCard();
   updateCooldown();
   if (index === seat) (myMenu.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
   else if (!menu.hidden) (menu.querySelector('button:not(:disabled)') ?? menu).focus({ preventScroll: true });
+  else if (!petMenu.hidden) petMenu.firstChild.focus({ preventScroll: true });
 }
 
 function closeCard(refocus) {
   if (openCard < 0) return;
-  const { seat: card, hit } = seats[openCard];
-  menu.hidden = myMenu.hidden = true;
+  const { seat: card, scene, hit } = seats[openCard];
+  menu.hidden = myMenu.hidden = petMenu.hidden = true;
   card.classList.remove('open');
+  scene.classList.remove('carded');
   hit.setAttribute('aria-expanded', 'false');
   openCard = -1;
   if (refocus) hit.focus({ preventScroll: true });
@@ -1509,7 +1741,7 @@ menu.addEventListener('click', event => {
 });
 menu.addEventListener('keydown', event => {
   event.stopPropagation();
-  const items = [...menu.querySelectorAll('button')];
+  const items = [...menu.querySelectorAll('button:not([hidden])')];
   const at = items.indexOf(event.target);
   if (event.key === 'Escape') closeCard(true);
   else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -1543,20 +1775,21 @@ async function syncWakeLock(focusing) {
 }
 
 function isAway() {
-  return isPhone && document.hidden && end > Date.now();
+  return isPhone && document.hidden && turn.end > Date.now();
 }
 
 // Their waves wait until their focus ends, because they asked for that.
-const friendWaits = now => Boolean(friend?.later) && stateFor(friend.end, now) === 'focus';
+const friendWaits = now => Boolean(friend?.later) && stateOf(friend, now) === 'focus';
 
 function friendStateAt(now) {
-  const state = stateFor(friend?.end, now);
+  const state = stateOf(friend, now);
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
+let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
 function publish() {
-  try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later }));
+  try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
 }
 
 // ---- Your own status. It stays until you change it, also after a reload.
@@ -1630,7 +1863,7 @@ function drawOwn() {
     ownRow.insertAdjacentHTML('beforeend', '<button id="own-new" class="tile-new"><span class="tile-picture" aria-hidden="true">+</span><span class="label"></span></button>');
     ownRow.lastChild.lastChild.textContent = t('statusNew');
   }
-  pressStatus(stateFor(end, Date.now()) === 'idle');
+  pressStatus(stateOf(turn, Date.now()) === 'idle');
 }
 function pressStatus(idle) {
   for (const button of byId('status-pick').querySelectorAll('[data-status]')) {
@@ -1680,9 +1913,12 @@ drink.addEventListener('click', () => {
   playReaction(seat, 'drink');
 });
 
+byId('pat').addEventListener('click', () => { goPet(1 - seat); playReaction(1 - seat, 'heart'); }); // only you see it
+
 function pickStatus(kind, custom = myStatus.custom) {
+  choseAt = Date.now();
   const now = Date.now(), unchanged = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
-  if (stateFor(end, now) === 'break') end = 0; // picking a status ends the break
+  if (stateOf(turn, now) === 'break') turn = noTurn; // picking a status ends the break
   if (!unchanged) myStatus = { kind, since: now, custom };
   try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
   publish();
@@ -1738,7 +1974,7 @@ const seen = kind => {
   const kept = Object.hasOwn(seenBy, kind) ? seenBy[kind] : null;
   return { room: kept?.room !== false, time: kept?.time !== false, later: kind === 'focus' && kept?.later !== false };
 };
-const seenKind = () => (stateFor(end, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
+const seenKind = () => (stateOf(turn, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
 const plain = { box: byId('plain'), me: byId('plain-me'), mine: byId('plain-mine'), friend: byId('plain-friend'), theirs: byId('plain-theirs') };
 const seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], reactButton = document.querySelector('[data-see=now]'), reactText = byId('see-react');
 
@@ -1797,10 +2033,10 @@ function giveHeld(state) {
 const day = createDay();
 const ownDay = 'custom:'; // a status you wrote yourself is kept with its emoji and words
 // The break after a focus is rest, too.
-const timerAt = time => ({ focus: 'focus', break: 'rest', idle: null })[stateFor(end, time)];
+const timerAt = time => ({ focus: 'focus', break: 'rest', idle: null })[stateOf(turn, time)];
 function noteDay() {
   const { kind, custom } = myStatus;
-  day.note({ timerAt, turns: end ? [end, end + breakLength] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
+  day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
 const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
@@ -1814,12 +2050,17 @@ function describeDay(kind) {
 const dayPanel = byId('day-panel');
 function showFocused() {
   noteDay();
-  setText(byId('day-value'), elapsed(totals(day.today()).get('focus') ?? 0));
+  setText(byId('day-value'), elapsed(totals(since(day.recent(), midnight(Date.now()))).get('focus') ?? 0));
 }
+const dayViewKey = 'body-doubling:day-view';
+let dayView = null;
+try { dayView = localStorage.getItem(dayViewKey); } catch {}
 const dayWheel = createDayWheel(dayPanel, {
   t,
   language: () => languages[lang][1],
-  today: () => { noteDay(); return day.today(); },
+  recent: () => { noteDay(); return day.recent(); },
+  view: dayView,
+  onView: view => { try { localStorage.setItem(dayViewKey, view); } catch {} },
   describe: describeDay,
   length: ms => elapsed(ms) || t('dayUnderMinute'),
 });
@@ -1839,134 +2080,62 @@ function applyLook(index, look) {
   seats[index].seat.style.setProperty('--dot', colour);
 }
 
-// The animal that sits with you while the friend is away. It is yours, whichever seat you have.
-const petKey = 'body-doubling:pet';
-const pets = ['cat', 'capybara'];
-let pickedPet = null;
-try { pickedPet = localStorage.getItem(petKey); } catch {}
+// The animal that sits with you while the friend is away. It is yours, whichever seat you have
+// and whichever outfit you put on, and it is saved with your outfits. Before it could be dressed,
+// only its kind was kept, in this browser.
+let oldPet = null;
+try { oldPet = localStorage.getItem('body-doubling:pet'); } catch {}
 function myPet() {
-  return pets.includes(pickedPet) ? pickedPet : wearing().hair === 'long' ? 'capybara' : 'cat';
+  if (savedLooks?.pet) return savedLooks.pet;
+  const usual = (savedLooks?.outfits[0] ?? seatDefaults[seat].look).hair === 'long' ? 'capybara' : 'cat';
+  return { animal: animals.includes(oldPet) ? oldPet : usual, styles: {} };
 }
 
 const lookPanel = byId('look-panel');
-// One row of choices: the part of the look it changes, its label, and each choice as [value, text or colour].
-const lookRows = [
-  ['slot', 'lookSlot', [[0, 'slot0'], [1, 'slot1']]],
-  ['preset', 'lookPreset', Object.keys(presets).map(name => [name, name])],
-  ['hair', 'lookHair', hairs.map(name => [name, name])],
-  ['hairColour', 'lookHairColour', hairColours.map(([colour], i) => [i, 'hair' + i, colour])],
-  ['top', 'lookTop', tops.map(name => [name, name])],
-  ['shirt', 'lookShirt', shirts.map((colour, i) => [i, 'shirt' + i, colour])],
-  ['hood', 'lookHood', [[true, 'hoodUp'], [false, 'hoodDown']]],
-  ['extras', 'lookExtras', extras.map(name => [name, name])],
-  ['pet', 'lookPet', pets.map(name => [name, name])], // not part of the look: kept on this device
-];
-const lookButtons = lookRows.flatMap(([part, label, choices]) => {
-  const row = document.createElement('div'), title = document.createElement('span'), list = document.createElement('div');
-  row.className = 'look-row';
-  row.setAttribute('role', 'group');
-  title.className = 'look-title';
-  title.dataset.i18n = label;
-  row.dataset.i18nLabel = label;
-  list.className = 'look-choices';
-  row.append(title, list);
-  lookPanel.append(row);
-  return choices.map(([value, text, colour]) => {
-    const button = document.createElement('button');
-    button.className = colour ? 'swatch' : 'subtle small';
-    button.dataset[part] = value;
-    if (colour) { button.style.background = colour; button.dataset.i18nLabel = text; } else button.dataset.i18n = text;
-    list.append(button);
-    return { button, part, value };
-  });
+const wearing = () => myLook ?? seatDefaults[seat].look;
+const lookChoices = mountLookPanel(lookPanel, {
+  t,
+  outfits: () => savedLooks ?? cleanSaved({ ...seatDefaults[seat].look, slot: 0 }),
+  wear,
+  pet: myPet,
+  kept: () => keptLooks().looks,
+  keep: looks => saveKeptLooks({ ...keptLooks(), looks }),
+  portraits: list => room.portraits(list),
+  looked() {
+    render();
+    room.changeSettings({ dressing: lookChoices.petting ? 1 - seat : seat }); // turns to their front
+  },
 });
-// Looks this device had before joining the account. Tapping one swaps it with
-// the look being worn, so neither is lost.
-const keptRow = document.createElement('div');
-keptRow.className = 'look-row';
-keptRow.id = 'kept-looks';
-keptRow.setAttribute('role', 'group');
-keptRow.dataset.i18nLabel = 'lookKept';
-lookPanel.querySelector('.look-row').after(keptRow); // under the two looks
-function showKeptLooks() {
-  const { looks } = keptLooks();
-  keptRow.hidden = !looks.length;
-  const title = Object.assign(document.createElement('span'), { className: 'look-title', textContent: t('lookKept') });
-  const list = Object.assign(document.createElement('div'), { className: 'look-choices' });
-  list.append(...looks.map((look, i) => {
-    const button = Object.assign(document.createElement('button'), { className: 'subtle small', textContent: t('keptN', i + 1) });
-    button.dataset.kept = i;
-    return button;
-  }), Object.assign(document.createElement('button'), { className: 'subtle small', id: 'kept-remove', textContent: t('keptRemove') }));
-  keptRow.replaceChildren(title, list);
-}
-langListeners.push(showKeptLooks, drawOwn);
-showKeptLooks();
+langListeners.push(() => { if (openSheet === lookPanel) lookChoices.draw(); });
+langListeners.push(drawOwn);
 applyStatic();
 
-const wearing = () => myLook ?? seatDefaults[seat].look;
-function showLookChoice() {
-  const look = wearing();
-  for (const { button, part, value } of lookButtons) {
-    if (part === 'preset') continue; // a starting point, not something you wear
-    const on = part === 'pet' ? value === myPet() : part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
-    button.setAttribute('aria-pressed', String(on));
-    if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
-  }
-}
-// The room comes close to you while you choose, and goes back afterwards.
-function dress(on) {
+// The room comes close to you or your pet (side) while you choose, and goes back afterwards.
+function dress(on, side) {
+  if (on && !stage.classList.contains('dressing')) lookChoices.open(side); else if (!on) lookChoices.close();
   stage.classList.toggle('dressing', on);
-  room.changeSettings({ dressing: on ? seat : null });
-  showLookChoice();
+  render();
+  room.changeSettings({ dressing: on ? (lookChoices.petting ? 1 - seat : seat) : null });
 }
-byId('look-done').addEventListener('click', () => closeSheet(true));
-keptRow.addEventListener('click', event => {
-  const button = event.target.closest('button');
-  if (!button) return;
-  const kept = keptLooks();
-  if (button.id === 'kept-remove') {
-    if (!confirm(t('keptConfirm'))) return;
-    saveKeptLooks({ ...kept, looks: [] });
-    showKeptLooks();
-    return byId('look-done').focus();
-  }
-  const i = Number(button.dataset.kept), look = kept.looks[i];
-  if (!look) return;
-  kept.looks[i] = cleanLook(wearing());
-  saveKeptLooks(kept);
-  wear({ ...look, slot: savedLooks?.slot ?? 0, other: savedLooks?.other ?? null });
-});
-lookPanel.addEventListener('click', event => {
-  const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
-  if (!choice) return;
-  if (choice.part === 'pet') {
-    pickedPet = choice.value;
-    try { localStorage.setItem(petKey, pickedPet); } catch {}
-    render();
-    return showLookChoice();
-  }
-  const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
-  const look = wearing();
-  let next;
-  if (part === 'slot') next = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
-  else if (part === 'preset') next = { ...presets[value], slot, other };
-  else if (part === 'extras') next = { ...look, extras: extras.filter(name => look.extras.includes(name) !== (name === value)), slot, other };
-  else next = { ...look, [part]: value, slot, other };
-  wear(next);
-});
-function wear(next) {
-  savedLooks = next;
+function putOn(next) {
+  savedLooks = cleanSaved(next);
   myLook = cleanLook(savedLooks);
   try { localStorage.setItem(lookKey, JSON.stringify(savedLooks)); } catch {}
+}
+function wear(next) {
+  putOn(next);
   pushLook(savedLooks);
   publish();
   render();
-  showLookChoice();
 }
 
 let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
 function connect() {
+  if (!settled) {
+    settled = true;
+    endShare();
+    soundPanel.draw();
+  }
   const url = new URL(location.pathname, location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('id', id);
@@ -1974,9 +2143,11 @@ function connect() {
   // The token shows the server who this is: a home only opens for the two who live there.
   ws = token ? new WebSocket(url, ['nearo', token]) : new WebSocket(url);
   ws.addEventListener('open', () => {
+    photos.load();
     retry = 1000;
     met = false;
     publish();
+    if (myShare) tellShare();
   });
   ws.addEventListener('message', event => {
     const message = JSON.parse(event.data);
@@ -1990,21 +2161,48 @@ function connect() {
       }
       const came = met && !friend?.online && message.friend?.online;
       met = true;
+      deskOpen = message.desk === true;
       friend = message.friend;
+      if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
+      radio.classList.toggle('shared', Boolean(friend?.share));
+      soundPanel.draw();
+      if (message.decor) decor = cleanDecor(message.decor);
       gone = message.left ?? null;
+      cafe = message.cafe ?? null;
       if (came) room.react(seat, 'surprised');
-      if (came && stateFor(end, Date.now()) !== 'focus') sounds.alert('came');
+      if (came && stateOf(turn, Date.now()) !== 'focus') sounds.alert('came');
+      render();
+    } else if (message.type === 'set') {
+      // Chosen on the desktop program. Times are kept, so this page counts on from there.
+      const { status } = message, custom = cleanCustom(message.custom), unchanged = status === myStatus.kind && (status !== 'custom' || same(custom, myStatus.custom));
+      const next = cleanTurn(message, Date.now()) ?? noTurn;
+      if (next.end !== turn.end) again = false;
+      turn = next;
+      if (!unchanged) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
+      try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+      publish();
+      render();
+    } else if (message.type === 'look') { // chosen on another device, or on this one
+      const look = cleanSaved(message.look);
+      if (lookSaves || !look || JSON.stringify(look) === JSON.stringify(savedLooks)) return;
+      putOn(look);
+      if (openSheet === lookPanel) lookChoices.draw();
       render();
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
+    } else if (message.type === 'photos') {
+      photos.load();
     } else if (message.type === 'react') {
-      const { kind } = message;
-      if (kind in held && seenKind() === 'focus' && seen('focus').later) hold(kind);
+      const { kind, mine } = message;
+      if (mine) playReaction(seat, kind); // sent from the desktop program
+      else if (kind in held && seenKind() === 'focus' && seen('focus').later) hold(kind);
       else playReaction(1 - seat, kind);
     }
   });
   ws.addEventListener('close', event => {
     friend = null;
+    radio.classList.remove('shared');
+    soundPanel.draw();
     render();
     const messages = { 4003: 'full', 4004: 'otherTab', 4005: 'busy' };
     if (event.code === 4006 || event.code === 4007) return void putOut(event.code).catch(() => setTimeout(connect, 8000));
@@ -2018,21 +2216,71 @@ function connect() {
   });
 }
 
-start.addEventListener('click', () => {
-  const now = Date.now();
-  end = end > now ? now : now + duration;
+// ---- Starting and stopping. The panel behind the button is in focus-panel.js.
+// The day is noted before each change, so the time until now keeps its kind (noted: it just was).
+let undone = null, undoTimer = 0; // the focus you just stopped, for a few seconds
+function setTurn(next, goOn = false, noted = false) {
+  if (!noted) noteDay();
+  if (!next.end) { // back to what you were doing, counted from now
+    myStatus.since = Date.now();
+    try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+  }
+  turn = next;
+  again = goOn;
+  choseAt = Date.now();
+  undone = null;
+  undo.hidden = true;
   closeCard(false);
   publish();
   render();
-  if (isPhone && end > now) showNotice('hint');
-});
-
-join.addEventListener('click', () => {
-  if (!friend || friend.end <= Date.now()) return;
-  end = friend.end;
+}
+function begin(rhythm, onHour) {
+  noteDay();
+  setTurn(turnFor(rhythm, Date.now(), onHour), Boolean(focusPanel.again()), true);
+  closeSheet();
+  if (isPhone) showNotice('hint');
+}
+function joinFriend() {
+  if (!friend || friend.up || friend.end <= Date.now()) return;
+  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest, from: friend.from ?? 0 });
+  closeSheet();
+}
+// Called while a break runs out by itself: publish() here, render() is under way.
+function nextRound() {
+  const round = again && focusPanel.again();
+  if (!round) return;
+  turn = turnFor(round[0], Date.now(), round[1]);
+  choseAt = Date.now();
   publish();
-  render();
+}
+function stopFocus() {
+  const now = Date.now();
+  // Counting up ends when you say so, and then comes the break. Stopping a set
+  // length early, or a count of under a minute, is a stop, which a slip can undo.
+  if (turn.up && now - turn.up >= 60_000) return setTurn({ end: now, up: 0, rest: restAfter(now - turn.up) });
+  const before = { turn, again };
+  setTurn(noTurn);
+  undone = before;
+  undo.hidden = false;
+  stir();
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { undo.hidden = true; undone = null; }, 8000);
+}
+const focusPanel = mountFocusPanel(byId('focus-panel'), {
+  t, time: shortTime, begin, join: joinFriend,
+  resized() { if (openSheet?.id === 'focus-panel') stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px'); },
 });
+langListeners.push(() => focusPanel.draw());
+start.addEventListener('click', () => {
+  const state = stateOf(turn, Date.now()), round = again && focusPanel.again();
+  if (state === 'focus') stopFocus();
+  else if (state === 'idle') { if (openSheet?.id === 'focus-panel') closeSheet(true); else showSheet('focus', start); }
+  else if (round) begin(...round);
+  else setTurn(noTurn);
+});
+more.addEventListener('click', () => setTurn({ ...turn, end: Date.now() + 5 * 60_000 }, again));
+byId('undo-stop').addEventListener('click', () => { if (undone) setTurn(undone.turn, undone.again); });
+join.addEventListener('click', joinFriend);
 
 // ---- Pairing: the panel in the menu, and moving to another home when it changes.
 const pairingBody = byId('pairing-body'), pairingStatus = byId('pairing-status'), inviteLink = byId('invite-link');
@@ -2132,7 +2380,7 @@ function moveHome() {
   if (atHome && wasPaired && !pairing.pair) noteFor(unpairing ? 'unpaired' : 'alone');
   const path = homePath();
   roomIdentity(path);
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...JSON.parse(localStorage.getItem(roomStoreKey(path))), end })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...JSON.parse(localStorage.getItem(roomStoreKey(path))), ...turn, again })); } catch {}
   location.replace(path);
 }
 async function pairingChanged() {
@@ -2143,6 +2391,7 @@ async function pairingChanged() {
     if (pairing.pair) noteFor('paired');
     return moveHome();
   }
+  photos.load();
   const asked = pairing.asks.length > (before?.asks.length ?? 0);
   if (moved && pairing.pair) notify(t('pairedNow', partnerName()), 8000);
   drawPairing();
@@ -2193,6 +2442,27 @@ const pipButton = byId('pip');
 const pipNote = byId('pip-note');
 let pipWindow = null;
 
+// On Windows the small room can stand on the desktop without a frame (desktop/). The page can't see whether
+// this computer has it, so it only tries where that is likely, and takes the browser's window otherwise.
+const deskKey = 'body-doubling:desk-here';
+let deskOpen = false; // it is open, here or on another computer
+function callDesk() { // resolves to whether something answered: the browser's question or the program takes the focus
+  let known = false;
+  try { known = localStorage.getItem(deskKey) !== null; } catch {}
+  if (!(deskOpen || known) || !/Windows/.test(navigator.userAgent)) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const answer = there => {
+      clearTimeout(timer);
+      window.removeEventListener('blur', yes);
+      try { if (there) localStorage.setItem(deskKey, '1'); else localStorage.removeItem(deskKey); } catch {}
+      resolve(there);
+    };
+    const yes = () => answer(true), timer = setTimeout(answer, 1500, false);
+    window.addEventListener('blur', yes);
+    location.href = 'nearo:show';
+  });
+}
+
 function restoreStage() {
   closeCard(false);
   closeSheet();
@@ -2228,9 +2498,10 @@ async function openPip() {
 
 if ('documentPictureInPicture' in window && !isPhone) {
   pipButton.hidden = false;
-  pipButton.addEventListener('click', () => openPip().catch(() => {
-    showNotice('pipFail');
-  }));
+  pipButton.addEventListener('click', async () => {
+    if (!pipWindow && await callDesk()) return;
+    openPip().catch(() => showNotice('pipFail'));
+  });
   byId('pip-back').addEventListener('click', () => pipWindow?.close());
 }
 
@@ -2263,17 +2534,22 @@ function showSheet(name, from) {
   closeCard(false);
   closeSheet();
   openSheet = next;
-  opener = from?.closest('.sheet, .seat') ? byId('menu') : from;
+  opener = from?.closest('.sheet, .seat') ? byId(name === 'decor' || from.closest('#decor-panel') ? 'view' : 'menu') : from;
   openSheet.hidden = false;
   openSheet.scrollTop = 0;
   stage.classList.add('sheeted');
   opener?.setAttribute('aria-expanded', 'true');
-  if (openSheet === lookPanel) dress(true);
+  if (openSheet === lookPanel) dress(true, from?.dataset.side);
   if (openSheet === dayPanel) dayWheel.draw();
   if (openSheet.id === 'status-panel') openStatus();
-  if (name === 'album') showAlbum();
+  if (name === 'album') {
+    showAlbum();
+    photos.fillGrid();
+  }
+  if (name === 'focus') focusPanel.open();
+  if (from?.id === 'radio') soundPanel.show('songs');
   if (name === 'menu') showFocused();
-  stage.classList.toggle('airing', name === 'view' || name === 'status');
+  stage.classList.toggle('airing', ['view', 'decor', 'status', 'focus'].includes(name));
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
 }
@@ -2287,16 +2563,51 @@ function closeSheet(refocus) {
   if (refocus) opener?.focus({ preventScroll: true });
 }
 
+// ---- Photos for the other one. Only at home, with someone to send them to.
+const sharing = () => Boolean(atHome && token && pairing?.pair);
+const photos = createPhotos({
+  stage, api, t, notify, paired: sharing,
+  friend: () => cleanName(friend?.name) || partnerName(),
+  waits: () => seenKind() === 'focus' && seen('focus').later,
+  now: () => Date.now() + clockOff,
+  came: () => { notify(t('photoCame', cleanName(friend?.name) || partnerName())); sounds.alert('wave'); },
+  reacted: kind => playReaction(1 - seat, kind),
+  changed: () => { showAlbumDoor(); if (started) render(); },
+});
+let started = false; // the room draws only once all of this file has run
+// The picture on the wall leads to today's photos, or straight to the album without anyone to share with.
+function showAlbumDoor() {
+  const link = album();
+  if (link && !sharing()) byId('album').href = link;
+  else byId('album').removeAttribute('href');
+}
+const takers = [...stage.querySelectorAll('[data-take]')], outPhoto = byId('photo-out');
+for (const button of takers) button.addEventListener('click', () => byId('photo-camera').click());
+// The small camera is always in the status panel; heading out also asks for one.
+function offerPhoto(out) {
+  const can = sharing() && cameraFits;
+  for (const button of takers) {
+    const hidden = !can || (button === outPhoto ? !out : out);
+    if (button.hidden === hidden) continue;
+    button.hidden = hidden;
+    if (openSheet?.id === 'status-panel') stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
+  }
+  byId('photo-any').parentNode.hidden = !can;
+}
+
 // ---- The album: a tap on the picture on the wall opens it, or asks for its link first.
 const albumLink = byId('album-link'), albumMessage = byId('album-message');
 function showAlbum() {
   const link = album();
-  for (const el of [byId('album'), byId('album-open')]) {
-    if (link) el.href = link;
+  // With someone to share photos with, the picture on the wall opens today's photos first.
+  for (const [el, on] of [[byId('album'), !sharing()], [byId('album-open'), true]]) {
+    if (link && on) el.href = link;
     else el.removeAttribute('href');
   }
   byId('album-open').hidden = !link;
   byId('album-remove').hidden = !link;
+  byId('album-change').hidden = !link || !sharing();
+  editAlbum(!link || !sharing());
   albumLink.value = link;
   setText(albumMessage, '');
 }
@@ -2309,6 +2620,11 @@ byId('album-form').addEventListener('submit', event => {
   closeSheet(true);
   showNotice('albumSaved');
 });
+function editAlbum(on) {
+  byId('album-edit').hidden = !on;
+  byId('album-change').setAttribute('aria-expanded', String(on));
+}
+byId('album-change').addEventListener('click', () => editAlbum(byId('album-edit').hidden));
 byId('album-remove').addEventListener('click', () => {
   keepAlbum('');
   showAlbum();
@@ -2322,13 +2638,13 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('button[data-object]')) return; // things on the walls answer at once, but a link that leaves Nearo waits
+  if (!asleep || event.target.closest('button[data-object], .hit, #photo-new, #photo-view')) return; // people, animals and things in the room answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);
 stage.addEventListener('click', event => {
   const { target } = event;
-  if (!target.isConnected || target.closest('.sheet button, .sheet input, .sheet label') && !target.closest('[data-close], [data-open]')) return;
+  if (!target.isConnected || target.closest('#photo-view') || target.closest('.sheet button, .sheet input, .sheet label') && !target.closest('[data-close], [data-open]')) return;
   if (target.closest('[data-close]')) return closeSheet(true);
   const button = target.closest('[data-open]');
   if (button) return openSheet === byId(button.dataset.open + '-panel') ? closeSheet(true) : showSheet(button.dataset.open, button);
@@ -2355,6 +2671,7 @@ document.addEventListener('visibilitychange', () => {
 });
 document.title = t('title');
 langListeners.push(() => {
+  photos.draw();
   showViewSettings();
   document.title = t('title');
   if (pipWindow) {
@@ -2363,7 +2680,8 @@ langListeners.push(() => {
   }
   render();
 });
-render();
+started = true;
+photos.draw();
 stir();
 {
   const kept = keptLooks();

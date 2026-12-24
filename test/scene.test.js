@@ -4,10 +4,11 @@
 // keeps every processor core busy, and next to other browsers it runs out of time.
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
-import { closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
+import { closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startFocus, startServer, until } from './helpers.js';
 
 let server, plain, withGl;
 
@@ -35,10 +36,10 @@ const colours = page => page.evaluate(() => {
   const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
   return new Set(new Uint32Array(data.buffer)).size;
 });
-async function open(browser, kind) {
+async function open(browser, kind, path = roomPath()) {
   const page = await newUser(browser, { viewport: { width: 420, height: 800 } });
   if (kind) await page.addInitScript(kind => { window.roomForce = kind; }, kind);
-  await page.goto(server.url + roomPath());
+  await page.goto(server.url + path);
   await until(page, 'the room to be drawn', () => document.getElementById('scene').dataset.drawn, undefined, 60_000);
   return page;
 }
@@ -62,15 +63,42 @@ const awayFromClock = async () => {
 const parts = {
   'every status, and every way of moving': async add => {
     const { presets } = await import('/looks.js'), { visits } = await import('/room/walks.js');
-    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop']) add(name + ' ' + pose, { look, pose });
+    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out']) add(name + ' ' + pose, { look, pose });
     for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
   },
   'every look': async add => {
-    const { cleanLook, extras, hairColours, hairs, shirts, tops } = await import('/looks.js');
-    for (const hair of hairs) for (const top of tops) for (const hood of [false, true]) add([hair, top, hood].join(' '), { look: cleanLook({ hair, top, hood, shirt: 0 }), pose: 'sit' });
-    for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: extra === 'ears', extras: [extra] }), pose: 'sit' });
+    const { cleanLook, extras, hairColours, hairs, hoodEars, shirts, tops } = await import('/looks.js');
+    // A hood hides all of a ponytail and a bun, so under it they are the same as a bob.
+    for (const hair of hairs) for (const hood of ['pony', 'bun'].includes(hair) ? [false] : [false, true]) add([hair, hood].join(' '), { look: cleanLook({ hair, hood, shirt: 0 }), pose: 'sit' });
+    for (const top of tops.slice(1)) add(top, { look: cleanLook({ hair: 'short', top, shirt: 0 }), pose: 'sit' });
+    for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: hoodEars.includes(extra), extras: [extra] }), pose: 'sit' });
     hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
     for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
+  },
+  'the newer animals and every coat': async add => {
+    const { animals, coats } = await import('/pets.js');
+    for (const cat of animals.slice(2)) for (const [asleep, plans] of [[true, ''], [true, 'sleep'], [false, 'out']]) add([cat, asleep, plans].join(' '), { cat, asleep, plans });
+    for (const cat of animals) for (const coat of coats[cat]) add([cat, coat].join(' '), { cat, asleep: false, plans: '', style: { coat, wear: [] } });
+  },
+  'what animals carry and wear': async add => {
+    const { loads, wears } = await import('/pets.js');
+    for (const cat of ['cat', 'rabbit']) {
+      for (const load of loads[cat]) add([cat, load].join(' '), { cat, asleep: false, plans: '', style: { load, wear: [] } });
+      for (const thing of wears) add([cat, thing].join(' '), { cat, asleep: false, plans: '', style: { load: 'none', wear: [thing] } });
+    }
+    add('a duck on a hat', { cat: 'capybara', asleep: true, plans: '', style: { load: 'duck', wear: ['straw', 'bow', 'scarf'] } });
+  },
+  'what animals do by themselves and when petted': async (add, view, shot, seen) => {
+    const { petActs } = await import('/room/pets.js');
+    for (const [cat, acts] of Object.entries(petActs)) for (const asleep of [false, true]) {
+      view.seat(0, { cat, asleep, plans: '' });
+      for (const act of ['', ...(asleep ? [] : new Set(acts)), 'happy']) {
+        view.play(0, act);
+        view.moveAll(1.5, 0, true); // from here on
+        view.moveAll(act === 'ear' ? 1.55 : 2.5, 0, true);
+        seen[[cat, asleep, act].join(' ')] = shot();
+      }
+    }
   },
   'faces, waves, hearts, animals, weather and every time of day': async (add, view, shot, seen) => {
     const { presets } = await import('/looks.js');
@@ -78,6 +106,13 @@ const parts = {
     for (const gesture of ['wave', 'heart']) add(gesture, { look: presets.white, pose: 'sit', gesture });
     for (const cat of ['cat', 'capybara']) for (const [asleep, plans] of [[false, ''], [true, ''], [true, 'sleep'], [false, 'out']]) add([cat, asleep, plans].join(' '), { cat, asleep, plans });
     view.seat(0, null); view.seat(1, null);
+    for (const radio of ['boombox', 'wooden']) { view.showRadio(radio); seen['radio ' + radio] = shot(); }
+    view.showRadio('tapes');
+    const { parts, usual, sets } = await import('/decor.js');
+    for (const [part, choices] of Object.entries(parts)) for (const choice of choices.slice(1)) { view.showDecor({ ...usual, [part]: choice }); seen[part + ' ' + choice] = shot(); }
+    view.showDecor(sets.blue); seen['everything blue'] = shot();
+    view.showDecor(usual);
+    if (shot() !== seen.empty) seen['the usual decor again'] = seen.empty; // fails below: it should look as at first
     view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
     for (const time of ['night', 'evening', 'day']) for (const weather of ['rain', 'snow']) for (const beat of [1, 2]) { // falling outside the window
@@ -85,6 +120,11 @@ const parts = {
     }
   },
 };
+// Every hair with every height of fringe and face, in three parts because there are so many.
+for (const third of [0, 1, 2]) parts[`every fringe and face, ${third + 1} of 3`] = `async add => {
+  const { cleanLook, hairs, heights } = await import('/looks.js');
+  for (const hair of hairs.filter((_, i) => i % 3 === ${third})) for (const fringe of heights) for (const face of heights) add([hair, fringe, face].join(' '), { look: cleanLook({ hair, fringe, face, shirt: 0 }), pose: 'sit' });
+}`;
 for (const [name, part] of Object.entries(parts)) test(name + ': each draws and looks different', { timeout: 120_000 }, async () => {
   const page = await newUser(withGl);
   await page.route('**/__room', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
@@ -135,7 +175,7 @@ test('seen straight on, the room has clean sides', { timeout: 60_000 }, async ()
 });
 
 test('two people never share a spot', () => {
-  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop'];
+  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out'];
   for (const a of poses) for (const b of poses) assert.notEqual(spotFor(0, { pose: a }), spotFor(1, { pose: b }), a + ' and ' + b);
 });
 
@@ -143,8 +183,10 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   const page = await open(withGl, 'live');
   assert.equal(await page.getAttribute('#scene', 'data-kind'), 'live');
   assert.ok(await colours(page) > 30);
-  await openPanel(page, 'settings');
-  await page.click('#saving');
+  await openPanel(page, 'graphics');
+  await page.click('[data-fire=off]'); // people and the animal move, nothing burns
+  await sleep(1500);
+  await page.click('[data-preset=saving]');
   await closePanel(page);
   await sleep(1500);
   await awayFromClock();
@@ -163,7 +205,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await page.click('[data-turn=four]');
   await page.reload();
   await until(page, 'settings kept', () => document.querySelector('[data-turn=four]').getAttribute('aria-pressed') === 'true'
-    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-checked') === 'true');
+    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-preset=saving]').getAttribute('aria-pressed') === 'true');
   assert.deepEqual(page.errors, []);
 });
 
@@ -182,8 +224,8 @@ test('people walk to where a status belongs, and power saving puts them there at
   assert.ok(places > 3, 'places on the way: ' + places); // few, because this runs without a graphics chip
   const there = await spot();
   assert.notEqual(there, start);
-  await openPanel(page, 'settings');
-  await page.click('#saving');
+  await openPanel(page, 'graphics');
+  await page.click('[data-preset=saving]');
   await closePanel(page);
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());
@@ -192,6 +234,38 @@ test('people walk to where a status belongs, and power saving puts them there at
     assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
   }
   assert.deepEqual(page.errors, []);
+});
+
+test('a tap on the fire or the animal sends you there, and a mug goes to a friend who is not focusing', { timeout: 120_000 }, async () => {
+  const path = roomPath(), a = await open(withGl, 'live', path);
+  const place = seat => a.evaluate(seat => document.querySelector(`#seat${seat}-scene`).style.transform, seat);
+  const moved = (label, seat, from) => until(a, label, ([seat, from]) => document.querySelector(`#seat${seat}-scene`).style.transform !== from, [seat, from], 15_000);
+  const back = (label, seat, to) => until(a, label, ([seat, to]) => document.querySelector(`#seat${seat}-scene`).style.transform === to, [seat, to], 20_000);
+  const mine = await a.evaluate(() => (document.querySelector('.person:not([data-pet])').id === 'seat0-scene' ? 0 : 1)), home = await place(mine);
+  // Clicked by script: this is about who goes where, and the 3D room is slow without a graphics chip.
+  const press = selector => a.evaluate(selector => document.querySelector(selector).click(), selector);
+  await press('#hearth');
+  await moved('on the way to the fire', mine, home);
+  await press('#hearth');
+  await back('called back', mine, home);
+  await press(`#seat${1 - mine}-scene .hit`);
+  await moved('on the way to the animal', mine, home);
+  await until(a, 'the card makes room for the hand', () => !document.querySelector('.seat.open'), undefined, 15_000);
+  await back('back from the animal', mine, home);
+
+  const b = await newUser(plain); // draws pictures, so only one 3D room runs
+  await b.goto(server.url + path);
+  await until(a, 'the friend', () => document.querySelector('.seat.wavable'), undefined, 15_000);
+  await press(`#seat${1 - mine}-scene .hit`);
+  assert.equal(await a.isVisible('#react-menu [data-kind=toast]'), true);
+  await press('#react-menu [data-kind=toast]');
+  await moved('bringing a mug', mine, home);
+  await back('back with the mug', mine, home);
+  await press(`#seat${1 - mine}-scene .hit`);
+  assert.equal(await a.isVisible('#react-menu [data-kind=toast]'), true);
+  await startFocus(b);
+  await until(a, 'no mug for someone who focuses, also on an open card', () => document.querySelector('.seat.open #react-menu [data-kind=toast]').hidden);
+  assert.deepEqual(a.errors, []);
 });
 
 test('someone who is just here gets up by the shared clock, and nobody else does', { timeout: 60_000 }, async () => {
@@ -204,7 +278,7 @@ test('someone who is just here gets up by the shared clock, and nobody else does
       const { createRoom, seats } = await import('/room/room.js'), { strollAt } = await import('/room/walks.js');
       const { seat, start } = strollAt('/r/test', 0), wrap = document.getElementById('scene'), seen = [new Set(), new Set()];
       let ahead = -Date.now(); // the shared clock stands at 0 until the room is there
-      const room = createRoom(wrap, { mode: 'step', near: false, saving: false }, { name: '/r/test', clock: () => Date.now() + ahead });
+      const room = createRoom(wrap, { mode: 'step', near: false }, { name: '/r/test', clock: () => Date.now() + ahead });
       room.show({ time: 'night', lampOn: true, seats: seats.map(({ look }) => ({ look, pose: 'sit', free })) });
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       while (!wrap.dataset.drawn) await wait(100);
@@ -274,4 +348,51 @@ test('a device where 3D fails falls back to pictures by itself', async () => {
   await page.goto(server.url + roomPath());
   await until(page, 'pictures', () => document.getElementById('scene').dataset.kind === 'pictures' && document.getElementById('scene').dataset.drawn, undefined, 20_000);
   assert.ok(await colours(page) > 30);
+});
+
+test('the look panel shows you and your pet wearing each choice', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.addInitScript(() => { window.roomForce = 'live'; });
+  await page.goto(server.url + roomPath());
+  await until(page, 'the 3D room', () => document.querySelector('[data-kind=live]'), null, 60_000);
+  await openPanel(page, 'look');
+  for (const tab of ['outfits', 'hair', 'face', 'clothes', 'hood', 'extras', 'animal', 'coat', 'load', 'wear']) {
+    if (tab === 'animal') await page.click('#look-panel [data-side=pet]');
+    await page.click(`[data-tab=${tab}]`);
+    await until(page, tab + ' pictures', () => [...document.querySelectorAll('#look-choices .tiles button:not(.tile-new) .tile-picture')].every(picture => picture.firstChild), null, 30_000);
+    const pictures = await page.evaluate(() => [...document.querySelectorAll('#look-choices .tile-picture canvas')].map(canvas => canvas.toDataURL()));
+    // On the face tab the chosen fringe and the chosen eyes are the same picture: you as you are.
+    assert.equal(new Set(pictures).size, pictures.length - (tab === 'face' ? 1 : 0), tab + ': each looks different');
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test('the café seats four, whatever they wear, in the same picture code', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.route('**/__cafe', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__cafe');
+  const seen = await page.evaluate(async () => {
+    const view = await import('/cafe/room/view.js'), { presets } = await import('/looks.js');
+    if (!view.start()) throw new Error('no 3D here: ' + view.report);
+    const shoot = () => {
+      view.moveAll(1);
+      view.draw({ angle: Math.PI / 4, width: 244, height: 236 });
+      const copy = Object.assign(document.createElement('canvas'), { width: view.canvas.width, height: view.canvas.height });
+      copy.getContext('2d').drawImage(view.canvas, 0, 0);
+      return copy.toDataURL();
+    };
+    view.setLight('evening', true);
+    const pictures = [shoot()];
+    for (const i of [0, 1, 2, 3]) { // Wander has the most parts, and every part needs a number of its own
+      view.seat(i, { look: presets.wander, pose: ['eat', 'laptop', 'phone', 'focus'][i], gesture: 'wave' });
+      pictures.push(shoot());
+    }
+    const [black, white] = [presets.black, presets.white];
+    [black, white, presets.wander, { ...black, hood: false }].forEach((look, i) => view.seat(i, { look, pose: ['focus', 'laptop', 'eat', 'sit'][i] }));
+    pictures.push(shoot());
+    return pictures;
+  });
+  assert.equal(new Set(seen).size, seen.length, 'each person who sits down changes the picture');
+  await writeFile(join(output, 'cafe.png'), Buffer.from(seen.at(-1).split(',')[1], 'base64'));
+  assert.deepEqual(page.errors, []);
 });

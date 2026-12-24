@@ -177,7 +177,7 @@ test('signing in on someone else\'s browser leaves their account alone', { skip 
   assert.equal(await stored(shared, 'self'), hisSelf, 'he gets his own account back');
   const back = await me(shared);
   assert.equal(back.name, 'Cal ' + run);
-  assert.deepEqual(back.rooms.filter(({ code }) => !back.pairing.past.includes(code)).map(({ code }) => '/r/' + code), [hisRoom]);
+  assert.deepEqual(back.rooms.filter(({ code }) => code !== back.pairing.home).map(({ code }) => '/r/' + code), [hisRoom]);
 });
 
 test('Google: a new account asks first, then signs other devices in', { skip }, async () => {
@@ -253,7 +253,7 @@ test('Google: cancelling, a link from someone else and a wrong identity sign nob
 });
 
 test('the Android app offers only the code until it can do more', { skip }, async () => {
-  for (const [agent, passkey] of [['NearoApp', false], ['NearoApp/2', true]]) {
+  for (const [agent, passkey] of [['NearoApp', false], ['NearoApp/2', false], ['NearoApp/3', true]]) {
     const page = await device({ userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/140.0 Mobile ' + agent });
     await page.goto(server.url + '/pair');
     await page.waitForLoadState('networkidle');

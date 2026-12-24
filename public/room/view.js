@@ -1,10 +1,11 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
-import { flicker, front, light, outdoor, pot } from './furniture.js';
-import { person, cat, capybara, onFeet } from './people.js';
+import { flicker, front, furnish, light, outdoor, pot, radioModels } from './furniture.js';
+import { person, onFeet } from './people.js';
+import { animals } from './animals.js';
 export { setClock } from './clock.js';
 import { Pixels, patch, FACE } from './pixels.js';
-import { atDesk, camera, facing as faceOf, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TILE } from './places.js';
+import { atDesk, camera, facing as faceOf, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TAU, TILE } from './places.js';
 
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
@@ -32,21 +33,28 @@ const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, 
 // ---- who sits where
 // Someone standing right at the fire would darken half the room, so the fire's light goes past them.
 const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
-const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
+const sitting = seats.map((seat, i) => ({ spot: group(scene), at: spots[spotFor(i)].at, key: '', who: null }));
 
-// who: { look, pose } for a person, { cat: 'cat' or 'capybara', asleep, plans } for the cat, or null for an empty chair.
-// where: { at, turn, phase } while they are on their way, else their usual spot for that pose.
-export function seat(index, who, where) {
+// who: { look, pose } for a person, { cat: one of the animals in animals.js, asleep, plans, style } for an animal, or null for an empty chair.
+// where: { at, turn, phase, rise } while they are on their way, else their usual spot for that pose.
+// blend: true to move over from the pose they are in now.
+export function seat(index, who, where, blend = false) {
   const place = sitting[index], key = JSON.stringify(who), name = spotFor(index, who), { at, turn } = where ?? spots[name];
   place.at = at;
+  place.turn = turn;
   place.phase = where?.phase;
+  place.rise = where?.rise;
+  place.name = where?.standing ? null : name;
   place.slow = who?.pose === 'drink'; // a drink that lasts: a sip now and then
   place.spot.rotation.y = turn;
   if (place.key === key) return false;
+  const before = place.who;
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
-  place.who = !who ? null : who.cat ? (who.cat === 'capybara' ? capybara : cat)(index, who.asleep, who.plans) : person(index, who.look, who.pose, { ...who, atDesk: atDesk(name) });
+  place.pose = who?.pose;
+  place.who = !who ? null : who.cat ? animals[who.cat](index, who.asleep, who.plans, who.style) : person(index, who.look, who.pose, { ...who, atDesk: atDesk(name) });
   if (place.who) {
+    if (blend && before?.joints && place.who.joints) place.who.comeFrom(before);
     if (who.stands ?? onFeet(who.pose)) {
       place.who.root.position.set(0, 0, 0);
       place.who.root.traverse(o => { if (o.isMesh) o.customDistanceMaterial = seeThrough; });
@@ -54,7 +62,7 @@ export function seat(index, who, where) {
     else place.who.root.position.set(0, who.cat ? .1 : spots[name].top - .8, who.cat ? CAT : spots[name].forward);
     place.spot.add(place.who.root);
     if (place.who.hair) paint.uHair.value[index].setFromColor(new T.Color(place.who.hair));
-    paint.uFringe.value.setComponent(index, place.who.fringe === false ? 0 : 1);
+    paint.uFringe.value[index] = place.who.fringe === false ? 0 : 1;
   }
   return true;
 }
@@ -64,19 +72,84 @@ export const showPot = on => { pot.visible = on; };
 // Someone's coat and shoes by the door.
 export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
 
-export function breathe(beat) {
-  paint.beat.value = beat % 5040; // rain and snow fall with it
-  sitting.forEach(({ who, phase, slow }, i) => who?.move(phase ?? (slow ? Math.min(1, (beat + i * 40) % 96 / 24) : (beat + i * 9) % 24 / 24)));
+// The radio on the cabinet, one of `radios` in places.js.
+export const showRadio = chosen => { for (const [name, model] of Object.entries(radioModels)) model.visible = name === chosen; };
+
+// The sofa, the rug, the walls and the season: see ../decor.js.
+let furnished = '';
+export function showDecor(decor) {
+  if (JSON.stringify(decor) === furnished) return;
+  furnished = JSON.stringify(decor);
+  furnish(decor);
+}
+
+// The fire, and the rain and snow in the window: one step for each beat.
+export function burn(beat) {
+  paint.beat.value = beat % 5040;
   flicker(beat);
 }
+// A point in the room, seen from someone's own root.
+function from(place, [x, y, z]) {
+  const c = Math.cos(place.turn), s = Math.sin(place.turn), dx = x - place.at[0], dz = z - place.at[2], { position: p } = place.who.root;
+  return [dx * c - dz * s - p.x, y - place.at[1] - p.y, dx * s + dz * c - p.z];
+}
+const middleOf = ({ at, turn, who }) => [at[0] + Math.sin(turn) * who.root.position.z, at[1] + who.root.position.y, at[2] + Math.cos(turn) * who.root.position.z];
+function mugsMeet(place, other) {
+  const [a, b] = [middleOf(place), middleOf(other)];
+  // a little nearer to whoever looks at the room, so two big heads do not hide it
+  return from(place, [(a[0] + b[0]) / 2 + Math.cos(seenFrom) * .55, (a[1] + b[1]) / 2 + 1.35, (a[2] + b[2]) / 2 + Math.sin(seenFrom) * .55]);
+}
+// The top of an animal's head, where a hand strokes it.
+const around3 = new T.Box3(), centre = new T.Vector3();
+function topOf(animal, place) {
+  if (!animal.who.head) return null;
+  if (!animal.top || animal.top.of !== animal.who) {
+    animal.spot.updateMatrixWorld(true);
+    around3.setFromObject(animal.who.head).getCenter(centre);
+    animal.top = { of: animal.who, at: [centre.x, Math.min(around3.max.y, centre.y + .42), centre.z] };
+  }
+  const [x, y, z] = animal.top.at;
+  const far = Math.hypot(place.at[0] - x, place.at[2] - z), near = k => (place.at[k] - animal.top.at[k]) / far * .08; // the side that is nearer to the hand
+  const { turn } = place, side = Math.cos(seenFrom) * Math.cos(turn) - Math.sin(seenFrom) * Math.sin(turn); // which hand is nearer to whoever looks
+  return [...from(place, [x + near(0) + Math.cos(seenFrom) * .15, y, z + near(2) + Math.sin(seenFrom) * .15]), Math.sign(side)];
+}
+// Moves everyone to second s. tick and few: see move() in people.js.
+// Gives back 2 while someone moves quickly, 1 when this moment should be seen, else 0.
+export function moveAll(s, tick = 0, few = false) {
+  const together = ['sofaLeft', 'sofaRight'].every((name, i) => sitting[i].name === name && sitting[i].pose === 'rest');
+  return Math.max(...sitting.map((place, i) => {
+    const { who, phase, rise, slow, at, turn } = place;
+    if (!who) return 0;
+    const other = sitting[i ^ 1]; // the one beside them
+    let glance = 0;
+    if (other.who) { // half way round to the other one, so the face stays in sight
+      const away = Math.atan2(other.at[0] - at[0], other.at[2] - at[2]) - turn;
+      glance = Math.max(-.38, Math.min(.38, (away - Math.round(away / TAU) * TAU) / 2));
+    }
+    // which way whoever looks at the room is, for the animals
+    const you = Math.PI / 2 - seenFrom - turn;
+    const meet = place.pose === 'toast' && other.who ? mugsMeet(place, other) : place.pose === 'pet' && other.who ? topOf(other, place) : null;
+    return who.move({ s, meet, you: you - Math.round(you / TAU) * TAU, tick, few, together, glance, rise, phase: phase ?? (slow ? Math.min(1, (s + i * 10) % 24 / 4) : 0) });
+  }));
+}
+// Lets the animal in this seat do something now, see pets.js.
+export const play = (index, name, still) => sitting[index].who?.play?.(name, still);
+export function breathe(beat) { burn(beat); moveAll(beat / 4, beat); }
+// What everyone looks like now, to tell whether a new picture would differ.
+export const posture = () => sitting.map(({ who }) => {
+  if (!who) return '';
+  let sum = who.head.position.y;
+  for (const { quaternion: q, position: p } of who.joints ?? []) sum = sum * 1.1 + q.x + q.y * 2 + q.z * 3 + p.y * 5 + p.z * 7;
+  return [sum.toFixed(4), who.eyes?.shut, who.eyes?.mood].join();
+}).join('|');
 
 // ---- face pixels: small stamps placed where the 3D head is
 const point = new T.Vector3(), middle = new T.Vector3(), facing = new T.Vector3(), toward = new T.Vector3(), right = new T.Vector3(), up = new T.Vector3();
 const SHINE = [[-4, 1], [-3, 0], [-2, 0], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [-3, 1], [-2, 1], [0, 0], [1, 0]];
-const INK = 0x2e1a20, IRIS = 0x6b4038, LIP = 0xa5423c, BLUSH = 0xf0907e;
+const INK = 0x2e1a20, LID = 0xc98a68, IRIS = 0x6b4038, LIP = 0xa5423c, BLUSH = 0xf0907e;
 function stampFace(slot, w, h, size) {
   const data = pixels.face, { who } = sitting[slot], at = { eye: [], cheek: [] };
-  for (let y = 0; y < FACE; y++) data.fill(0, (y * FACE * 2 + slot * FACE) * 4, (y * FACE * 2 + slot * FACE + FACE) * 4);
+  for (let y = 0; y < FACE; y++) data.fill(0, (y * FACE * seats.length + slot * FACE) * 4, (y * FACE * seats.length + slot * FACE + FACE) * 4);
   if (!who?.marks) { paint.uFace.value.set([0, 0, 0, 0], slot * 4); return; }
   middle.set(...who.headAt).applyMatrix4(who.head.matrixWorld);
   for (const [kind, o] of who.marks) {
@@ -97,7 +170,7 @@ function stampFace(slot, w, h, size) {
     for (let b = Math.round(j * size); b < Math.round((j + 1) * size); b++) for (let a = Math.round(i * size); a < Math.round((i + 1) * size); a++) {
       const x = p.x + a - ox, y = p.y - b - oy;
       if (x < 0 || y < 0 || x >= FACE || y >= FACE) continue;
-      data.set([colour >> 16, colour >> 8 & 255, colour & 255, strength], (y * FACE * 2 + slot * FACE + x) * 4);
+      data.set([colour >> 16, colour >> 8 & 255, colour & 255, strength], (y * FACE * seats.length + slot * FACE + x) * 4);
     }
   };
   if (shine?.seen > .2) for (const [i, j] of SHINE) dot(shine, i, j, parseInt(who.highlight.slice(1), 16), 200);
@@ -122,7 +195,8 @@ function stampFace(slot, w, h, size) {
     if (mood === 'surprised') for (const i of [-1, 0, 1]) dot(e, i, -5 - (i === 0 ? 1 : 0), INK, 80);
     if (who.eyes.shut) { for (const [i, j] of [[-2, 0], [-1, 1], [0, 1], [1, 1], [2, 0]]) dot(e, i, j, INK, 100); continue; }
     for (const i of thin ? [0, 1] : [-1, 0, 1]) for (let j = who.eyes.low ? 0 : -2; j < 3; j++) dot(e, i, j, j === 2 ? IRIS : INK, 100);
-    if (!who.eyes.low) for (const j of [-2, -1]) dot(e, thin ? 0 : -1, j, 0xfff6e4, 100);
+    if (who.eyes.low) for (const i of thin ? [0, 1] : [-1, 0, 1]) dot(e, i, -1, LID, 100); // a lowered lid, or the forehead looks taller
+    else for (const j of [-2, -1]) dot(e, thin ? 0 : -1, j, 0xfff6e4, 100);
   }
 }
 
@@ -135,11 +209,12 @@ function snap(place, unit) {
 }
 
 // ---- one picture. width and height are the space in room pixels.
-let level = 0;
+let level = 0, seenFrom = Math.PI / 4;
 export function draw({ angle, near, around, width, height, rough = false, shadows = true }) {
   const most = near || around ? [420, 320] : [SHEET.width, SHEET.height]; // no more than the room needs: every pixel costs work and memory
   const w = Math.max(2, Math.min(most[0], Math.floor(width))), h = Math.max(2, Math.min(most[1], Math.floor(height)));
   pixels.resize(w, h);
+  seenFrom = angle;
   const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around);
   toward.set(...t); right.set(...r); up.set(...u);
   view3.position.set(...target).addScaledVector(toward, 34.6);
@@ -154,7 +229,7 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   front.position.set(5 + 7.6 * Math.cos(angle + .2), 5.5, 5 + 7.6 * Math.sin(angle + .2));
   sitting.forEach(place => snap(place, unit));
   scene.updateMatrixWorld(true);
-  for (const i of [0, 1]) stampFace(i, w, h, zoom);
+  sitting.forEach((place, i) => stampFace(i, w, h, zoom));
   pixels.tFace.needsUpdate = true;
   paint.uS.value = zoom;
   if (shadows) renderer.shadowMap.needsUpdate = true;
@@ -169,6 +244,7 @@ export function portrait(who) {
   const others = scene.children.filter(o => !o.isLight && o !== sitting[0].spot && o.visible);
   const spot = spotFor(0, who);
   seat(0, who);
+  sitting[0].who.move(); // eyes open
   setLight('day', true);
   for (const o of others) o.visible = false;
   draw({ angle: Math.PI / 2 - spots[spot].turn + .35, around: spot, width: PORTRAIT, height: PORTRAIT });
@@ -181,14 +257,15 @@ export function portrait(who) {
 // A small picture of someone in this look doing one thing, by day. The seats and the light
 // have to be set again afterwards.
 export function tile(look, name) {
-  const { pose, mood, around, from } = tiles[name], spot = spotFor(0, { pose });
-  setLight('day', true);
+  const { pose, mood, gesture, from, time = 'day', middle: [x, height, y] = [0, 1.85, 0] } = tiles[name], spot = spotFor(0, { pose });
+  setLight(time, true);
   setWeather('clear');
   showPot(pose === 'cook');
   seat(1, null);
-  seat(0, { look, pose, mood, stands: spots[spot].standing ?? false });
-  sitting[0].who?.move(0); // open eyes, not halfway through a blink
-  draw({ angle: from ?? faceOf(spot), around: around ?? [spots[spot].at[0], 1.85, spots[spot].at[2]], ...TILE });
+  showOutdoor(0, pose !== 'out');
+  seat(0, { look, pose, mood, gesture, stands: spots[spot].standing ?? false });
+  sitting[0].who?.move({ s: pose === 'eat' ? 1 : 0 }); // open eyes, not halfway through a blink; noodles up
+  draw({ angle: from ?? faceOf(spot), around: [spots[spot].at[0] + x, height, spots[spot].at[2] + y], ...TILE });
   const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), ink = copy.getContext('2d');
   ink.imageSmoothingEnabled = false;
   ink.drawImage(canvas, 0, 0, copy.width, copy.height);
@@ -207,14 +284,14 @@ export const setWeather = weather => { paint.weather.value = Math.max(0, ['clear
 // ---- finds a way of drawing that really shows a picture on this device:
 // 0 everything, 1 without cast shadows, 2 plain passes. False when none does.
 export const report = [];
-export function start(from = 0) {
+export function start(from = 0, rough = false) {
   const gl = renderer.getContext();
   for (level = from; level < 3; level++) {
     renderer.shadowMap.enabled = level === 0;
     for (const m of [material, plain.colour, plain.info]) m.needsUpdate = true;
     while (gl.getError()) { /* clear old errors */ }
     shaderError = '';
-    draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height });
+    draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height, rough });
     const { code } = pixels.check(), error = gl.getError();
     // The copy on an ordinary canvas is what counts, so look at that.
     const copy = document.createElement('canvas').getContext('2d');
@@ -227,9 +304,12 @@ export function start(from = 0) {
 }
 
 // Milliseconds one full picture really takes, reading a pixel back so the graphics chip has to finish.
-export function measure() {
+export function measure(rough = false) {
   const before = performance.now();
-  draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height });
+  draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height, rough });
   pixels.check();
   return performance.now() - before;
 }
+
+// Lets go of the memory of the other way of drawing, after someone changed the detail.
+export const forget = () => pixels.forget();

@@ -3,19 +3,23 @@ package app.nearo;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -27,6 +31,12 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Shows the Nearo site and nothing else. Every other address goes to its own app, never to a browser. */
 public class MainActivity extends Activity {
@@ -35,13 +45,19 @@ public class MainActivity extends Activity {
 
   private FrameLayout root;
   private WebView web;
+  private Music music;
+  private Floating floating;
   private LinearLayout cover;
   private TextView message;
-  private Button retry;
+  private Button retry, update;
   private Uri site;
   private SharedPreferences prefs;
   private boolean failed;
   private boolean visible;
+  // What the page asked the phone for.
+  private static final int PHOTO = 1, FILES = 2, FOLDER = 3;
+  /** Waits for files while the camera, the gallery or the music picker is open. */
+  private ValueCallback<Uri[]> picking;
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
@@ -62,12 +78,19 @@ public class MainActivity extends Activity {
     WebSettings settings = web.getSettings();
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
-    // Lets the page know it runs in this app.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp");
+    // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
+    // from 4 on, pausing other music apps; from 5 on, the room over other apps.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/5");
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
+    // Fingerprint sign-in; the site vouches for this app in assetlinks.json.
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+      WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
+    }
+    music = new Music(this, web, getString(R.string.site));
+    floating = new Floating(this, web, getString(R.string.site));
     web.setWebViewClient(new Client());
-    web.setWebChromeClient(new WebChromeClient()); // needed for confirm()
+    web.setWebChromeClient(new Chrome());
     root.addView(web);
     addCover();
     setContentView(root);
@@ -104,6 +127,29 @@ public class MainActivity extends Activity {
     cover.setVisibility(View.VISIBLE);
   }
 
+  /** On phones that install nothing by themselves: a button in the corner while a new version waits. */
+  private void showUpdate() {
+    if (isDestroyed()) return;
+    boolean waits = Update.needsTap(this);
+    if (update == null && waits) {
+      float dp = getResources().getDisplayMetrics().density;
+      update = new Button(this);
+      update.setText(R.string.update);
+      update.setAllCaps(false);
+      update.setTextColor(0xFF2B2118);
+      GradientDrawable paper = new GradientDrawable();
+      paper.setColor(0xFFEBC38D);
+      paper.setCornerRadius(24 * dp);
+      update.setBackground(paper);
+      update.setPadding((int) (18 * dp), 0, (int) (18 * dp), 0);
+      update.setOnClickListener(view -> startActivity(Update.installer()));
+      FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, (int) (48 * dp), Gravity.TOP | Gravity.END);
+      corner.topMargin = corner.rightMargin = (int) (12 * dp);
+      root.addView(update, corner);
+    }
+    if (update != null) update.setVisibility(waits ? View.VISIBLE : View.GONE);
+  }
+
   private boolean isNearo(Uri uri) {
     return site.getScheme().equals(uri.getScheme()) && site.getAuthority().equals(uri.getAuthority());
   }
@@ -125,11 +171,90 @@ public class MainActivity extends Activity {
     String scheme = String.valueOf(uri.getScheme());
     if (scheme.equals("https") || scheme.equals("http")) view.addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER);
     if ("drive.google.com".equals(uri.getHost())) view.setPackage("com.google.android.apps.docs");
+    if ("photos.app.goo.gl".equals(uri.getHost()) || "photos.google.com".equals(uri.getHost())) view.setPackage("com.google.android.apps.photos");
     try {
       startActivity(view);
     } catch (ActivityNotFoundException | SecurityException nobody) {
       Toast.makeText(this, R.string.no_app, Toast.LENGTH_LONG).show();
     }
+  }
+
+  /** Also needed for confirm(). */
+  private class Chrome extends WebChromeClient {
+    @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+      picked(); // an earlier question that never got its answer
+      List<String> types = new ArrayList<>();
+      for (String list : params.getAcceptTypes()) for (String type : list.split(",")) types.add(type.trim());
+      Intent open;
+      int request;
+      if (types.contains(Songs.FOLDER)) {
+        open = Songs.folder();
+        request = FOLDER;
+      } else if (types.stream().anyMatch(type -> type.startsWith("audio/"))) {
+        open = Songs.files().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+        request = FILES;
+      } else {
+        open = photo(params.isCaptureEnabled());
+        request = PHOTO;
+      }
+      picking = callback;
+      try {
+        startActivityForResult(open, request);
+      } catch (ActivityNotFoundException | SecurityException nobody) {
+        picked();
+        Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_LONG).show();
+      }
+      return true;
+    }
+  }
+
+  /** The camera, or a choice between it and the gallery. The phone's own camera app takes the photo, so Nearo needs no camera permission. */
+  private Intent photo(boolean now) {
+    Intent camera = camera();
+    if (now && camera != null) return camera;
+    Intent gallery = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+    Intent choice = Intent.createChooser(gallery, null);
+    if (camera != null) choice.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera });
+    return choice;
+  }
+
+  /** Asks the camera app for one photo, into an empty file of ours. */
+  private Intent camera() {
+    File shot = Shot.file(this);
+    try {
+      shot.delete();
+      if (!shot.createNewFile()) return null;
+    } catch (IOException full) {
+      return null;
+    }
+    Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, Shot.ADDRESS);
+    camera.setClipData(ClipData.newRawUri(null, Shot.ADDRESS));
+    return camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+  }
+
+  /** The page gets its answer, also when it is nothing: otherwise it never asks again. */
+  private void picked(Uri... files) {
+    ValueCallback<Uri[]> page = picking;
+    picking = null;
+    if (page != null) page.onReceiveValue(files == null || files.length == 0 ? null : files);
+  }
+
+  @Override protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    Uri chosen = data == null ? null : data.getData();
+    if (result != RESULT_OK) picked();
+    else if (request == FILES) picked(Songs.chosen(data));
+    else if (request == FOLDER) {
+      if (chosen == null || picking == null) { picked(); return; }
+      ValueCallback<Uri[]> asked = picking;
+      new Thread(() -> {
+        Uri[] songs = Songs.inside(this, chosen);
+        runOnUiThread(() -> { if (picking == asked) picked(songs); });
+      }).start();
+    }
+    else if (chosen != null && !Shot.ADDRESS.equals(chosen) && "content".equals(chosen.getScheme())) picked(chosen); // from the gallery
+    else if (Shot.file(this).length() > 0) picked(Shot.ADDRESS);
+    else picked();
   }
 
   private class Client extends WebViewClient {
@@ -177,17 +302,18 @@ public class MainActivity extends Activity {
     super.onStart();
     visible = true;
     TimerEnd.cancel(this);
-    Update.check(this);
-    Intent question = Update.takeQuestion();
-    if (question != null) startActivity(question);
+    floating.inside();
+    showUpdate();
+    Update.check(this, this::showUpdate);
   }
 
   // Off screen or locked: the phone rings for a running timer, and with none
-  // running a waiting update can be installed.
+  // running a waiting update can be installed, unless a photo is being taken or music picked.
   @Override protected void onStop() {
     super.onStop();
     visible = false;
     Log.i("Nearo", "Off screen");
+    if (picking == null) floating.outside(); // not over the camera or the music picker
     if (web == null || web.getUrl() == null || !isNearo(Uri.parse(web.getUrl()))) return;
     web.evaluateJavascript(TIMER_END, value -> {
       Log.i("Nearo", "Timer ends at " + value);
@@ -195,7 +321,10 @@ public class MainActivity extends Activity {
       try {
         long end = (long) Double.parseDouble(value);
         if (end > System.currentTimeMillis()) TimerEnd.schedule(this, end);
-        else Update.installIfReady(this);
+        else if (picking == null) {
+          Shot.file(this).delete(); // the page has long read it
+          Update.installIfReady(this);
+        }
       } catch (NumberFormatException unknown) { /* the page did not answer */ }
     });
   }
@@ -206,6 +335,7 @@ public class MainActivity extends Activity {
   }
 
   @Override protected void onDestroy() {
+    music.close();
     if (web != null) web.destroy();
     super.onDestroy();
   }

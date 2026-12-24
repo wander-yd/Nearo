@@ -1,0 +1,7 @@
+build/
+out/
+sdk/
+nearo.rc
+files.h
+try-key.h
+build-hash

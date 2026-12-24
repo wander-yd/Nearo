@@ -4,8 +4,9 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { WebSocket } from 'ws';
 import { cleanLook } from '../public/looks.js';
-import { launch, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until, pickLook } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run account tests';
@@ -40,8 +41,7 @@ async function open(context, url) {
 // Links a second device to the first one's account, as the pair code flow does.
 // Returns what the home it lands in says, which is said only once.
 async function link(first, second) {
-  const list = await open(first, '/?list');
-  await list.click('#link-device');
+  const list = await open(first, '/?list#link');
   await list.waitForSelector('#pair-code:not([hidden])');
   const code = (await list.textContent('#pair-code')).replace(/\D/g, '');
   await list.close();
@@ -61,13 +61,13 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   const room = await open(one, roomPath());
   await roomReady(room);
   await openPanel(room, 'look');
-  await room.click('#look-panel [data-hair=long]');
-  await room.click('[data-shirt="2"]');
+  await pickLook(room, 'hair', 'long');
+  await pickLook(room, 'shirt', '2');
   await room.close();
   await link(one, two);
 
   const self = async context => {
-    const page = await open(context, '/?list');
+    const page = await open(context, '/?list#link');
     const id = await page.evaluate(() => localStorage.getItem('body-doubling:self'));
     await page.close();
     return id;
@@ -78,10 +78,10 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   assert.equal(await seatLook(page, await ownSeat(page)), 'long #7fa6c9');
   // The page closes right after the change: the save has to outlive it (keepalive).
   await openPanel(page, 'look');
-  await page.click('#look-panel [data-hair=short]');
-  await page.click('[data-shirt="3"]');
+  await pickLook(page, 'hair', 'short');
+  await pickLook(page, 'shirt', '3');
   await page.close();
-  const token = await (await open(one, '/?list')).evaluate(() => localStorage.getItem('body-doubling:token'));
+  const token = await (await open(one, '/?list#link')).evaluate(() => localStorage.getItem('body-doubling:token'));
   const saved = async () => (await (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json()).look;
   for (let i = 0; i < 40 && (await saved())?.shirt !== 3; i++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(cleanLook(await saved()), cleanLook({ ...await saved(), hair: 'short', shirt: 3 }), 'the account has the new look');
@@ -105,7 +105,7 @@ test('whether a room name is automatic follows the account', { skip }, async () 
 
   const stored = async context => {
     await new Promise(resolve => setTimeout(resolve, 1000)); // let the last save reach the server
-    const list = await open(context, '/?list');
+    const list = await open(context, '/?list#link');
     await list.waitForSelector('#rooms-view:not([hidden])'); // shown once the account has synced
     const room = await list.evaluate(p => JSON.parse(localStorage.getItem('body-doubling:rooms')).find(r => r.path === p), path);
     await list.close();
@@ -158,8 +158,8 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
 
   await openPanel(page, 'look');
   await holdFirst('/api/me/look', async () => {
-    await page.click('[data-shirt="1"]');
-    await page.click('[data-shirt="3"]');
+    await pickLook(page, 'shirt', '1');
+    await pickLook(page, 'shirt', '3');
   });
   assert.equal((await account()).look.shirt, 3);
 
@@ -181,7 +181,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
   const other = await open(two, path);
   await roomReady(other);
   await openPanel(other, 'look');
-  await other.click('[data-shirt="0"]');
+  await pickLook(other, 'shirt', '0');
   for (let i = 0; i < 40 && (await account()).look.shirt !== 0; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal((await account()).look.shirt, 0);
 });
@@ -212,7 +212,8 @@ test('entering a room makes one account with what the browser already has', { sk
   const paths = [roomPath(), roomPath()];
   // Two tabs at once still make one account.
   const tabs = await Promise.all(paths.map(path => open(context, path)));
-  await until(tabs[0], 'an account', () => localStorage.getItem('body-doubling:token'));
+  // It is made once the page has a moment free. Without a graphics chip, drawing two 3D rooms takes seconds first.
+  await until(tabs[0], 'an account', () => localStorage.getItem('body-doubling:token'), undefined, 25_000);
   const token = await get(tabs[0], 'token'), self = await get(tabs[0], 'self');
   const me = async () => (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json();
   for (let i = 0; i < 40 && (await me()).rooms.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 100));
@@ -229,8 +230,8 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   const mine = await open(one, roomPath());
   await roomReady(mine);
   await openPanel(mine, 'look');
-  await mine.click('#look-panel [data-hair=long]');
-  await mine.click('[data-shirt="2"]');
+  await pickLook(mine, 'hair', 'long');
+  await pickLook(mine, 'shirt', '2');
   await until(mine, 'an account', () => localStorage.getItem('body-doubling:token'));
   await mine.close();
 
@@ -238,8 +239,8 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   let other = await open(two, ownRoom);
   await roomReady(other);
   await openPanel(other, 'look');
-  await other.click('#look-panel [data-hair=short]');
-  await other.click('[data-shirt="3"]');
+  await pickLook(other, 'hair', 'short');
+  await pickLook(other, 'shirt', '3');
   await until(other, 'an account', () => localStorage.getItem('body-doubling:token'));
   const oldSelf = await get(other, 'self');
   await other.close();
@@ -256,10 +257,11 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   assert.notEqual(newSelf, oldSelf);
   assert.equal(await seatLook(other, await ownSeat(other)), 'long #7fa6c9', 'wears the account\'s look');
   await openPanel(other, 'look');
+  await other.click('[data-do=new]');
   await other.click('[data-kept="0"]');
   assert.equal(await seatLook(other, await ownSeat(other)), 'short #e0a066', 'the device\'s look comes back');
   await other.screenshot({ path: 'test-output/kept-look.png' });
-  await other.click('[data-kept="0"]');
+  await other.click('[data-outfit="0"]');
   assert.equal(await seatLook(other, await ownSeat(other)), 'long #7fa6c9', 'and the account\'s was not lost');
   assert.equal(await other.evaluate(p => JSON.parse(localStorage.getItem('body-doubling:rooms')).some(room => room.path === p), ownRoom), true);
 
@@ -334,4 +336,53 @@ test('a database from before this version keeps everything', { skip }, async () 
 
 test('no console errors', { skip }, () => {
   for (const page of users) assert.deepEqual(page.errors, []);
+});
+
+test('the look chosen last is what every device and the friend show', { skip }, async () => {
+  const context = await device(), path = roomPath();
+  const page = await open(context, path);
+  await openPanel(page, 'look');
+  await pickLook(page, 'shirt', '1');
+  await until(page, 'an account', () => localStorage.getItem('body-doubling:token'));
+  const token = await page.evaluate(() => localStorage.getItem('body-doubling:token'));
+  const id = await page.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path);
+  const sockets = [];
+  const enter = async (id, token, more = '') => {
+    const ws = new WebSocket(server.url.replace('http', 'ws') + path + '?id=' + id + more, token ? ['nearo', token] : []), heard = [];
+    sockets.push(ws);
+    ws.on('message', bytes => heard.push(JSON.parse(bytes)));
+    await new Promise((resolve, reject) => ws.on('open', resolve).on('error', reject));
+    return { heard, say: message => ws.send(JSON.stringify(message)), async wait(label, fits) {
+      for (let i = 0; i < 60; i++) {
+        if (heard.length && fits(heard.at(-1), heard)) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      assert.fail('never heard: ' + label + ' ' + JSON.stringify(heard.at(-1)));
+    } };
+  };
+  try {
+    const friend = await enter('f'.repeat(32)), desk = await enter(id, token, '&desk=1');
+    friend.say({ end: 0, name: 'B', status: 'here' });
+    await friend.wait('the first shirt', m => m.friend?.look?.shirt === 1);
+    const old = await page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:look')));
+
+    // Chosen on another device while this page stays open.
+    const save = await fetch(server.url + '/api/me/look', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ ...old, shirt: 3, pet: { animal: 'rabbit', styles: {} } }) });
+    assert.equal(save.status, 204);
+    await friend.wait('the new shirt', m => m.friend?.look?.shirt === 3);
+    await desk.wait('the new shirt, and the animal', m => m.me?.look?.shirt === 3 && m.me.pet?.animal === 'rabbit');
+    await until(page, 'the new shirt on the open page', () => JSON.parse(localStorage.getItem('body-doubling:look')).shirt === 3);
+    await until(page, 'the new shirt in the panel', () => document.querySelector('#look-panel [data-shirt="3"]').getAttribute('aria-pressed') === 'true');
+    assert.deepEqual(page.errors, []);
+
+    // A page that missed it comes back and still says the old look.
+    const phone = await enter(id, token, '&phone=1');
+    phone.say({ end: 0, name: 'A', status: 'eat', ago: 0, look: cleanLook(old) });
+    await friend.wait('the phone', m => m.friend?.status === 'eat');
+    assert.ok(phone.heard.some(m => m.type === 'look' && m.look.shirt === 3));
+    assert.ok(!friend.heard.slice(friend.heard.findIndex(m => m.friend?.look?.shirt === 3)).some(m => m.friend && m.friend.look?.shirt !== 3), 'the friend saw the old look again');
+    assert.equal(desk.heard.at(-1).me.look.shirt, 3);
+  } finally {
+    for (const ws of sockets) ws.close();
+  }
 });

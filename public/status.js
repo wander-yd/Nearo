@@ -1,6 +1,10 @@
 // What someone can say they are doing while no timer runs. Used by the page and the server.
 export const statuses = { here: '🙂', rest: '🛋️', eat: '🍜', cook: '🍲', phone: '📱', laptop: '💻', sleep: '🌙', out: '🧳' };
 
+// The few that fit a café. Nobody can write their own there, because friends see them too.
+export const cafeStatuses = { here: '🙂', laptop: '💻', drink: '☕', eat: '🍜', phone: '📱' };
+export const cleanCafeStatus = value => (Object.hasOwn(cafeStatuses, value ?? '') ? value : 'here');
+
 const graphemes = text => Array.from(new Intl.Segmenter().segment(text), part => part.segment);
 const isEmoji = text => /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(text);
 
@@ -20,6 +24,17 @@ export function cleanStatus(value, custom) {
 // What someone is seen doing for a status they wrote, by its emoji. The others just sit.
 const ownPoses = { '📚': 'read', '📖': 'read', '☕': 'drink', '🍵': 'drink', '🧋': 'drink' };
 export const ownPose = emoji => ownPoses[emoji] ?? 'sit';
+const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sleep', out: 'out' };
+// Someone in the room, on the page and on the desktop. state: idle, focus, phone (a focus left for the phone)
+// or break. The status counts only while idle.
+export function poseOf(state, status) {
+  const idle = state === 'idle';
+  return {
+    pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? poses.rest : 'sit',
+    free: idle && status.kind === 'here',
+    mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined,
+  };
+}
 
 // The emoji that fits the words, so nobody has to look for one.
 const meanings = [

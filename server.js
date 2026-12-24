@@ -6,10 +6,17 @@ import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
+import { cleanJpeg } from './jpeg.js';
+import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
+import { cleanShare, songLink } from './public/share.js';
+import { gather, isList } from './public/tunes.js';
+import { cleanDecor } from './public/decor.js';
+import { cleanTurn, stateOf } from './public/turns.js';
+import { buildPage } from './desktop/build-page.mjs';
 
-const duration = 25 * 60 * 1000;
+const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
 const linkPattern = /^\/f\/[a-f0-9]{16}$/;
@@ -25,6 +32,7 @@ if (roomSecret === defaultSecret) {
 const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
+const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room'];
 const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
@@ -32,41 +40,68 @@ const sources = Object.entries({
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
+  '/decor.js': ['decor.js', 'text/javascript'],
+  '/pets.js': ['pets.js', 'text/javascript'],
+  '/turns.js': ['turns.js', 'text/javascript'],
+  '/focus-panel.js': ['focus-panel.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
   '/album.js': ['album.js', 'text/javascript'],
+  '/bubbles.js': ['bubbles.js', 'text/javascript'],
+  '/photos.js': ['photos.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
   '/sounds.js': ['sounds.js', 'text/javascript'],
   '/sound-panel.js': ['sound-panel.js', 'text/javascript'],
+  '/my-songs.js': ['my-songs.js', 'text/javascript'],
+  '/share.js': ['share.js', 'text/javascript'],
+  '/tunes.js': ['tunes.js', 'text/javascript'],
+  '/phone-music.js': ['phone-music.js', 'text/javascript'],
+  '/look-panel.js': ['look-panel.js', 'text/javascript'],
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'people', 'pixels', 'view', 'walks', 'room']
+  ...Object.fromEntries(roomFiles
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
+  // The café is drawn by the same code from its own folder, so that the files in it find the café's furniture and seats.
+  ...Object.fromEntries(roomFiles.filter(name => !['places', 'furniture'].includes(name)).map(name => ['/cafe/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
+  ...Object.fromEntries(['places', 'furniture'].map(name => ['/cafe/room/' + name + '.js', ['cafe/room/' + name + '.js', 'text/javascript']])),
+  '/cafe': ['cafe/index.html', 'text/html'],
+  '/cafe/app.js': ['cafe/app.js', 'text/javascript'],
+  '/cafe/picture.js': ['cafe/picture.js', 'text/javascript'],
+  '/cafe/style.css': ['cafe/style.css', 'text/css'],
+  ...Object.fromEntries(['night', 'evening', 'day'].map(time => ['/cafe/pictures/' + time + '.webp', ['cafe/pictures/' + time + '.webp', 'image/webp']])),
+  ...Object.fromEntries(['looks', 'pets'].map(name => ['/cafe/' + name + '.js', [name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
-  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
+  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
   // Lets the Android app open Nearo links tapped in other apps.
   '/.well-known/assetlinks.json': ['assetlinks.json', 'application/json'],
   // The Android app itself, and the version it compares itself with.
   '/app/version.json': ['app/version.json', 'application/json'],
   '/app/nearo.apk': ['app/nearo.apk', 'application/vnd.android.package-archive'],
+  // The same for the Windows program: desktop/publish.mjs writes both files.
+  '/app/desktop.json': ['app/desktop.json', 'application/json'],
+  '/app/desktop.exe': ['app/desktop.exe', 'application/octet-stream'],
   // The 3D library, straight from its package.
   '/vendor/three.module.js': ['../node_modules/three/build/three.module.js', 'text/javascript'],
   '/vendor/three.core.js': ['../node_modules/three/build/three.core.js', 'text/javascript'],
 }).map(([path, [file, type]]) => [path, readFileSync(new URL('./public/' + file, import.meta.url)), type]);
 
-// One version for the whole front end. index.html carries it, and open pages
+// One version for the whole front end. Both pages carry it, and open pages
 // compare it with the server's to notice a deploy and reload themselves.
 const hash = sources.reduce((sum, [path, body]) => sum.update(path).update(body), createHash('sha256'));
 const version = hash.digest('base64url').slice(0, 16);
 const files = new Map(sources.map(([path, raw, type]) => {
-  const body = path === '/' ? Buffer.from(raw.toString().replace('__NEARO_VERSION__', version)) : raw;
+  const body = type === 'text/html' ? Buffer.from(raw.toString().replace('__NEARO_VERSION__', version)) : raw;
   // The ETag changes with the content, so a deploy is picked up on the next load.
   const etag = '"' + createHash('sha256').update(body).digest('base64url').slice(0, 22) + '"';
   // Text is also kept compressed: the 3D library is 2 MB without it.
   return [path, [body, type.startsWith('text/') ? type + '; charset=utf-8' : type, etag, type.startsWith('text/') ? gzipSync(body) : null]];
 }));
+
+// The room as the Windows program shows it. It asks with the hash of the one it has.
+let deskRoom = null;
+try { const page = buildPage(); deskRoom = { hash: page.hash, body: JSON.stringify(page) }; } catch (error) { console.error('No room for the desktop:', error.message); }
 
 const roomCode = /^[a-f0-9]{24}$/;
 
@@ -80,6 +115,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
+const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0 });
 const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -94,9 +130,9 @@ function roomStatus(query) {
     let found = null;
     for (const [id, person] of rooms.get(code) ?? []) {
       if (id === self) continue;
-      if (!person.ws && !(person.away && person.end > now)) continue;
-      if (!found || (person.ws && !found.online)) {
-        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws), name: person.name ?? '', ...statusOf(person) };
+      if (!visible(person, now)) continue;
+      if (!found || (online(person, now) && !found.online)) {
+        found = { ...turnOf(person), away: Boolean(person.away), online: online(person, now), name: person.name ?? '', ...statusOf(person) };
       }
     }
     result[code] = found;
@@ -137,6 +173,25 @@ function readJson(request, response, limit = 8192) {
       try { resolve(JSON.parse(body)); } catch { reply(response, 400); resolve(undefined); }
     });
     request.on('error', () => resolve(undefined));
+  });
+}
+
+// Resolves to the body as bytes, or undefined after replying with an error.
+function readBytes(request, response, limit) {
+  return new Promise(resolve => {
+    const chunks = [];
+    let size = 0;
+    request.on('data', chunk => {
+      if (size > limit) return;
+      size += chunk.length;
+      if (size <= limit) return chunks.push(chunk);
+      reply(response, 413);
+      request.destroy();
+      resolve(undefined);
+    });
+    request.on('end', () => { if (size <= limit) resolve(Buffer.concat(chunks)); });
+    request.on('error', () => resolve(undefined));
+    request.on('close', () => resolve(undefined)); // the phone lost its connection halfway
   });
 }
 
@@ -232,6 +287,17 @@ async function inviteFrom(code) {
   return from;
 }
 
+// Photos are deleted a day after the last one came. When the server slept through
+// that, they go at the next start; nothing older than a day is ever handed out.
+const maxPhoto = 1_500_000;
+let expiry = 0;
+function expirePhotos() {
+  clearTimeout(expiry);
+  expiry = setTimeout(() => db.dropOldPhotos().catch(() => {}), 24 * 60 * 60_000 + 60_000);
+  expiry.unref();
+}
+if (db.enabled) db.dropOldPhotos().then(expirePhotos, () => {});
+
 // Tells both people and answers the one who agreed.
 function paired(response, { problem, room, people }) {
   if (problem) return reply(response, problem === 'gone' ? 404 : 409, { problem });
@@ -286,7 +352,14 @@ async function handleApi(request, response, path) {
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
-    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled });
+    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled, tunes: Boolean(jamendoId) });
+  }
+  if (path.startsWith('/api/tunes/')) {
+    const style = path.slice('/api/tunes/'.length);
+    if (method !== 'GET') return reply(response, 405);
+    if (!jamendoId || !isList(style)) return reply(response, 404);
+    if (limited(request, 'tunes', 60, 10 * 60_000)) return reply(response, 429);
+    return tunesOf(style).then(songs => reply(response, 200, { songs }), () => reply(response, 502));
   }
   if (!db.enabled) return reply(response, 404);
 
@@ -378,6 +451,7 @@ async function handleApi(request, response, path) {
     const ended = await db.unpair(account);
     if (ended) {
       closeRoom(ended.room, 4007, 'Pairing ended');
+      cafes.close(ended.room, 4007, 'Pairing ended');
       tellPairing(ended.people);
     }
     return reply(response, 204);
@@ -419,6 +493,36 @@ async function handleApi(request, response, path) {
     await db.refuseAsk(account, asked[1]);
     return reply(response, 204);
   }
+  if (path === '/api/photos') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, { photos: await db.photos(account) });
+  }
+  const photo = /^\/api\/photos\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(path)?.[1];
+  if (photo) {
+    if (method === 'GET') {
+      const data = await db.photo(account, photo);
+      if (!data) return reply(response, 404);
+      response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return response.end(data);
+    }
+    if (method === 'PUT') {
+      if (overLimit('photo ' + account, 60, 60 * 60_000)) return reply(response, 429);
+      const body = await readBytes(request, response, maxPhoto);
+      if (body === undefined) return;
+      const data = cleanJpeg(body);
+      if (!data) return reply(response, 400);
+      const result = await db.addPhoto(account, photo, data);
+      if (result !== 'ok') return reply(response, 409, { problem: result });
+      expirePhotos();
+    } else if (method === 'POST') { // seen, and maybe a heart or a wave
+      const data = await readJson(request, response);
+      if (data === undefined) return;
+      if (!await db.answerPhoto(account, photo, { heart: data?.heart === true, wave: data?.wave === true })) return reply(response, 404);
+    } else if (method === 'DELETE') await db.removePhoto(account, photo);
+    else return reply(response, 405);
+    tell([account, await db.partnerOf(account)], 'photos');
+    return reply(response, 204);
+  }
   if (path === '/api/me/name') {
     if (method !== 'PUT') return reply(response, 405);
     const data = await readJson(request, response);
@@ -439,10 +543,13 @@ async function handleApi(request, response, path) {
     if (method !== 'PUT') return reply(response, 405);
     const data = await readJson(request, response);
     if (data === undefined) return;
-    // A page still open from before there were two looks would wipe the second one.
-    const look = 'slot' in Object(data) ? cleanSaved(data) : null;
+    // A page still open from before there were outfits would wipe all but two of them.
+    const look = 'outfits' in Object(data) ? cleanSaved(data) : null;
     if (!look) return reply(response, 400);
-    await saveInOrder(request, account, 'look', () => db.setLook(account, look));
+    await saveInOrder(request, account, 'look', async () => {
+      await db.setLook(account, look);
+      tellLook(account, look);
+    });
     return reply(response, 204);
   }
   if (path === '/api/me/self') {
@@ -509,6 +616,11 @@ const server = createServer((request, response) => {
     handleApi(request, response, path).catch(() => reply(response, 503));
     return;
   }
+  if (path === '/app/room.json' && deskRoom) {
+    if (new URL(request.url, 'http://x').searchParams.get('have') === deskRoom.hash) return reply(response, 204);
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return response.end(request.method === 'HEAD' ? undefined : deskRoom.body);
+  }
   const file = files.get(roomPattern.test(path) || linkPattern.test(path) || ['/pair', '/google', '/invite'].includes(path) ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   // no-cache: the browser may keep a copy but must check it with the server each
@@ -521,23 +633,43 @@ const server = createServer((request, response) => {
 });
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const cafes = createCafes({
+  version, most: maxRooms, cleanName, send,
+  moved: home => { if (rooms.has(home)) broadcast(rooms.get(home)); },
+  atHome: (home, account) => [...rooms.get(home)?.values() ?? []].some(person => person.account === account && person.ws),
+});
 server.on('upgrade', async (request, socket, head) => {
   const url = URL.parse(request.url, 'http://localhost');
   if (!url) return socket.destroy();
   const room = roomPattern.exec(url.pathname)?.[1];
-  const id = url.searchParams.get('id');
-  if (!room || !personId.test(id ?? '')) return socket.destroy();
+  const id = url.searchParams.get('id'), cafe = db.enabled && url.pathname === '/cafe';
+  if (!cafe && (!room || !personId.test(id ?? ''))) return socket.destroy();
   const origin = request.headers.origin;
   if (origin && URL.parse(origin)?.host !== request.headers.host) return socket.destroy();
   const phone = url.searchParams.get('phone') === '1';
+  const place = url.searchParams.get('desk') === '1' ? 'desk' : url.searchParams.get('float') === '1' ? 'float' : 'ws';
   // A home only opens for the people who live there. A browser cannot add a
   // header here, so the page sends its token as a second subprotocol.
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
   const failed = () => socket.destroy();
   socket.on('error', failed);
-  let account = null, residents = null;
+  if (cafe) {
+    let account = null, home = null, saved = null;
+    try {
+      account = await db.accountFor(token);
+      if (account) [home, saved] = await Promise.all([db.sharedHome(account), db.lookOf(account).then(cleanSaved)]);
+    } catch { return socket.destroy(); }
+    socket.off('error', failed);
+    if (socket.destroyed) return;
+    return sockets.handleUpgrade(request, socket, head, ws => {
+      if (home) return cafes.join(ws, { home, account, phone, saved });
+      ws.on('error', () => {});
+      ws.close(4006, 'Not paired');
+    });
+  }
+  let account = null, residents = null, saved = null, decor = null;
   if (db.enabled) {
-    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); } catch { return socket.destroy(); }
+    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); [saved, decor] = await Promise.all([account ? db.lookOf(account).then(cleanSaved) : null, residents && db.decorOf(room)]); } catch { return socket.destroy(); }
   }
   socket.off('error', failed);
   if (socket.destroyed) return;
@@ -546,7 +678,7 @@ server.on('upgrade', async (request, socket, head) => {
       ws.on('error', () => {});
       return residents.length ? ws.close(4006, 'Private home') : ws.close(4007, 'Pairing ended');
     }
-    join(ws, room, id, phone, account, Boolean(residents));
+    join(ws, room, id, phone, account, Boolean(residents), place, saved, decor);
   });
 });
 
@@ -554,25 +686,99 @@ function send(ws, data) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
 }
 
+// Someone is here through a page (ws), the small room on their desktop (desk) or
+// floating on their phone (float), or several of them at once.
+const devices = person => [person.ws, person.desk, person.float].filter(Boolean);
+// The floating room rests whenever the phone's screen is off. They stay for a while, so
+// that a friend doesn't see them come and go each time they look at their phone.
+const floatRests = Number(process.env.FLOAT_RESTS || 10 * 60_000);
+const online = (person, now) => devices(person).length > 0 || Boolean(person.floats && now - person.seen < floatRests);
+
+// A phone that left mid-focus often loses its socket; keep showing it until focus ends.
+const visible = (person, now) => online(person, now) || (person.away && person.end > now);
+
 function broadcast(room) {
   const people = [...room.values()];
   const now = Date.now();
-  // A phone that left mid-focus often loses its socket; keep showing it until focus ends.
-  const visible = person => person.ws || (person.away && person.end > now);
   for (const person of people) {
-    if (!person.ws) continue;
-    const friend = people.find(other => other !== person && visible(other));
-    send(person.ws, {
+    if (!devices(person).length) continue;
+    const cafe = room.closed ? cafes.seenBy(person.code, person.account) : null;
+    // A phone that went to the café in the middle of a focus is there, not away.
+    const friend = people.find(other => other !== person && visible(other, now) && !(cafe?.friend && !devices(other).length));
+    const news = {
       type: 'presence',
       version,
       seat: person.seat,
+      decor: room.decor,
+      cafe,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...statusOf(friend) }
         : null,
-      left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
-    });
+      mine: person.share ?? null, // your own shared song, with the title that was looked up
+      left: friend || cafe?.friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
+    };
+    if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk) }); // so the page can call it up
+    // The small rooms show what they chose on the page, so they also hear about themselves.
+    for (const small of [person.desk, person.float]) if (small) send(small, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
   }
+}
+
+// The title and the artist of a shared song, from the app it is in. Spotify gives only the title.
+// Nothing about the person who shares it goes along.
+const lookups = { spotify: 'https://open.spotify.com/oembed', youtube: 'https://www.youtube.com/oembed' };
+async function nameSong(share) {
+  const url = new URL(process.env.SONG_LOOKUP || lookups[share.app]);
+  url.searchParams.set('url', share.app === 'youtube' ? 'https://www.youtube.com/watch?v=' + share.id : songLink(share));
+  url.searchParams.set('format', 'json');
+  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) return null;
+  const { title, author_name: author } = await response.json();
+  return cleanShare({ ...share, title, artist: share.app === 'youtube' ? String(author ?? '').replace(/ - Topic$/, '') : '' }, Date.now());
+}
+
+// Jamendo's songs of a style, the same for everyone and in the same order, asked for twice a day at most.
+const tuneLists = new Map(); // style -> { until, songs: a promise, last: the list of before }
+function tunesOf(style) {
+  const kept = tuneLists.get(style);
+  if (kept?.until > Date.now()) return kept.songs;
+  const entry = { until: Date.now() + 12 * 60 * 60_000, last: kept?.last };
+  entry.songs = askTunes(style).then(songs => (entry.last = songs), error => {
+    entry.until = Date.now() + 60_000;
+    if (entry.last) return entry.last;
+    tuneLists.delete(style);
+    throw error;
+  });
+  if (tuneLists.size > 200) tuneLists.delete(tuneLists.keys().next().value);
+  tuneLists.set(style, entry);
+  return entry.songs;
+}
+let tunesAsked = { day: 0, times: 0 };
+async function askTunes(style) {
+  const day = Math.floor(Date.now() / 86_400_000);
+  const songs = await gather(style, async question => {
+    // Jamendo allows 35,000 questions a month, for everyone together.
+    if (tunesAsked.day !== day) tunesAsked = { day, times: 0 };
+    if (++tunesAsked.times > 1000) throw new Error('enough for today');
+    const url = (process.env.JAMENDO_URL || 'https://api.jamendo.com/v3.0/') + question + '&client_id=' + encodeURIComponent(jamendoId);
+    return (await fetch(url, { signal: AbortSignal.timeout(10_000) })).json();
+  });
+  if (/^(like|find)-/.test(style)) return songs; // the best first
+  // Another order each day, so it does not always start with the same ones.
+  const place = new Map(songs.map(({ id }) => [id, createHash('sha256').update(day + id).digest('hex')]));
+  return songs.sort((a, b) => (place.get(a.id) < place.get(b.id) ? -1 : 1));
+}
+
+// Either of them may refurnish, the last choice counts, and not while one of them focuses.
+// A home keeps it in the database; another room only for as long as someone is around.
+function refurnish(code, room, decor) {
+  room.refurnishing = (room.refurnishing ?? Promise.resolve()).then(async () => {
+    const now = Date.now();
+    if (![...room.values()].some(person => visible(person, now) && stateOf(person, now) === 'focus')) {
+      if (db.enabled && room.closed) await db.setDecor(code, decor);
+      room.decor = decor;
+    }
+  }).catch(error => console.error('Decor not saved:', error.message)).then(() => broadcast(room)); // also when refused, so the page that asked goes back
 }
 
 // What people said they were off to do when they left, for whoever stays: room code -> person -> { status, custom, at, name }.
@@ -596,23 +802,41 @@ function closeRoom(code, reason, words, matches = () => true) {
     if (!matches(person)) continue;
     room.delete(id);
     said.get(code)?.delete(id);
-    const { ws } = person;
-    person.ws = null;
-    ws?.close(reason, words);
+    const open = devices(person);
+    person.ws = person.desk = person.float = null;
+    for (const ws of open) ws.close(reason, words);
   }
   if (room.size) broadcast(room);
   else { rooms.delete(code); said.delete(code); }
 }
 
 // Their open pages look up what changed.
-function tellPairing(accounts) {
+function tell(accounts, type) {
   for (const room of rooms.values()) {
-    for (const person of room.values()) if (person.ws && accounts.includes(person.account)) send(person.ws, { type: 'pairing' });
+    for (const person of room.values()) if (person.account && accounts.includes(person.account)) for (const ws of devices(person)) send(ws, { type });
   }
 }
+// The look chosen last, on any device, is the one that all of them and the friend show.
+function tellLook(account, saved) {
+  cafes.wears(account, saved);
+  for (const room of rooms.values()) {
+    const mine = [...room.values()].filter(person => person.account === account);
+    for (const person of mine) {
+      person.saved = saved;
+      person.look = cleanLook(saved);
+      if (person.ws) send(person.ws, { type: 'look', look: saved });
+    }
+    if (mine.length) broadcast(room);
+  }
+}
+const tellPairing = accounts => tell(accounts, 'pairing');
 
 // account is null without one; closed is true for a home.
-function join(ws, code, id, phone, account, closed) {
+// place is ws for a page, desk for the desktop program and float for the phone's floating room; those two
+// share the seat with an open page instead of taking it over.
+// saved is what the account wears, or null: then the page says what to show.
+// decor is how the home is furnished, as last saved.
+function join(ws, code, id, phone, account, closed, place, saved, decor) {
   if (!rooms.has(code)) {
     if (rooms.size >= maxRooms) {
       ws.on('error', () => {});
@@ -623,6 +847,7 @@ function join(ws, code, id, phone, account, closed) {
   }
   const room = rooms.get(code);
   room.closed = closed;
+  room.decor ??= cleanDecor(decor);
   // At home a person is their account, even when one of their devices has another id.
   if (closed) id = [...room.values()].find(person => person.account === account)?.id ?? id;
   if (!room.has(id) && room.size >= 2) {
@@ -632,54 +857,107 @@ function join(ws, code, id, phone, account, closed) {
   }
   const taken = new Set([...room.values()].map(other => other.seat));
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
-  const previous = person.ws;
-  person.ws = ws;
-  Object.assign(person, { id, code, account });
+  const small = place !== 'ws', previous = person[place];
+  person[place] = ws;
+  if (place === 'float') person.floats = true;
+  Object.assign(person, { id, code, account, saved });
+  if (saved) person.look = cleanLook(saved);
   said.get(code)?.delete(id);
-  person.phone = phone;
-  person.away = false;
+  if (!small) {
+    person.phone = phone;
+    person.away = false;
+  }
   room.set(id, person);
+  if (closed && !small) cafes.wentHome(code, account);
   previous?.close(4004, 'Opened in another tab');
+  if (saved && !small) send(ws, { type: 'look', look: saved }); // it may have missed a change
   ws.alive = true;
   ws.on('error', () => ws.terminate());
   ws.on('pong', () => { ws.alive = true; });
+  // What was chosen in a small room goes to the page, and a page that opens meanwhile starts with it.
+  const tellPage = () => { if (person.ws) send(person.ws, { type: 'set', ...turnOf(person), ...statusOf(person) }); };
+  let follows = !small && Boolean(person.desk || person.float) && person.status !== undefined;
   ws.on('message', bytes => {
-    if (person.ws !== ws) return;
+    if (person[place] !== ws) return;
     let message;
     try { message = JSON.parse(bytes); } catch { return; }
-    if (message && 'react' in message) {
+    if (!message || typeof message !== 'object') return;
+    if ('react' in message) {
       const kind = message.react;
-      if (!['wave', 'heart', 'drink'].includes(kind)) return;
+      if (!['wave', 'heart', 'drink', 'warm', 'toast'].includes(kind)) return;
       const now = Date.now();
       if (now - (person.reacted ?? 0) < 2000) return;
       person.reacted = now;
       for (const other of room.values()) {
-        if (other !== person && other.ws) send(other.ws, { type: 'react', kind });
+        if (other === person) continue;
+        for (const device of devices(other)) send(device, { type: 'react', kind });
+        if (!devices(other).length && other.floats) other.missed = kind; // for when they look at their phone again
+      }
+      for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
+      return;
+    }
+    // A song shown to the other one. Only in memory, and gone when the page closes.
+    if ('share' in message) {
+      const now = Date.now(), share = cleanShare(message.share, now);
+      if (small || message.share && !share) return;
+      person.share = share?.app ? { ...share, title: '', artist: '' } : share;
+      broadcast(room);
+      if (share?.app && now - (person.asked ?? 0) >= 1000) {
+        person.asked = now;
+        const asked = person.share;
+        nameSong(asked).then(named => {
+          if (!named || person.share !== asked) return;
+          person.share = named;
+          broadcast(room);
+        }).catch(() => {}); // it can still be opened without its name
       }
       return;
     }
-    const { end, away = false, name, look, status, custom, later } = message ?? {};
-    if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
+    if ('decor' in message) return refurnish(code, room, cleanDecor(message.decor));
+    const { away = false, name, look, status, custom, later, ago } = message;
+    const turn = cleanTurn(message, Date.now());
+    if (!turn) return;
     if (typeof away !== 'boolean') return;
-    person.end = end;
+    if (small) {
+      // A program from before the rhythms sends only the end, which may be of a turn that it did not start.
+      if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
+      Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
+      person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
+      if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(person.saved ?? look) });
+      tellPage();
+      return broadcast(room);
+    }
     person.away = away;
     person.name = cleanName(name);
-    person.look = cleanLook(look);
-    person.status = cleanStatus(status, custom);
-    person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
+    // A page that was open while another device changed the look still sends the old one.
+    person.look = cleanLook(person.saved ?? look);
     person.later = later === true; // waves wait until their focus ends
+    // ago: how long since something was chosen on this page. The newest choice counts.
+    const older = !(Number.isSafeInteger(ago) && ago >= 0) || Date.now() - ago < (person.changed ?? 0);
+    if (follows && older) tellPage();
+    else {
+      Object.assign(person, turn);
+      person.status = cleanStatus(status, custom);
+      person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
+      person.changed = Date.now();
+    }
+    follows = false;
     broadcast(room);
   });
-  ws.on('close', () => {
-    if (person.ws !== ws) return;
-    person.ws = null;
+  ws.on('close', reason => {
+    if (person[place] !== ws) return;
+    person[place] = null;
+    if (!small) person.share = null;
     person.seen = Date.now();
+    if (place === 'float' && reason === 4000) person.floats = false; // switched off
     // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.
-    if (person.phone && person.end > person.seen) person.away = true;
-    remember(code, id, person);
+    if (!small && person.phone && person.end > person.seen) person.away = true;
+    if (!online(person, person.seen)) remember(code, id, person);
     broadcast(room);
   });
   broadcast(room);
+  if (small && person.missed) send(ws, { type: 'react', kind: person.missed });
+  person.missed = null;
 }
 
 setInterval(() => {
@@ -690,9 +968,16 @@ setInterval(() => {
       ws.ping();
     }
   }
+  cafes.sweep();
+  const now = Date.now();
   for (const [code, room] of rooms) {
     for (const [id, person] of room) {
-      if (!person.ws && Date.now() - person.seen > 60 * 60 * 1000) room.delete(id);
+      if (person.floats && !online(person, now)) {
+        person.floats = false;
+        remember(code, id, person);
+        broadcast(room);
+      }
+      if (!devices(person).length && Date.now() - person.seen > 60 * 60 * 1000) room.delete(id);
     }
     if (!room.size) rooms.delete(code);
   }

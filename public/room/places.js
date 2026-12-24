@@ -1,6 +1,6 @@
 // Where people sit, and how the camera looks at the room. Plain numbers with no
 // 3D library, so the picture version can use them too.
-import { presets } from '../looks.js';
+import { hoodUp, onHead, presets } from '../looks.js';
 
 export const TAU = Math.PI * 2;
 export const DIAGONAL = Math.PI / 4;
@@ -21,14 +21,20 @@ export const plan = {
   plant: { at: [8.05, 9.3], size: .8 },
 };
 
-// Things on the walls that can be tapped. The page has an element for each, with its
+// The radios to choose from; the first is the usual one, and the one in the stored pictures of the room.
+export const radios = ['tapes', 'boombox', 'wooden'];
+
+// Things in the room that can be tapped. The page has an element for each, with its
 // name in data-object; room.js lays it over the thing. at: the middle, [x, height, y];
-// size: [length along the wall, height]; wall: 1 to 4 as in furniture.js, it hides together with it.
+// size: [length along the wall, height, depth]; wall: 1 to 4 as in furniture.js, it hides together with it.
+// Without a wall it stands free along wall 1 and can be tapped from every side.
 // seen: how far the view can turn from straight in front of the wall, either way, before
 // something else on the wall is in the way.
 export const objects = {
+  fire: { wall: 1, at: [1.5, .95, plan.fire], size: [1.7, 1.5] },
   clock: { wall: 1, at: [1.18, 4.75, plan.fire], size: [1.8, 1.8] },
   album: { wall: 1, at: [.13, 4.1, 4.88], size: [2.24, 1.74], seen: [-1, 1.15] }, // the two of you, between the chimney and the shelves
+  radio: { at: [.72, 2.2, plan.radio.at[1]], size: [2.05, 1.7, .85] }, // holds every one of `radios`, on its cabinet
 };
 
 // Every spot a person can be on. at: [x, height, y], turn: which way they face.
@@ -43,22 +49,26 @@ export const spots = {
   // on their feet, on either side of the pot
   fireLeft: { at: [2.8, 0, 1.2], turn: -.15, standing: true },
   fireRight: { at: [2.7, 0, 3.95], turn: -2.5, standing: true },
+  // ready to go out, by the shoes
+  outLeft: { at: [7.6, 0, 5.9], turn: .3, standing: true },
+  outRight: { at: [7.6, 0, 7.6], turn: .3, standing: true },
 };
 export const CAT = .35; // the cat curls up further back
 // Where each seat's person goes for each pose, so two people never share a spot.
 const goes = [
-  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft' },
-  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight' },
+  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft', out: 'outLeft' },
+  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight', out: 'outRight' },
 ];
 export const spotFor = (index, who) => goes[index][who?.pose] ?? goes[index].sit; // cats and empty seats: the usual spot
 export const atDesk = spot => spot.startsWith('desk');
 
 // The small pictures of someone doing each thing, in the order they are stored in.
-// around: what is in the middle; from: the angle it is seen from, else from in front of them.
+// middle: where the picture's middle is, seen from their spot: [x, height, y]; from: the angle it is seen from, else from in front of them; time: else by day.
 export const TILE = { width: 80, height: 80 };
 export const tiles = {
-  here: { pose: 'sit' }, rest: { pose: 'rest' }, eat: { pose: 'eat' }, cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop' },
-  sleep: { pose: 'sit', mood: 'sleepy' }, out: { pose: 'sit', around: [8.8, .7, 4.7], from: DIAGONAL }, read: { pose: 'read' }, drink: { pose: 'drink' },
+  here: { pose: 'sit', middle: [0, 1.75, .2] }, rest: { pose: 'rest', middle: [0, 1.75, .45] }, eat: { pose: 'eat', middle: [0, 1.75, .45] },
+  cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop' },
+  sleep: { pose: 'sleep', time: 'evening', middle: [.35, 1.75, 0] }, out: { pose: 'out', middle: [.25, 1.7, -.2], from: DIAGONAL }, read: { pose: 'read' }, drink: { pose: 'drink' },
 };
 // The angle that shows the face of whoever is on this spot.
 export const facing = spot => TAU / 4 - spots[spot].turn + (spots[spot].turn ? 2 : -2) * STEP;
@@ -93,11 +103,11 @@ export function project(view, point) {
 
 // The box around an object on the picture, or null when its wall has dissolved or the
 // object cannot be seen from there.
-export function objectBox(view, angle, { wall, at, size: [length, height], seen: [from, to] = [-1.32, 1.32] }) {
+export function objectBox(view, angle, { wall, at, size: [length, height, depth = 0], seen: [from, to] = [-1.32, 1.32] }) {
   const side = angle - (wall - 1) * Math.PI / 2, turned = side - Math.round(side / TAU) * TAU;
-  if (turned < from || turned > to) return null;
-  const along = wall % 2 ? [0, 0, length / 2] : [length / 2, 0, 0];
-  const corners = [-1, 1].flatMap(a => [-1, 1].map(b => project(view, [at[0] + a * along[0], at[1] + b * height / 2, at[2] + a * along[2]])));
+  if (wall && (turned < from || turned > to)) return null;
+  const [x, z] = wall % 2 === 0 ? [length, depth] : [depth, length];
+  const corners = [-.5, .5].flatMap(a => [-.5, .5].flatMap(b => [-.5, .5].map(c => project(view, [at[0] + a * x, at[1] + b * height, at[2] + c * z]))));
   const [xs, ys] = [0, 1].map(i => corners.map(corner => corner[i]));
   return { left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) };
 }
@@ -105,5 +115,5 @@ export function objectBox(view, angle, { wall, at, size: [length, height], seen:
 // The point just above the head of whoever is there, for the bubble. where: a spot, or a place on the way.
 export function overHead({ at, turn, forward = 0 }, who) {
   if (who.cat) forward = CAT;
-  return [at[0] + Math.sin(turn) * forward, at[1] + (who.cat ? (who.cat === 'capybara' || who.plans ? 2.95 : 2.3) : who.look?.hood ? 4 : 3.75), at[2] + Math.cos(turn) * forward];
+  return [at[0] + Math.sin(turn) * forward, at[1] + (who.cat ? (who.cat !== 'cat' || who.plans ? 2.95 : 2.3) + (who.style?.wear.length ? .3 : 0) : who.look && (hoodUp(who.look) || who.look.extras.some(name => onHead.includes(name))) ? 4 : 3.75), at[2] + Math.cos(turn) * forward];
 }

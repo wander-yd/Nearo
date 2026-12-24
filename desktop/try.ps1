@@ -1,0 +1,179 @@
+# Runs the program on a real Windows desktop: pictures, whether clicks go through, and memory.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Win {
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+}
+'@ -ReferencedAssemblies System.Drawing, System.Drawing.Primitives
+[void][Win]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0) # animations on, as on an ordinary computer; servers have them off
+$exe = Resolve-Path "$PSScriptRoot/out/Nearo.exe"
+$node = Start-Process node "$PSScriptRoot/try-server.mjs" -PassThru -NoNewWindow
+for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod http://localhost:3999/up | Out-Null; break } catch { Start-Sleep 1 } }
+function Friend($what) { Invoke-RestMethod "http://localhost:3999/$what" }
+$home_ = "$env:LOCALAPPDATA\NearoDesk"; New-Item -ItemType Directory -Force $home_ | Out-Null
+(New-Object -ComObject Shell.Application).MinimizeAll()
+
+function Picture($name) {
+  $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+  $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
+  $m = New-Object System.IO.MemoryStream; $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  $t = [Convert]::ToBase64String($m.ToArray())
+  Write-Host "PICTURE $name start"; for ($i = 0; $i -lt $t.Length; $i += 4000) { Write-Host $t.Substring($i, [Math]::Min(4000, $t.Length - $i)) }; Write-Host "PICTURE $name end"
+}
+function Use {
+  $all = Get-CimInstance Win32_Process; $ids = @($script:p.Id)
+  for ($n = 0; $n -lt 4; $n++) { $ids += $all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object ProcessId }
+  $list = Get-Process -Id ($ids | Select-Object -Unique) -ErrorAction SilentlyContinue
+  @{ mb = [Math]::Round(($list | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB); own = [Math]::Round($script:p.PrivateMemorySize64 / 1MB); cpu = ($list | Measure-Object CPU -Sum).Sum }
+}
+function Try-It($name, $settings, $seconds) {
+  "[nearo]`r`nserver=http://localhost:3998`r`nstay=1`r`n$settings" | Out-File -Encoding unicode "$home_\settings.ini"
+  $script:p = Start-Process $exe -PassThru; Start-Sleep $seconds
+  $a = Use; Start-Sleep 5; $script:p.Refresh(); $b = Use
+  Write-Host "RESULT $name memory $($b.mb) MB (program itself $($b.own)) cpu $([Math]::Round(($b.cpu - $a.cpu) / 5 * 100)) percent of one core"
+  $h = [Win]::FindWindow('NearoDesk', 'Nearo'); $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
+  Write-Host "RESULT $name window $($r.L),$($r.T) to $($r.R),$($r.B)"
+  Picture $name
+  $script:r = $r; $script:h = $h
+}
+function Under($x, $y) { [void][Win]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; [Win]::WindowFromPoint((New-Object System.Drawing.Point $x, $y)) -eq $script:h }
+function Click { [Win]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 80; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 700 }
+function Room { $script:h = [Win]::FindWindow('NearoDesk', 'Nearo'); $r = New-Object Win+Rect; [void][Win]::GetWindowRect($script:h, [ref]$r); $script:r = $r; $script:midX = [int](($r.L + $r.R) / 2); $script:low = $r.T + [int](($r.B - $r.T) * .75) }
+# Opens the strip and goes to a place on it: x from its middle, or from its right end when 'end' is given, y up from its lower edge.
+function Card { $c = New-Object Win+Rect; [void][Win]::GetWindowRect([Win]::FindWindow('NearoCard', ''), [ref]$c); $c }
+function Hover { Room; [void](Under $midX $low); Start-Sleep -Milliseconds 700; $c = Card; [void][Win]::SetCursorPos($midX, $c.B - 28) }
+function On-Card($x, $y, $from) { $c = Card; $to = if ($from -eq 'end') { $c.R - $x } elseif ($from -eq 'start') { $c.L + $x } else { [int](($c.L + $c.R) / 2) + $x }; [void][Win]::SetCursorPos($to, $c.B - $y); Start-Sleep -Milliseconds 250 }
+function Bubble { $u = [Win]::FindWindow('NearoCard', 'bubble'); $c = New-Object Win+Rect; [void][Win]::GetWindowRect($u, [ref]$c); $script:u = $c; [Win]::IsWindowVisible($u) }
+function On-Bubble($x, $y) { [void][Win]::SetCursorPos($u.L + $x, $u.T + $y); Start-Sleep -Milliseconds 250 }
+# The panel of the right click, and a place on it.
+function RightClick { [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1 }
+function Panel { $script:ph = [Win]::FindWindow('NearoPanel', 'Nearo'); $q = New-Object Win+Rect; [void][Win]::GetWindowRect($ph, [ref]$q); $script:q = $q; [Win]::IsWindowVisible($ph) }
+function On-Panel($x, $y) { [void][Win]::SetCursorPos($q.L + $x, $q.T + $y); Start-Sleep -Milliseconds 200 }
+function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
+
+# ---- signing in with the 8 digits
+Try-It 'signin' "look=floor" 14
+[System.Windows.Forms.SendKeys]::SendWait('12345678{ENTER}'); Start-Sleep 4; Picture 'wrongcode'
+[System.Windows.Forms.SendKeys]::SendWait("$((Friend 'code').code){ENTER}"); Start-Sleep 8
+Write-Host "RESULT signed in: $(Friend 'seen' | ConvertTo-Json -Compress)"
+Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $home_\account -Pattern (Friend 'token').token -SimpleMatch -Quiet))"
+[void](Friend 'say?status=eat'); Start-Sleep 1
+Hover; Start-Sleep 1; Picture 'card'
+
+# ---- choosing on the strip: the status, how long, the focus, and the friend
+On-Card 30 28 start; Click; Picture 'statuses'; On-Card -27 87; Click; Start-Sleep 1; Hover
+Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress)"
+On-Card 103 28 end; Click; Picture 'times'; On-Card 0 121; Click; On-Card -67 81; Click; Start-Sleep 1; Picture 'fortyfive'
+Write-Host "RESULT 50 less 5 minutes: $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^focus=' }))"
+On-Card 63 28 end; Click; Start-Sleep 1; $seen = Friend 'seen'
+Write-Host "RESULT focus started: $([Math]::Round(($seen.end - [DateTimeOffset]::Now.ToUnixTimeMilliseconds()) / 60000, 1)) minutes, break $($seen.rest / 60000), $($seen | ConvertTo-Json -Compress)"
+Hover; Write-Host "RESULT bubble over the friend: $(Bubble) at $($u.L),$($u.T)"; On-Bubble 16 12; Click; [void](Bubble); Picture 'friend'
+On-Bubble 63 24; Click; [void](Friend 'say?react=wave'); Start-Sleep 1
+Write-Host "RESULT heart or wave sent: $(Friend 'heard' | ConvertTo-Json -Compress)"
+Picture 'focus'
+Hover; On-Card 63 28 end; Click; Start-Sleep 1; Write-Host "RESULT stopped: $(Friend 'seen' | ConvertTo-Json -Compress)"
+[void][Win]::SetCursorPos(5, 5); Start-Sleep 2; Picture 'held' # what waited during the focus
+Hover; On-Card 103 28 end; Click; On-Card 60 121; Click; On-Card 63 28 end; Click; Start-Sleep 3; Picture 'countup'
+Write-Host "RESULT counting up: $(Friend 'seen' | ConvertTo-Json -Compress)"; On-Card 63 28 end; Click
+
+# ---- clicks, dragging, turning, the menu
+Room
+Write-Host "RESULT catches the mouse on the room: $(Under $midX $low), in the empty corner: $(Under ($r.L + 6) ($r.T + 6))"
+[void](Under $midX $low)
+[Win]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 200; [void][Win]::SetCursorPos($midX - 200, $low + 60); Start-Sleep -Milliseconds 200; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
+$n = $r; Room
+Write-Host "RESULT dragged by $($r.L - $n.L),$($r.T - $n.T) (asked for -200,60)"
+# ---- the taskbar is used, and the room stays before it
+$s = [System.Windows.Forms.Screen]::PrimaryScreen
+[void][Win]::SetCursorPos(120, $s.Bounds.Bottom - 12); Click; [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+Write-Host "RESULT before the taskbar at its top edge: $(Under $midX ($s.WorkingArea.Bottom + 6)) (room ends at $($r.B), taskbar starts at $($s.WorkingArea.Bottom))"
+Picture 'taskbar'
+# ---- the panel: pictures, sliders, switches, and what is behind the dots
+[void](Under $midX $low); RightClick; $open = Panel; $was = $q
+Write-Host "RESULT panel open $open at $($q.L),$($q.T) to $($q.R),$($q.B), room from $($r.L) to $($r.R)"; Picture 'menu'
+On-Panel 80 124; [Win]::mouse_event(2, 0, 0, 0, 0); foreach ($x in 60, 50, 46) { On-Panel $x 124 }; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
+$n = $r; Room; $open = Panel
+Write-Host "RESULT size dragged to its lowest: room $($n.R - $n.L) wide, now $($r.R - $r.L), panel open $open, moved $($q.L -ne $was.L -or $q.T -ne $was.T), $(Settings)"
+On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; $open = Panel
+Write-Host "RESULT opacity and the whole cabin: panel open $open, $(Settings)"; Picture 'panelcabin'
+On-Panel 140 220; Click; On-Panel 230 220; Click; $open = Panel; Picture 'panelon'
+Write-Host "RESULT locked and through: panel open $open, $(Settings)"
+On-Panel 250 278; Click; Picture 'panelmore'; On-Panel 100 79; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 117; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 117; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $still = Panel; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $open = Panel
+Write-Host "RESULT Esc goes back, then closes: $still, $open"; Picture 'through'
+Room; $plain_ = Under $midX $low; [Win]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 300; $ctrl = Under $midX $low; RightClick; [Win]::keybd_event(17, 0, 2, 0); $open = Panel
+Write-Host "RESULT clicks pass: room catches $plain_, with Ctrl $ctrl, panel opens $open"
+On-Panel 230 220; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
+Write-Host "RESULT passing off again: room catches $(Under $midX $low), panel after a click elsewhere $open, $(Settings)"
+[void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
+On-Panel 50 220; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'
+$shut = $p; On-Panel 250 278; Click; On-Panel 100 279; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
+if (-not $shut.HasExited) { Stop-Process $shut }; Start-Sleep 2
+
+# ---- power saving: still signed in, draws what is true now, and again after a change
+Try-It 'saver' "look=floor`r`nsaver=1" 20
+Write-Host "RESULT saver: $(Friend 'seen' | ConvertTo-Json -Compress) pictures $((Get-ChildItem $home_\pictures | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
+[void](Friend 'say?status=rest&shirt=2'); Start-Sleep 15; $p.Refresh()
+Write-Host "RESULT saver after a change: $((Get-ChildItem $home_\pictures).Count) pictures, $((Use).mb) MB"
+[void](Friend 'say?react=heart'); Start-Sleep 1; Picture 'changed'; Start-Sleep 1; Picture 'later'
+Hover; Start-Sleep 1; Write-Host "RESULT saver bubble: $(Bubble) at $($u.L),$($u.T)"; On-Bubble 16 12; Click; Picture 'savercard'; Write-Host "RESULT saver with the card: $((Use).mb) MB"
+[void][Win]::SetCursorPos(5, 5); Start-Sleep 2; $p.Refresh(); Write-Host "RESULT saver after the card: $((Use).mb) MB"
+[void](Friend 'leave'); Start-Sleep 14; Hover; Start-Sleep 1; [void](Bubble); On-Bubble 16 12; Click; Picture 'left'
+[void](Friend 'restart'); Start-Sleep 14; [void](Friend 'say?status=here'); Start-Sleep 1
+Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json -Compress)"
+$old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
+Stop-Process $p; Start-Sleep 1
+Try-It 'duo' "look=duo" 14
+Room; [void](Under ($r.L + 330) ($r.T + 180)); Start-Sleep 1; Picture 'duocard'
+Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
+Stop-Process $p; Start-Sleep 1
+
+# ---- an older version finds a newer one on the site and puts it in its own place
+$place = "$PSScriptRoot\out\place"; New-Item -ItemType Directory -Force $place | Out-Null
+Copy-Item "$PSScriptRoot\out\old.exe" "$place\Nearo 2.exe"; [void][Win]::SetCursorPos(5, 5)
+"[nearo]`r`nserver=http://localhost:3998`r`nstay=1`r`nlook=floor`r`nsaver=1" | Out-File -Encoding unicode "$home_\settings.ini"
+$first = Start-Process "$place\Nearo 2.exe" -PassThru
+for ($i = 0; $i -lt 70 -and -not $first.HasExited; $i++) { Start-Sleep 1 }
+Start-Sleep 3; $now = @(Get-Process | Where-Object Path -eq "$place\Nearo 2.exe")
+Write-Host "RESULT updated after $i s: old closed $($first.HasExited), running $($now.Count), is the new file $((Get-FileHash "$place\Nearo 2.exe").Hash -eq (Get-FileHash "$PSScriptRoot\out\new.exe").Hash)"
+Picture 'updated'; Start-Sleep 62
+Write-Host "RESULT a minute later: $((Get-ChildItem $place).Name -join ', '), signed in $((Friend 'seen').online), still running $(@(Get-Process | Where-Object Path -eq "$place\Nearo 2.exe").Count)"
+$now | Stop-Process; Start-Sleep 1
+
+# ---- like any other program: started from Downloads it moves in, and is found in the Start menu
+Remove-Item "$home_\settings.ini"; $from = "$PSScriptRoot\out\downloads"; New-Item -ItemType Directory -Force $from | Out-Null; Copy-Item $exe "$from\Nearo.exe"
+"[nearo]`r`nserver=http://localhost:3998`r`nlook=floor" | Out-File -Encoding unicode "$home_\settings.ini"
+$own = "$env:LOCALAPPDATA\Programs\Nearo\Nearo.exe"; $first = Start-Process "$from\Nearo.exe" -PassThru; Start-Sleep 14
+function Mine { @(Get-Process | Where-Object Path -eq $own) }
+$link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Nearo.lnk"
+Write-Host "RESULT moved in: first one closed $($first.HasExited), running $((Mine).Count), shortcut to $((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath), in the settings $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Nearo).DisplayName)"; Picture 'home'
+$id = (Mine).Id; Start-Process 'nearo:show'; Start-Sleep 2; Write-Host "RESULT a nearo: link reaches the open one: $((Mine).Id -eq $id)"; Picture 'called'
+Stop-Process -Id $id; Start-Sleep 1; Start-Process $link; Start-Sleep 8; Write-Host "RESULT started from the Start menu: $((Mine).Count)"
+[System.Windows.Forms.SendKeys]::SendWait('^{ESC}'); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('nearo'); Start-Sleep 6; Picture 'search'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
+
+# ---- the friend is away and the animal is a rabbit in a crown; then the site gets another room, and one that doesn't work
+[void](Friend 'leave'); [void](Friend 'pet'); Start-Sleep 4; Picture 'pet'
+$inside = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); [void](Friend 'paint?how=blue'); Start-Sleep 25; Picture 'newroom'
+$blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); Write-Host "RESULT another room on the site: '$inside' became '$blue', same program $((Mine).Count)"
+[void](Friend 'paint?how=broken'); Start-Sleep 90; Picture 'brokenroom'; Write-Host "RESULT a room that doesn't work: '$((Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }))'"
+# ---- Nearo in a window of its own
+Hover; On-Card 24 28 end; Click; Start-Sleep 12; Picture 'site'
+Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|chrome|firefox)\.exe' } | ForEach-Object { Write-Host "BROWSER $($_.Name) $($_.CommandLine)" }
+Write-Host "RESULT opens links: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId)"
+Write-Host "RESULT windows of the browser: $((Get-Process msedge, chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }) -join ', ')"
+Hover; On-Card 24 28 end; Click; Start-Sleep 4; Picture 'siteagain'
+# ---- removing it, as from Windows' settings
+Start-Process $own '--remove'; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 9
+Write-Host "RESULT removed: program $(-not (Test-Path $own)), shortcut $(-not (Test-Path $link)), its folder $(-not (Test-Path $home_)), links $(-not (Test-Path HKCU:\Software\Classes\nearo))"
+Stop-Process $node

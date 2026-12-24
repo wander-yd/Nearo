@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { launch, newUser, openPanel, output, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, output, roomPath, roomReady, setMyName, startFocus, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run pairing tests';
@@ -63,7 +63,10 @@ async function startAlone(page, name) {
   await page.waitForURL(/\/r\//);
   await roomReady(page);
   await page.waitForSelector('#pairing-panel:visible');
-  if (name) await setMyName(page, name);
+  if (!name) return;
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/me/name')); // others look it up on the server
+  await setMyName(page, name);
+  await saved;
 }
 const friendHere = page => until(page, 'the other person', () => document.querySelectorAll('.seat.wavable').length === 1);
 
@@ -92,7 +95,7 @@ test('from the first visit to a shared home and back', { skip }, async () => {
   const text = await a.evaluate(() => navigator.clipboard.readText());
   assert.match(text, new RegExp('/invite#' + code + '\\n.*' + code.slice(0, 4) + ' ' + code.slice(4)));
   await a.click('#pairing-panel [data-close]');
-  await a.click('#start');
+  await startFocus(a);
 
   await startAlone(b, '小贝');
   await openPanel(b, 'menu');
@@ -163,7 +166,7 @@ test('only the two of them can enter their home', { skip }, async () => {
   assert.ok(!rooms.includes(home), 'the room is not kept in the list');
 });
 
-test('the home is the room both used last; other old rooms stay', { skip }, async () => {
+test('the home is the room both used last; other old rooms only open by their link', { skip }, async () => {
   ip = '10.0.0.3';
   const [both1, both2, mine] = [1, 2, 3].map(() => roomPath().slice(3));
   const a = await person('甲', [oldRoom(both1, 900), oldRoom(both2, 500), oldRoom(mine, 999)]);
@@ -175,11 +178,12 @@ test('the home is the room both used last; other old rooms stay', { skip }, asyn
   await page.waitForURL(server.url + '/r/' + both2);
   await roomReady(page);
   await openPanel(page, 'settings');
-  assert.equal((await page.textContent('#my-rooms')).trim(), '旧房间');
-  await page.click('#my-rooms');
-  await page.waitForSelector('#room-list li');
-  assert.deepEqual((await page.locator('#room-list .room-title').allTextContents()).sort(), [mine, both1].map(code => '旧 ' + code.slice(-4)).sort());
-  await page.click('#room-list .enter');
+  assert.ok(await page.isHidden('#my-rooms'), 'no way to old rooms in the menu');
+  await page.goto(server.url + '/?list');
+  await page.waitForURL(server.url + '/r/' + both2);
+  const { rooms } = await call('GET', '/api/me', undefined, a.token);
+  for (const code of [both1, mine]) assert.ok(rooms.some(room => room.code === code), 'an old room is still on the account');
+  await page.goto(server.url + '/r/' + mine);
   await roomReady(page);
   await page.click('#go-home');
   await page.waitForURL(server.url + '/r/' + both2);
@@ -258,4 +262,31 @@ test('without a waiting server the page still opens the last known home', { skip
 
 test('no console errors', { skip }, () => {
   for (const page of users) assert.deepEqual(page.errors, []);
+});
+
+test('a home keeps its decor for both, also after everyone left and the server restarted', { skip }, async () => {
+  ip = '10.0.0.77';
+  const [a, b] = [await person('A'), await person('B')], room = await pair(a, b);
+  // Opens the home, may say something, and gives back the first decor that passes.
+  const visit = (who, say, passes, at = server) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(at.url.replace('http', 'ws') + '/r/' + room + '?id=' + who.self, ['nearo', who.token]), late = setTimeout(() => reject(new Error('no such decor')), 8000);
+    ws.on('open', () => { for (const message of say) ws.send(JSON.stringify(message)); });
+    ws.on('message', bytes => {
+      const { decor } = JSON.parse(bytes);
+      if (!decor || !passes(decor)) return;
+      clearTimeout(late); ws.close(); ws.on('close', () => resolve(decor));
+    });
+    ws.on('error', reject);
+  });
+  assert.equal((await visit(a, [], () => true)).sofa, 'purple');
+  const noel = { sofa: 'cream', rug: 'green', wall: 'rose', season: 'christmas' };
+  assert.deepEqual(await visit(a, [{ decor: { ...noel, more: 'x' } }], ({ sofa }) => sofa === 'cream'), noel);
+  assert.deepEqual(await visit(b, [], () => true), noel);
+  const later = await startServer({ env: { DATABASE_URL: database } });
+  try { assert.deepEqual(await visit(b, [], () => true, later), noel, 'from the database'); } finally { await later.stop(); }
+
+  // Refused during a focus: the answer is what it was.
+  let answers = 0;
+  assert.deepEqual(await visit(a, [{ end: Date.now() + 60_000 }, { decor: { sofa: 'green' } }], () => ++answers === 3), noel);
+  assert.deepEqual(await visit(b, [], () => true), noel);
 });

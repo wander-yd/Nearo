@@ -1,24 +1,37 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
-import { createWalker, strollAt, DRINK } from './walks.js';
-import { camera, facing, objectBox, objects, overHead, project, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
+import { createWalker, strollAt, DRINK, PET, TOAST } from './walks.js';
+import { camera, facing, objectBox, objects, overHead, project, radios, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
-const BEAT = 250, WALK = 125; // fire and breathing; someone walking
+const BEAT = 125; // how often people are looked at: pictures follow this only while someone moves quickly
+const CALM = 375; // between pictures while only the fire burns and people breathe
 const FEELING = 3000; // how long a wave, a heart or a surprised face lasts
-const TOO_SLOW = 250; // milliseconds for one picture
+const TOO_SLOW = { standard: 80, fine: 250 }; // milliseconds for one picture
 const QUARTER = TAU / 4;
+// The stored pictures have only these hairstyles; the others borrow the closest one.
+const borrowed = { bob: 'short', pony: 'long', twin: 'long', bun: 'short', braids: 'long', curly: 'messy' };
+const stored = hair => borrowed[hair] ?? hair;
 export const modes = ['step', 'smooth', 'four'];
+// How much the room draws. Each part can be changed alone; a preset is only a handy set of them.
+export const graphics = { detail: ['standard', 'fine'], motion: ['off', 'few', 'many'], fire: ['off', 'on'] };
+export const graphicPresets = {
+  saving: { detail: 'standard', motion: 'off', fire: 'off' },
+  balanced: { detail: 'standard', motion: 'many', fire: 'on' },
+  fine: { detail: 'fine', motion: 'many', fire: 'on' },
+};
 
-// settings: { mode, near, saving, dressing }. saving draws only when something changes.
-// dressing: the seat of the person choosing clothes, shown large in the middle; null for the whole room.
+// settings: { mode, near, detail, motion, fire, dressing }, see `modes` and `graphics`. fire is the weather in the window too.
+// With motion and fire off a picture is drawn only when something changes.
+// dressing: the seat of the person choosing clothes, or of the animal being picked, shown large in the middle; null for the whole room.
 // name and clock: the room's own name and the time on the server, so both people see the same strolls.
 // doing(index, what, before): someone in the 3D room started something else: 'walk', or the pose they are in.
-export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {} } = {}) {
+export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {}, drew = () => {} } = {}) {
+  for (const part in graphicPresets.balanced) settings[part] ??= graphicPresets.balanced[part];
   const walkers = [0, 1].map(createWalker);
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
-  const things = [...wrap.querySelectorAll('[data-object]')]; // what can be tapped on the walls, see objects in places.js
+  const things = [...wrap.querySelectorAll('[data-object]')]; // what can be tapped in the room, see objects in places.js
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let live = null, pictures = false; // neither: still loading
   let now = null; // what app.js last told us: { time, lampOn, seats }
@@ -26,7 +39,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const feelings = [{ until: 0 }, { until: 0 }]; // { gesture, mood, until }
   let walking = false, strolled = 0;
   const did = [null, null];
-  let frame = 0, timer = 0, last = 0, nextBeat = 0, beat = 0, shownAngle = null, changed = true, rough = false, slow = false, turnTimes = [];
+  let frame = 0, timer = 0, last = 0, nextBeat = 0, beat = 0, calmAt = 0, due = false, quick = 0, posture = '', shownAngle = null, changed = true, rough = false, slow = false, turnTimes = [];
 
   // The room can sit in the mini window, whose clock keeps running while this page is hidden.
   const view = () => wrap.ownerDocument.defaultView ?? window;
@@ -37,14 +50,16 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const stepped = () => settings.mode === 'step' || pictures;
   const stop = () => stepped() ? Math.round((angle - DIAGONAL) / STEP) * STEP + DIAGONAL : angle;
   const moving = () => Boolean(drag || ease) || Math.abs(spin) > .0004;
-  const idles = () => live && !pictures && !settings.saving && !still.matches;
+  const idles = () => live && !pictures && settings.motion !== 'off' && !still.matches; // people move
+  const burns = () => live && !pictures && settings.fire === 'on' && !still.matches;
+  const plain = () => settings.detail === 'standard';
 
   // ---- where everyone is at this moment
   function act() {
     const t = Date.now(), moves = idles();
     if (moves) {
       const time = clock(), { seat, visit, start } = strollAt(name, time);
-      if (time >= start && strolled !== start) {
+      if (settings.motion === 'many' && time >= start && strolled !== start) {
         strolled = start;
         const other = now.seats[1 - seat];
         if (time - start < 2000 && now.seats[seat].free && settings.dressing == null && !(visit === 'warm' && other.pose === 'cook')) walkers[seat].visit(visit, t, time - start);
@@ -53,18 +68,24 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     walking = false;
     now.seats.forEach((s, i) => {
       if (s.cat) did[i] = null;
-      if (s.cat) return void live.seat(i, { cat: s.cat, asleep: s.asleep, plans: s.plans });
+      if (s.cat) return void live.seat(i, { cat: s.cat, asleep: s.asleep, plans: s.plans, style: s.style });
       if (!moves || settings.dressing === i) walkers[i].settle();
       const { pose, where, walks } = walkers[i].now(t);
       if (walks && moves) walking = true;
-      const does = pose === 'carry' ? 'walk' : pose, before = did[i];
+      const does = pose === 'carry' || pose === 'bring' ? 'walk' : pose, before = did[i];
       did[i] = does;
       if (before && does !== before && moves && !hidden()) doing(i, does, before);
       const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: s.mood && pose === 'sit' ? s.mood : pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
-      live.seat(i, { look: s.look, pose, stands: pose === 'read' && !where.standing ? false : undefined, mood, gesture: walks || pose === 'drink' || pose === 'sip' ? undefined : gesture }, where); // hands full on the way
+      live.seat(i, { look: s.look, pose, stands: (pose === 'read' || pose === 'toast') && !where.standing ? false : undefined, mood, gesture: walks || ['drink', 'sip', 'pet', 'toast'].includes(pose) ? undefined : gesture }, where, moves); // hands full on the way
     });
-    now.seats.forEach((s, i) => live.showOutdoor(i, s.plans !== 'out')); // out in their own coat and shoes
+    now.seats.forEach((s, i) => live.showOutdoor(i, s.plans !== 'out' && s.pose !== 'out')); // out in their own coat and shoes
     live.showPot(now.seats.some(s => s.pose === 'cook'));
+  }
+
+  // Which way to stand to face something and still show the face to whoever looks at the room.
+  function towards(x, y) {
+    const to = Math.atan2(x, y), away = QUARTER - angle - to;
+    return to + Math.max(-.75, Math.min(.75, away - Math.round(away / TAU) * TAU));
   }
 
   // ---- drawing
@@ -76,9 +97,9 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     }
     return sheets.get(name);
   }
-  // Pictures come in layers: the empty room, rain or snow in the window, then whoever sits in each chair.
+  // Pictures come in layers: the empty room, rain or snow in the window, another radio, then whoever sits in each chair.
   function drawPictures(a, enlarge) {
-    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat || s.look.hair}`)];
+    const names = [now.time, ...['rain', 'snow'].filter(weather => weather === now.weather).map(weather => `${now.time}-${weather}`), ...(now.radio && now.radio !== radios[0] ? [`${now.time}-${now.radio}`] : []), ...now.seats.map((s, i) => `${now.time}-${i}-${s.cat ? (s.cat === 'capybara' ? s.cat : 'cat') : stored(s.look.hair)}`)]; // the newer animals have no stored pictures
     const images = names.map(sheet);
     if (!images.every(image => image.complete && image.naturalWidth)) return false;
     const i = ((Math.round((a - DIAGONAL) / STEP) % SHEET.angles) + SHEET.angles) % SHEET.angles, { width: w, height: h } = SHEET;
@@ -101,7 +122,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     if (around()) enlarge *= Math.min(2.2, H / 95 / enlarge); // about 95 pixels hold one person
     if (enlarge > 1 && enlarge % 1 < .12) enlarge = Math.floor(enlarge);
     if (pictures) { if (!drawPictures(a, enlarge)) return false; } else {
-      live.draw({ angle: a, near: near(), around: around(), width: W / enlarge, height: H / enlarge, rough, shadows });
+      live.draw({ angle: a, near: near(), around: around(), width: W / enlarge, height: H / enlarge, rough: rough || plain(), shadows });
       fit(live.canvas.width, live.canvas.height, enlarge);
       ink.clearRect(0, 0, picture.width, picture.height);
       ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);
@@ -128,10 +149,32 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       });
     }
     wrap.dataset.drawn = Number(wrap.dataset.drawn || 0) + 1;
+    drew();
     return true;
   }
 
   // ---- only draw when something changes
+  // Looks at everyone, eight times a second at most. True when it is time for a new picture.
+  function pulse(t) {
+    if (!idles() && !burns() || t < nextBeat - 4) return false;
+    nextBeat = t + BEAT;
+    act();
+    const calm = t - calmAt >= CALM - 20;
+    if (calm) { calmAt = t; beat++; if (burns()) live.burn(beat); }
+    const settling = quick === 2; // one more picture after a quick move, where it ends
+    quick = idles() ? live.moveAll(clock() / 1000 % 86_400, beat, settings.motion === 'few') : live.moveAll(0, 0, true);
+    if (walking || quick || settling || calm && burns()) return true;
+    if (!calm) return false;
+    const before = posture;
+    posture = live.posture();
+    return posture !== before;
+  }
+  function look() {
+    timer = 0;
+    if (hidden() || !now || frame) return;
+    if (pulse(view().performance.now())) { due = true; wake(); } else rest();
+  }
+  function rest() { if (idles() || burns()) timer = view().setTimeout(look, Math.max(0, nextBeat - view().performance.now())); }
   function wake() {
     if (frame || hidden() || !now || !(live || pictures)) return;
     view().clearTimeout(timer);
@@ -153,21 +196,22 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       spin *= Math.exp(-passed / 160);
       if (Math.abs(spin) <= .0004) spin = 0;
     }
-    const turning = moving(), a = stop(), beats = idles() && t >= nextBeat - 4;
-    if (live && !pictures && (beats || changed)) act();
-    if (beats) { nextBeat = t + (walking ? WALK : BEAT); live.breathe(beat += walking ? .5 : 1); }
-    else if (live && changed && !idles()) live.breathe(0); // rest with open eyes, not halfway through a blink
+    const turning = moving(), a = stop();
+    if (changed) nextBeat = 0;
+    const beats = pulse(t) || due;
+    due = false;
+    if (live && !pictures && changed && !idles() && !burns()) { act(); live.breathe(0); } // rest with open eyes, not halfway through a blink
     if (turning && last) {
       turnTimes = [...turnTimes.slice(-39), t - last];
       if (turnTimes.length > 24 && turnTimes.reduce((x, y) => x + y) / turnTimes.length > 46) slow = true;
     }
     if (beats || changed || a !== shownAngle || (rough && !turning)) {
       rough = turning && slow; // a rough picture is drawn again in full once the turning stops
-      if (draw(a, changed || walking)) { changed = false; shownAngle = a; }
+      if (draw(a, changed || walking || quick === 2)) { changed = false; shownAngle = a; }
     }
     last = turning ? t : 0;
     if (turning) wake();
-    else if (idles()) timer = view().setTimeout(wake, Math.max(0, nextBeat - view().performance.now() - 6));
+    else rest();
   }
 
   // ---- turning
@@ -213,7 +257,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let wanted = [], painting = 0;
   // Where there is no 3D room: pictures made beforehand, one row for each hairstyle.
   async function storedTile({ look, does }) {
-    const row = Object.assign(new Image(), { src: '/room/pictures/tiles-' + look.hair + '.webp' });
+    const row = Object.assign(new Image(), { src: '/room/pictures/tiles-' + stored(look.hair) + '.webp' });
     await row.decode();
     const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), to = copy.getContext('2d');
     to.imageSmoothingEnabled = false;
@@ -249,7 +293,10 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     live.setLight(now.time, now.lampOn);
     live.setWeather(now.weather);
     live.setClock(now.clock ?? 610);
+    live.showRadio(now.radio ?? radios[0]);
+    if (now.decor) live.showDecor(now.decor);
     now.seats.forEach((s, i) => {
+      if (s.visiting) return; // an animal in the place of someone who has not left
       if (s.cat) walkers[i].leaveRoom();
       else walkers[i].want(s.pose, Date.now(), Boolean(wrap.dataset.drawn) && idles() && !hidden());
     });
@@ -260,9 +307,9 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       if (window.roomForce === 'pictures') return usePictures(); // for tests
       const next = await import('./view.js');
       live = next; apply(); live = null;
-      if (!next.start()) return usePictures();
+      if (!next.start(0, plain())) return usePictures();
       // Drawing without a graphics chip works but would keep the processor busy.
-      if (window.roomForce !== 'live' && next.measure() > TOO_SLOW) return usePictures();
+      if (window.roomForce !== 'live' && next.measure(plain()) > TOO_SLOW[settings.detail]) return usePictures();
       live = next;
       const useLive = () => { live = next; pictures = false; wrap.dataset.kind = 'live'; apply(); refresh(); paint(); };
       // Phones, iPhones above all, take the graphics chip away from a page in the background and may give it back.
@@ -282,7 +329,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans }] }
+    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), decor (as in ../decor.js, or none for the usual), seats: [{ look, pose, free } or { cat: one of the animals in animals.js, asleep, plans, style, visiting }] }
     // plans: 'sleep' or 'out', what the friend who is away said they would do.
     // free: just here, so they may get up for a moment.
     show(state) {
@@ -290,6 +337,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       if (next === key) return;
       const first = !key;
       key = next;
+      if (JSON.stringify(state.decor) !== JSON.stringify(now?.decor)) portraits.clear(); // some show the room around them
       now = state;
       wrap.dataset.time = state.time;
       if (first) begin();
@@ -309,6 +357,44 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       refresh();
       setTimeout(refresh, FEELING + 50);
     },
+    // Someone taps the animal in this seat: it closes its eyes, and a heart comes up. name: see pets.js.
+    // False when there is none, or no 3D room to show it in.
+    pet(index, name = 'happy') {
+      if (!live || !now?.seats[index].cat) return false;
+      const still = !idles();
+      live.play(index, name, still);
+      if (still) setTimeout(() => { live?.play(index, ''); refresh(); }, FEELING);
+      refresh();
+      return true;
+    },
+    // Someone goes somewhere because it was tapped. Each gives back how many milliseconds until it happens,
+    // or null where people do not move or cannot do it now.
+    warm(index) {
+      if (!idles()) return null;
+      const t = Date.now(), other = walkers[1 - index].now(t), taken = !now.seats[1 - index].cat && (other.pose === 'cook' || Math.hypot(other.where.at[0] - 2.8, other.where.at[2] - 1.2) < 1);
+      const starts = walkers[index].go(...(taken ? ['fireRight', -2.4] : ['fireLeft', -.3]), 'warm', 9000, t);
+      refresh();
+      return starts - t;
+    },
+    back(index) { walkers[index].back(Date.now()); refresh(); },
+    petFrom(index) { // the animal in the other seat
+      if (!idles() || !now.seats[1 - index].cat) return null;
+      const t = Date.now(), animal = [2.6, 6.07], sofa = [7.25, 2.6], [x, y, px, py, goal] = index ? [...animal, 3.3, 5.2, 'byPetChair'] : [...sofa, 6.3, 3.2, 'byPetSofa'];
+      const starts = walkers[index].go(goal, towards(x - px, y - py), 'pet', PET, t);
+      refresh();
+      return starts - t;
+    },
+    // Whether the one in the other seat can raise a mug: in the chair or on the sofa, and awake.
+    canToast(index) { return Boolean(idles() && now && !now.seats[1 - index].cat && ['sit', 'rest', 'eat', 'phone'].includes(now.seats[1 - index].pose)); },
+    toast(index) { // brings a mug to the other one
+      if (!this.canToast(index)) return null;
+      const t = Date.now(), other = walkers[1 - index], home = other.back(t), spot = other.where();
+      const [x, y, goal, px, py] = spot === 'chair' ? [1.92, 6.07, 'byChairSide', 3.3, 4.7] : [spots[spot].at[0], 1.9, 'bySofa', 5.6, 3.1];
+      const starts = walkers[index].go(goal, towards(x - px, y - py), 'toast', TOAST, t, { carry: 'bring', after: home });
+      other.toast(starts);
+      refresh();
+      return starts - t;
+    },
     visit(index, name) { if (idles() && walkers[index].visit(name, Date.now())) refresh(); },
     // who may also be { look, does }: someone doing one of the things in places.js, with the room around them.
     // Pictures of people or animals: each is given to done(canvas), or done(null) where
@@ -322,6 +408,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       if (wanted.length && !painting) painting = setTimeout(paint);
     },
     changeSettings(next) {
+      if (live && next.detail && next.detail !== settings.detail) live.forget();
       Object.assign(settings, next);
       if ('dressing' in next) { // turn to see their face, and back afterwards
         const spot = around();
@@ -345,4 +432,4 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   };
 }
 
-export { seats } from './places.js';
+export { radios, seats } from './places.js';

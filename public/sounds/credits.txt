@@ -24,7 +24,7 @@ The others are CC0 1.0. Thank you to:
 
 Made for Nearo, by program, without anyone's recordings:
   lofi-b, end-bowl, back-bowl, wave-wood, heart-box, steps-soft, sit-chair,
-  cook-pot, cicada-soft, white-soft
+  cook-pot, cicada-soft, white-soft, clink-mugs
 
 Wyzowl SFX Kit (https://wyzowl.com/sfx-kit/), CC0 1.0: files that start with kit-
 

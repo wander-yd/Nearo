@@ -64,7 +64,7 @@ export async function startServer({ env = {}, dir = root, port } = {}) {
 // A throwaway copy of the app, for tests that change front-end files.
 export function copyApp() {
   const dir = mkdtempSync(join(tmpdir(), 'nearo-test-'));
-  for (const name of ['server.js', 'db.js', 'signin.js', 'package.json', 'public']) cpSync(join(root, name), join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'db.js', 'signin.js', 'jpeg.js', 'cafe.js', 'package.json', 'public', 'desktop/build-page.mjs', 'desktop/page']) cpSync(join(root, name), join(dir, name), { recursive: true });
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
   return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
@@ -73,12 +73,18 @@ export const launch = () => chromium.launch();
 
 // A separate browser profile: its own localStorage, so its own person.
 // Console errors and page errors are collected in page.errors.
-export async function newUser(browser, options = {}) {
-  const context = await browser.newContext({ locale: 'zh-CN', ...options });
+export const newUser = async (browser, options = {}) => newPage(await browser.newContext({ locale: 'zh-CN', ...options }));
+
+// The same in a profile kept on disk, like someone's own browser. newUser is a private window, where
+// Chromium stops when a page reads a folder back that it had remembered. Close it with page.context().close().
+export const newProfile = async (options = {}) => newPage(await chromium.launchPersistentContext('', { locale: 'zh-CN', ...options }));
+
+async function newPage(context) {
   await context.addInitScript(() => { window.keepControls ??= true; }); // the buttons stay; ui.test.js covers hiding
+  // Pictures of the room keep the tests quick, on every page of this person: without a graphics chip,
+  // trying the 3D room holds a page up for seconds. scene.test.js covers the 3D room.
+  await context.addInitScript(() => { window.roomForce ??= 'pictures'; });
   const page = await context.newPage();
-  // Pictures of the room keep the tests quick; scene.test.js covers the 3D room.
-  await page.addInitScript(() => { window.roomForce ??= 'pictures'; });
   page.errors = [];
   page.on('pageerror', error => page.errors.push(error.message));
   page.on('console', message => {
@@ -119,10 +125,11 @@ export const roomReady = page => until(page, 'the room to start', () =>
 export async function openPanel(page, name) {
   if (await page.isVisible('#' + name + '-panel')) return;
   await closePanel(page);
+  if (name === 'decor') { await page.click('#view'); await page.click('#view-panel [data-open=decor]'); return panelStill(page); }
   const button = { status: '#now', view: '#view', sound: '#sound', menu: '#menu' }[name];
   if (!button) {
     await page.click('#menu');
-    const through = { look: 'me', lang: 'settings', turn: 'settings', account: 'settings' }[name];
+    const through = { look: 'me', lang: 'settings', turn: 'settings', graphics: 'settings', account: 'settings' }[name];
     if (through) await page.click(`#menu-panel [data-open=${through}]`);
     await page.click(`.sheet:visible [data-open=${name}]:visible`);
   } else await page.click(button);
@@ -132,9 +139,41 @@ export async function openPanel(page, name) {
 export const panelStill = page => page.evaluate(() => {
   for (const slide of document.getAnimations()) if (['up', 'across'].includes(slide.animationName)) slide.finish();
 });
+// Picks one choice in the open look panel, such as 'hair', 'long'.
+export async function pickLook(page, part, value) {
+  const tab = { hair: 'hair', hairColour: 'hair', top: 'clothes', shirt: 'clothes', hood: 'hood', extras: 'extras', pet: 'animal', coat: 'coat', load: 'load', wear: 'wear' }[part];
+  await page.click(`#look-panel [data-side=${['animal', 'coat', 'load', 'wear'].includes(tab) ? 'pet' : 'me'}]`);
+  await page.click(`[data-tab=${tab}]`);
+  await page.click(`#look-panel [data-${part.replace('C', '-c')}="${value}"]`);
+}
 export async function closePanel(page) {
-  const close = page.locator('.sheet:visible :is([data-close], #look-done)');
+  const close = page.locator('.sheet:visible [data-close]');
   if (await close.count()) await close.click();
+}
+// Starts the rhythm that is already chosen, 25/5 at first.
+export async function startFocus(page) {
+  await page.click('#start');
+  await page.waitForSelector('#focus-panel:visible');
+  await panelStill(page);
+  await page.click('[data-focus=go]');
+  await until(page, 'focusing', () => document.getElementById('stage').dataset.state === 'focus');
+}
+// Changes the stored turn of focus while the page is closed, and comes back. A page that is open would write its own.
+export async function shiftTurn(page, by) {
+  const url = page.url();
+  await page.goto(new URL('/?list', url).href);
+  await page.evaluate(([key, by]) => {
+    const kept = JSON.parse(localStorage.getItem(key));
+    for (const name of Object.keys(by)) kept[name] = Date.now() + by[name];
+    localStorage.setItem(key, JSON.stringify(kept));
+  }, ['body-doubling:' + new URL(url).pathname, by]);
+  await page.goto(url);
+  await roomReady(page);
+}
+// Moves on to just after the end of the focus.
+export async function toBreak(page) {
+  await shiftTurn(page, { end: -1000 });
+  await until(page, 'on a break', () => document.getElementById('stage').dataset.state === 'break');
 }
 export async function pickStatus(page, kind) {
   await openPanel(page, 'status');

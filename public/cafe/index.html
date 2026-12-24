@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>Nearo</title>
+  <meta name="nearo-version" content="__NEARO_VERSION__">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/cafe/style.css">
+  <script type="module" src="/cafe/app.js"></script>
+</head>
+<body>
+  <main id="room-view">
+    <div id="stage" class="awake">
+      <svg class="icons" aria-hidden="true"><symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10H9"/></symbol><symbol id="i-cup" viewBox="0 0 24 24"><path d="M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h1.500a2.500 2.500 0 0 1 0 5H16M8.500 6V4M12.500 6V4"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="M5 5v5h5"/><path d="M5.6 10A7.5 7.5 0 1 1 4.5 14"/></symbol><symbol id="i-right" viewBox="0 0 24 24"><path d="M19 5v5h-5"/><path d="M18.4 10A7.5 7.5 0 1 0 19.5 14"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol><symbol id="i-cabin" viewBox="0 0 24 24"><path d="M3.500 11.500L12 4.500l8.500 7M16.500 8V4.500h2v5"/><path d="M5.500 10v9.500h13V10M10 19.500V14h4v5.500"/></symbol><symbol id="i-music" viewBox="0 0 24 24"><circle cx="7.500" cy="17" r="2.500"/><circle cx="16.500" cy="15" r="2.500"/><path d="M10 17V6.500l9-2V15M10 10l9-2"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300L11.800 6.500M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1.200-1.200"/></symbol></svg>
+      <div class="weather" aria-hidden="true"></div>
+      <svg class="hills" viewBox="0 0 400 112" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60l14-34 14 34 10-20 12 24 16-40 16 40 14-16 60 8 80-6 66 6 14-30 14 30 12-46 18 46 14-22 12 24 14-34 10 24v78H0z"/><path class="snow" d="M0 78q90-24 190-4t210-10v48H0z"/></svg>
+      <section id="scene" class="scene-wrap" data-i18n-label="cafe">
+        <canvas width="1" height="1" aria-hidden="true"></canvas>
+        <div class="person" data-seat="0" hidden><button class="hit"></button><span class="bubble" data-side="up" aria-hidden="true"><span class="bubble-box"><span class="bubble-emoji"></span><span class="bubble-name" translate="no"></span></span><svg class="bubble-tail" viewBox="0 0 5 4" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 0h5v1h-1v1h-1v2h-1v-2h-1v-1h-1z"/><path class="bubble-fill" d="M1 0h3v1h-1v1h-1v-1h-1z"/></svg></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
+        <div class="person" data-seat="1" hidden><button class="hit"></button><span class="bubble" data-side="up" aria-hidden="true"><span class="bubble-box"><span class="bubble-emoji"></span><span class="bubble-name" translate="no"></span></span><svg class="bubble-tail" viewBox="0 0 5 4" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 0h5v1h-1v1h-1v2h-1v-2h-1v-1h-1z"/><path class="bubble-fill" d="M1 0h3v1h-1v1h-1v-1h-1z"/></svg></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
+        <div class="person" data-seat="2" hidden><button class="hit"></button><span class="bubble" data-side="up" aria-hidden="true"><span class="bubble-box"><span class="bubble-emoji"></span><span class="bubble-name" translate="no"></span></span><svg class="bubble-tail" viewBox="0 0 5 4" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 0h5v1h-1v1h-1v2h-1v-2h-1v-1h-1z"/><path class="bubble-fill" d="M1 0h3v1h-1v1h-1v-1h-1z"/></svg></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
+        <div class="person" data-seat="3" hidden><button class="hit"></button><span class="bubble" data-side="up" aria-hidden="true"><span class="bubble-box"><span class="bubble-emoji"></span><span class="bubble-name" translate="no"></span></span><svg class="bubble-tail" viewBox="0 0 5 4" shape-rendering="crispEdges" aria-hidden="true"><path d="M0 0h5v1h-1v1h-1v2h-1v-2h-1v-1h-1z"/><path class="bubble-fill" d="M1 0h3v1h-1v1h-1v-1h-1z"/></svg></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
+      </section>
+      <div class="room-tools"><button id="turn-left" data-i18n-label="turnLeft"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button><button id="turn-right" data-i18n-label="turnRight"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+      <div id="undo" role="status" hidden><span data-i18n="stopped"></span><button id="undo-stop" data-i18n="undo"></button></div>
+      <button id="join" hidden><span data-i18n="focusTogether"></span><span id="join-left" class="left" translate="no"></span></button>
+      <div class="bar">
+        <section class="clock" aria-label="专注计时器" data-i18n-label="timerAria">
+          <svg class="i cup" aria-hidden="true"><use href="#i-cup"/></svg><svg class="i linked" aria-hidden="true"><use href="#i-link"/></svg>
+          <div id="timer" translate="no" role="timer" aria-label="剩余时间" data-i18n-label="remaining" hidden></div>
+          <div id="wall" translate="no"></div>
+          <div class="under-clock"><span id="phase" aria-live="polite"></span><span id="together" data-i18n="together" hidden>一起专注中</span></div>
+        </section>
+        <button id="now" class="nav" data-open="status" aria-controls="status-panel" aria-expanded="false"><span id="now-emoji" aria-hidden="true"></span><span id="now-label" class="label"></span></button><button id="sound" class="nav" data-open="sound" aria-controls="sound-panel" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-music"/></svg><span class="label" data-i18n="sound"></span></button><button id="home" class="nav"><svg class="i" aria-hidden="true"><use href="#i-cabin"/></svg><span class="label" data-i18n="cafeHome"></span></button>
+        <button id="more" class="subtle" hidden><span class="short" aria-hidden="true">+5</span><span class="label" data-i18n="fiveMore"></span></button>
+        <button id="start" class="primary"><svg class="i play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg><svg class="i skip" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM16.500 5h2v14h-2z"/></svg><svg class="i stop" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg><span id="start-label" class="label">开始专注</span></button>
+      </div>
+      <section id="status-panel" class="sheet" tabindex="-1" data-i18n-label="statusAria" hidden>
+        <div class="sheet-head"><h2 data-i18n="statusAria"></h2><button class="round" data-close data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+        <div id="status-row" class="circles" role="group" data-i18n-label="statusAria"></div>
+      </section>
+      <section id="person-panel" class="sheet" tabindex="-1" aria-labelledby="person-name" hidden>
+        <div class="sheet-head"><h2 id="person-name" translate="no"></h2><button class="round" data-close data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+        <div class="greet"><button data-kind="wave" data-i18n-label="wave">👋</button><button data-kind="heart" data-i18n-label="heart">❤️</button></div>
+      </section>
+      <section id="focus-panel" class="sheet" tabindex="-1" data-i18n-label="dayFocus" hidden>
+        <div data-focus="choose">
+          <div class="sheet-head"><h2 data-i18n="dayFocus"></h2><button class="round" data-close data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+          <button data-focus="friend" hidden><span aria-hidden="true">📖</span><span data-focus="friend-name"></span><span data-focus="left"></span></button>
+          <div data-focus="tiles" class="tiles" role="group" data-i18n-label="dayFocus" translate="no"></div>
+          <div class="focus-switches"><button data-focus="onHour" role="switch"><span data-i18n="onHour"></span><span class="switch" aria-hidden="true"></span></button><button data-focus="next" role="switch"><span data-i18n="autoNext"></span><span class="switch" aria-hidden="true"></span></button></div>
+          <button data-focus="go" class="primary"></button>
+        </div>
+        <form data-focus="own" hidden>
+          <div class="sheet-head"><button type="button" data-focus="back" class="round" data-i18n-label="back"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="ownRhythm"></h2></div>
+          <div class="step"><span data-i18n="dayFocus"></span><button type="button" data-step="focus-less" data-i18n-label="focusLess">−</button><output name="focus"></output><button type="button" data-step="focus-more" data-i18n-label="focusMore">+</button></div>
+          <div class="step"><span data-i18n="statusRest"></span><button type="button" data-step="rest-less" data-i18n-label="restLess">−</button><output name="rest"></output><button type="button" data-step="rest-more" data-i18n-label="restMore">+</button></div>
+          <button class="primary" data-i18n="keepRhythm"></button>
+        </form>
+      </section>
+      <section id="sound-panel" class="sheet" tabindex="-1" aria-label="声音" data-i18n-label="sound" hidden>
+        <div class="sheet-head"><h2 data-i18n="sound">声音</h2><button class="round" data-close aria-label="关闭" data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+        <div id="sounds"></div>
+      </section>
+      <p id="notice" role="status"></p>
+    </div>
+  </main>
+</body>
+</html>

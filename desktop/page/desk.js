@@ -1,0 +1,152 @@
+// The page inside the desktop program. The program owns the window, the menu, the mouse
+// and the connection to Nearo; it talks to this page in short text messages:
+//   in:  "turn <angle>", "scene <json>", "react <seat> <wave|heart|drink|surprised>", "opacity <0 to 1>"
+//   out: "size <width> <height>" in room pixels, "mask <columns> <rows> <bits>" where something is drawn,
+//        "heads <x> <y> <x> <y>" just above both heads in room pixels, "picture <key> <base64>" for power saving
+//        (a PNG with the heads of all its sides written behind it), "ready"
+// A scene: { time, lampOn, decor, seats: [{ look, state, kind, emoji } (see poseOf in status.js) or { pet: true, mine, asleep, plans }] }. A look, and
+// mine (your animal, as pets.js keeps it), is null until someone picks one.
+import { camera, DIAGONAL, FULL, overHead, project, seats as usual, spotFor, spots, STEP } from '/room/places.js';
+import { cleanLook } from '/looks.js';
+import { cleanPet, styleOf } from '/pets.js';
+import { cleanDecor } from '/decor.js';
+import { poseOf } from '/status.js';
+
+const { look, saver, key } = desk, duo = look === 'duo';
+const wrap = document.getElementById('room'), canvas = wrap.querySelector('canvas');
+const tell = text => (window.chrome?.webview ? window.chrome.webview.postMessage(text) : (window.told ??= []).push(text));
+let asked = desk.scene, room = null, view = null;
+
+function scene() {
+  const now = new Date(), { time, lampOn, decor, seats } = JSON.parse(asked);
+  const looks = seats.map((who, i) => cleanLook(who.look) ?? usual[i].look);
+  const animal = (who, i) => { // as the site picks it
+    const pet = cleanPet(who.mine) ?? { animal: looks[1 - i].hair === 'long' ? 'capybara' : 'cat', styles: {} };
+    return { cat: pet.animal, style: styleOf(pet), asleep: who.asleep, plans: who.plans };
+  };
+  const person = (who, i) => {
+    const does = poseOf(who.state, who);
+    if (saver) does.free = false; // only one picture
+    if (duo) Object.assign(does, { free: false, pose: { cook: 'eat', out: 'sit' }[does.pose] ?? does.pose }); // no floor, no fire, no door
+    return { ...does, look: looks[i] };
+  };
+  return {
+    time, lampOn, decor: cleanDecor(decor), weather: 'clear', clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5,
+    seats: seats.map((who, i) => who.pet
+      ? animal(who, i)
+      : person(who, i)),
+  };
+}
+
+// "Only the two of you": the desk, the sofa, or both side by side.
+const works = who => who?.pose === 'focus' || who?.pose === 'laptop';
+let working = [false, false];
+desk.spot = (index, who) => who?.cat ? (working[index] ? 'deskCat' : index ? 'sofaRight' : 'sofaLeft') : works(who) ? null : index ? 'sofaRight' : 'sofaLeft';
+const size = { cabin: [232, 226], floor: [232, 226], duo: [146, 136] }[look];
+async function arrange(seats) {
+  let [width, height] = size;
+  if (duo) {
+    working = seats.map((who, i) => works(who.cat ? seats[1 - i] : who)); // an animal keeps close
+    const table = working.includes(true), sofa = working.includes(false), both = table && sofa;
+    if (both) { width = 240; height = 190; }
+    const at = { desk: [both ? 2.55 : 5, 5.75], sofa: [both ? 7.4 : 5, 4.6] };
+    if (room || view) {
+      const { pieces } = await import('/room/furniture.js');
+      pieces.desk.visible = table; pieces.sofa.visible = sofa;
+      pieces.desk.position.set(at.desk[0] - 5, 0, at.desk[1] - 9.25);
+      pieces.sofa.position.set(at.sofa[0] - 6.2, 0, at.sofa[1] - 1.28);
+    }
+    for (const [name, x] of [['deskLeft', -1.05], ['deskRight', 1.05], ['deskCat', seats[0].cat ? -1.05 : 1.05]]) spots[name].at = [at.desk[0] + x, spots[name].at[1], at.desk[1] - 1.35];
+    for (const [name, x] of [['sofaLeft', -1.05], ['sofaRight', 1.05]]) spots[name].at = [at.sofa[0] + x, 0, at.sofa[1]];
+  }
+  if (FULL.width === width && FULL.height === height && told) return;
+  told = true;
+  Object.assign(FULL, { width, height });
+  tell(`size ${width} ${height}`);
+}
+let told = false;
+
+// Where the program should catch the mouse; everywhere else it goes through to what is behind.
+const small = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+let lastMask = '';
+function mask() {
+  if (!canvas.width || document.hidden) return;
+  const w = 48, h = 48, box = canvas.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  small.canvas.width = w; small.canvas.height = h;
+  small.drawImage(canvas, box.left / W * w, box.top / H * h, box.width / W * w, box.height / H * h);
+  const data = small.getImageData(0, 0, w, h).data;
+  let bits = '';
+  for (let i = 3; i < data.length; i += 4) bits += data[i] > 40 ? 1 : 0;
+  if (bits !== lastMask) tell(`mask ${w} ${h} ${lastMask = bits}`);
+}
+// Where the bubble goes. The room moves two empty elements along with the heads.
+let lastHeads = '';
+function tellHeads() {
+  if (document.hidden) return;
+  const at = [0, 1].flatMap(i => {
+    const box = document.getElementById(`seat${i}-scene`).getBoundingClientRect();
+    return [box.left / innerWidth * FULL.width, box.top / innerHeight * FULL.height];
+  }).map(Math.round).join(' ');
+  if (at !== lastHeads) tell('heads ' + (lastHeads = at));
+}
+
+let maskTimer = 0;
+const maskSoon = () => { clearTimeout(maskTimer); maskTimer = setTimeout(mask, 250); };
+
+// ---- power saving: draws the room once from all 40 sides and hands the sheet to the program,
+// which keeps it and then closes this page.
+async function drawAllSides() {
+  const s = scene(), ANGLES = 40, ACROSS = 8;
+  view = await import('/room/view.js');
+  await arrange(s.seats);
+  if (!view.start()) throw new Error('no 3D: ' + view.report);
+  const { width: w, height: h } = FULL, all = document.createElement('canvas'), ink = all.getContext('2d');
+  all.width = w * ACROSS; all.height = h * ANGLES / ACROSS;
+  view.setLight(s.time, s.lampOn); view.setClock(s.clock); view.showDecor(s.decor);
+  s.seats.forEach((who, i) => { view.seat(i, who.pose === 'read' ? { ...who, stands: false } : who); view.showOutdoor(i, !duo && who.plans !== 'out' && who.pose !== 'out'); });
+  view.showPot(!duo && s.seats.some(who => who.pose === 'cook'));
+  view.breathe(0);
+  const heads = [];
+  for (let n = 0; n < ANGLES; n++) {
+    view.draw({ angle: DIAGONAL + n * STEP, near: false, width: w, height: h });
+    ink.drawImage(view.canvas, n % ACROSS * w, Math.floor(n / ACROSS) * h);
+    const from = camera(DIAGONAL + n * STEP);
+    s.seats.forEach((who, i) => { const [x, y] = project(from, overHead(spots[spotFor(i, who)], who)); heads.push(Math.round(w / 2 + x), Math.round(h / 2 - y)); });
+  }
+  tell(`picture ${key} ${btoa(atob(all.toDataURL('image/png').split(',')[1]) + 'heads ' + heads.join(' '))}`);
+}
+
+// ---- messages from the program
+async function hear(text) {
+  if (!room) return;
+  const [what, value, kind] = text.split(' ');
+  if (what === 'opacity') document.documentElement.style.opacity = value;
+  if (what === 'turn') room.turn(Number(value));
+  if (what === 'react') { if (kind === 'drink') room.drink(Number(value)); else room.react(Number(value), kind); }
+  if (what === 'scene') {
+    asked = text.slice(6);
+    const next = scene();
+    await arrange(next.seats);
+    room.show(next);
+  }
+  maskSoon();
+}
+window.hear = hear;
+window.chrome?.webview?.addEventListener('message', event => hear(event.data));
+
+if (saver) {
+  await drawAllSides();
+} else {
+  const { createRoom } = await import('/room/room.js');
+  room = createRoom(wrap, { mode: 'step', near: false, dressing: null }, { name: 'desk' });
+  const first = scene();
+  await arrange(first.seats);
+  room.show(first);
+  setInterval(() => room.show(scene()), 60000);
+  addEventListener('resize', maskSoon);
+  setInterval(mask, 5000);
+  setInterval(tellHeads, 400);
+  setTimeout(mask, 1500);
+  maskSoon();
+}
+tell('ready');

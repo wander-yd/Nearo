@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createWalker, strollAt, visits } from '../public/room/walks.js';
 import { spots, spotFor } from '../public/room/places.js';
 
-const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook'];
+const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out'];
 // What stands on the floor: [left, top, right, bottom].
 const furniture = {
   chair: [.35, 4.8, 2.5, 7.35], table: [4.5, 3.55, 6.9, 5.15], sofa: [3.95, .2, 8.45, 2.3], fire: [0, .8, 1.8, 4.4],
@@ -14,11 +14,11 @@ const furniture = {
 function follow(walker, from, name) {
   let last = null, t = from;
   for (; walker.busy() && t < from + 60_000; t += 40) {
-    const { where: { at: [x, h, y] } } = walker.now(t);
+    const { where: { at: [x, , y], rise } } = walker.now(t);
     if (!walker.busy()) break;
     if (last) assert.ok(Math.hypot(x - last[0], y - last[1]) < .3, name + ' jumps at ' + [x, y]);
     last = [x, y];
-    if (h === 0) for (const [thing, [x0, y0, x1, y1]] of Object.entries(furniture)) assert.ok(x < x0 - .3 || x > x1 + .3 || y < y0 - .3 || y > y1 + .3, `${name} walks into the ${thing} at ${x.toFixed(2)}, ${y.toFixed(2)}`);
+    if (rise === undefined) for (const [thing, [x0, y0, x1, y1]] of Object.entries(furniture)) assert.ok(x < x0 - .3 || x > x1 + .3 || y < y0 - .3 || y > y1 + .3, `${name} walks into the ${thing} at ${x.toFixed(2)}, ${y.toFixed(2)}`);
   }
   return t - from;
 }
@@ -30,7 +30,7 @@ test('every change of status is a clear walk of a few seconds', () => {
     walker.want(b, 1000, true);
     const name = `seat ${seat} ${a} to ${b}`;
     assert.equal(walker.busy(), spotFor(seat, { pose: a }) !== spotFor(seat, { pose: b }), name);
-    assert.ok(follow(walker, 1000, name) < 5500, name + ' takes too long');
+    assert.ok(follow(walker, 1000, name) < 6500, name + ' takes too long');
     const { pose, where } = walker.now(60_000);
     assert.equal(pose, b);
     assert.deepEqual(where.at, spots[spotFor(seat, { pose: b })].at);
@@ -85,4 +85,22 @@ test('strolls are the same on both devices, about every five minutes, for both p
   for (const seat of [0, 1]) assert.ok(list.filter(stroll => stroll.seat === seat).length > 70);
   for (const visit of Object.keys(visits)) assert.ok(list.filter(stroll => stroll.visit === visit).length > 25, visit);
   list.forEach(({ start }, i) => assert.ok(start >= i * 300_000 && start < (i + 1) * 300_000 - 30_000));
+});
+
+test('a tap sends someone there from anywhere, and a second tap calls them back', () => {
+  const taps = [['fireLeft', 'warm'], ['fireRight', 'warm'], ['bySofa', 'toast'], ['byChairSide', 'toast'], ['byPetSofa', 'pet'], ['byPetChair', 'pet']];
+  for (const seat of [0, 1]) for (const from of poses) for (const [goal, pose] of taps) {
+    const walker = createWalker(seat), name = `seat ${seat} ${from} to ${goal}`;
+    walker.want(from, 0, false);
+    const begins = walker.go(goal, 1, pose, 4000, 1000, { after: 3000 });
+    assert.ok(begins >= 3000 && begins < 8500, name + ' ' + begins);
+    assert.equal(walker.now(begins + 10).pose, pose, name);
+    assert.ok(follow(walker, 1000, name) < 18_000, name);
+    assert.equal(walker.now(60_000).pose, from);
+    walker.go(goal, 1, pose, 4000, 60_000);
+    const home = walker.back(61_500);
+    assert.ok(home < 70_000, name);
+    follow(walker, 61_500, name + ' and back');
+    assert.equal(walker.now(home + 1).pose, from);
+  }
 });
