@@ -774,7 +774,8 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     if (person[place] !== ws) return;
     let message;
     try { message = JSON.parse(bytes); } catch { return; }
-    if (message && 'react' in message) {
+    if (!message || typeof message !== 'object') return;
+    if ('react' in message) {
       const kind = message.react;
       if (!['wave', 'heart', 'drink', 'warm', 'toast'].includes(kind)) return;
       const now = Date.now();
@@ -786,8 +787,8 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
       return;
     }
-    if (message && 'decor' in message) return refurnish(code, room, cleanDecor(message.decor));
-    const { away = false, name, look, status, custom, later, ago } = message ?? {};
+    if ('decor' in message) return refurnish(code, room, cleanDecor(message.decor));
+    const { away = false, name, look, status, custom, later, ago } = message;
     const turn = cleanTurn(message, Date.now());
     if (!turn) return;
     if (typeof away !== 'boolean') return;
