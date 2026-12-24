@@ -66,7 +66,7 @@ test('during the cooldown both buttons are greyed and send nothing', async () =>
   await sendHeart();
   await a.locator('.person.wavable .hit').click();
   const disabled = await a.$$eval('#react-menu button', buttons => buttons.map(button => button.disabled));
-  assert.deepEqual(disabled, [true, true]);
+  assert.deepEqual(disabled, [true, true, true]);
   assert.equal(await a.$eval('#react-menu button', button => getComputedStyle(button).opacity), '0.35');
   await a.click('#react-menu [data-kind=wave]', { force: true });
   await sleep(500);
