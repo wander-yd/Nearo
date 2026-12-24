@@ -8,7 +8,7 @@ const MOST = 1000, DEEPEST = 4; // songs of a folder, and folders inside each ot
 // The app on Andrew's phone can only pick music from version 3 on.
 const app = /NearoApp(?:\/(\d+))?/.exec(globalThis.navigator?.userAgent ?? '');
 export const canPick = 'indexedDB' in globalThis && (!app || Number(app[1] ?? 1) >= 3);
-const remembers = !app && 'showDirectoryPicker' in globalThis;
+export const remembers = !app && 'showDirectoryPicker' in globalThis;
 export const canPickFolder = canPick && (Boolean(app) || remembers || 'webkitdirectory' in (globalThis.HTMLInputElement?.prototype ?? {}));
 
 export const songName = file => file.replace(/^.*\//, '').replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim() || file;

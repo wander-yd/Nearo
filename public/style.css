@@ -295,49 +295,65 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 }
 
 /* The sound panel. */
-.sound-tabs { display: grid; grid-template-columns: 1fr 1fr; }
-.sheet .sound-tabs button { background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: 1rem; }
+.sound-tabs { display: grid; grid-template-columns: 1fr 1fr 56px; }
+.sheet .sound-tabs button { display: grid; place-items: center; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: 1rem; }
 .sheet .sound-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
-.sound-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 8px; padding: 16px 0 4px; }
-#sound-songs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-#sound-songs[hidden] { display: none; }
-.sound-tile { display: grid; justify-items: center; align-content: start; gap: 6px; font-size: .8125rem; line-height: 1.3; text-align: center; color: #c9b8a7; overflow-wrap: anywhere; }
-.sound-tile.on { color: #f5e8d5; }
-.sheet .sound-round { width: 64px; height: 64px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
-#sounds [aria-pressed=true]:not(.sound-tape) { background: #ebc28b; color: #251b15; outline: none; }
+#sounds [hidden] { display: none; }
+#sounds :where(svg:not(.i, .sound-tape svg, .sound-player button svg)) { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+#sounds [aria-pressed=true] { outline: none; }
 #sounds [aria-pressed=true]:focus-visible { outline: 3px solid #ffda99; }
-.sound-round svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.sheet .sound-tape { width: 100%; max-width: 104px; min-height: 0; padding: 0; background: none; border-radius: 8px; }
-.sound-tape svg { display: block; width: 100%; }
-.sound-tile.on .reel { transform-box: fill-box; transform-origin: center; animation: reel 4s linear infinite; }
-@keyframes reel { to { transform: rotate(1turn); } }
+#sounds input { appearance: none; min-height: 44px; margin: -8px 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; touch-action: pan-y; }
 /* A pill that fills up, easy to drag with a thumb. */
-.sheet [id=sounds] input { appearance: none; min-height: 44px; margin: -8px 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; touch-action: pan-y; }
-.sound-tile input { max-width: 76px; }
 #sounds input::-webkit-slider-runnable-track { height: 20px; border: 2px solid currentColor; border-radius: 10px; background: linear-gradient(90deg, currentColor var(--full), #0000 var(--full)); }
 #sounds input::-moz-range-track { height: 16px; border: 2px solid currentColor; border-radius: 10px; background: linear-gradient(90deg, currentColor var(--full), #0000 var(--full)); }
 #sounds input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; opacity: 0; }
 #sounds input::-moz-range-thumb { width: 16px; height: 16px; border: 0; opacity: 0; }
-.sound-pick { position: relative; display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 100%; min-height: 44px; margin: -13px 0; } /* the name is the button for the other versions */
-.sound-pick svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+/* The mixes you keep, in one row that slides. */
+.sound-mixes, .sound-places, .sound-tapes { display: flex; gap: 8px; margin: 0 -16px; padding: 12px 16px 0; overflow-x: auto; scrollbar-width: none; }
+.sheet .sound-mixes button { flex: none; display: flex; align-items: center; gap: 6px; min-width: 48px; min-height: 48px; justify-content: center; padding: 0 12px; border-radius: 24px; }
+.sheet .sound-mixes [data-do] { padding: 0; background: none; border: 2px dashed #6d5544; color: #ebc28b; }
+.sheet .sound-mixes [data-do][aria-pressed=true] { border-style: solid; }
+.sound-mixes [aria-pressed=true] > svg path[d^="M12 20C"] { fill: currentColor; }
+.sheet .sound-mixes [data-mix][aria-pressed=true] { background: #ebc28b; color: #251b15; }
+/* What sounds now. */
+.sound-on:not(:empty) { margin-top: 12px; background: #3a3027; border-radius: 18px; }
+.sound-on > div { display: grid; grid-template-columns: 24px minmax(0, 5.5em) minmax(0, 1fr) 44px; align-items: center; gap: 10px; min-height: 46px; padding-left: 14px; font-size: .9rem; }
+.sound-on > div + div { border-top: 1px solid #4b3e32; }
+.sound-on > div > svg { color: #ebc28b; }
+.sound-on.paused { opacity: .55; }
+.sound-on > div > button { display: grid; place-items: center; min-height: 44px; padding: 0; background: none; color: #a8937f; outline-offset: -3px; }
+#sounds .sound-on > div > button svg { width: 18px; height: 18px; }
+.sound-pick { position: relative; display: flex; align-items: center; gap: 2px; min-height: 44px; } /* the name is the button for the other versions */
+#sounds .sound-pick svg { width: 14px; height: 14px; stroke-width: 2.5; }
 .sound-pick:focus-within { outline: 3px solid #ffda99; border-radius: 10px; }
 .sound-pick select { position: absolute; inset: 0; width: 100%; min-height: 44px; font-size: 1rem; color: #f5e8d5; background: #40352b; opacity: 0; cursor: pointer; }
-/* Your own music: rows with a name, and two buttons to add more. */
-.my-songs { grid-column: 1 / -1; display: grid; gap: 8px; min-width: 0; }
-.my-songs[hidden], .my-list:empty { display: none; }
-.my-list { max-height: 248px; overflow-y: auto; overscroll-behavior: contain; background: #3a3027; border-radius: 18px; }
-.my-list > div { display: flex; align-items: center; }
-.my-list > div + div { border-top: 1px solid #4b3e32; }
-.sheet .my-list > div > * { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; background: none; color: inherit; border-radius: 0; font-size: .95rem; text-align: start; outline-offset: -3px; }
-.my-list > div > :first-child { flex: 1; min-width: 0; }
-#sounds .my-list [aria-pressed=true] { background: none; color: #ebc28b; font-weight: 700; }
-.my-list > div > div { color: #c9b8a7; }
-.my-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:is(.my-list, .my-add) svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-.my-add { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-.sheet .my-add button { display: grid; place-items: center; min-height: 48px; background: none; border: 2px dashed #6d5544; border-radius: 14px; color: #ebc28b; }
-.sheet .my-add button[hidden] { display: none; }
-.my-add svg { width: 24px; height: 24px; }
+/* Every sound, sorted by place. */
+.sound-places { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; }
+.sheet .sound-places button { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 56px; padding: 0; background: none; color: #a8937f; font-size: .75rem; border-bottom: 2px solid #ffffff22; border-radius: 0; outline-offset: -3px; }
+.sheet .sound-places [aria-pressed=true] { color: #f5e8d5; border-color: #ebc28b; }
+.sound-places .on::after { content: ''; position: absolute; top: 5px; left: calc(50% + 13px); width: 7px; height: 7px; border-radius: 50%; background: #ebc28b; }
+.sound-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-height: 160px; align-content: start; padding: 12px 0 4px; }
+.sheet .sound-tile { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 76px; padding: 6px 2px; border-radius: 16px; font-size: .8125rem; line-height: 1.2; overflow-wrap: anywhere; }
+.sheet .sound-tile[aria-pressed=true] { background: #ebc28b; color: #251b15; }
+/* The tapes, and the songs on one of them. */
+.sheet .sound-tape { flex: 0 0 104px; display: grid; justify-items: center; gap: 6px; min-height: 0; padding: 0 0 6px; background: none; border-radius: 8px; border-bottom: 3px solid #0000; color: #c9b8a7; font-size: .8125rem; line-height: 1.3; }
+.sheet .sound-tape[aria-pressed=true] { color: #f5e8d5; border-color: #ebc28b; }
+.sound-tape svg { display: block; width: 100%; }
+.sound-tape.empty svg { opacity: .45; }
+.sound-tape span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sound-tape.on .reel { transform-box: fill-box; transform-origin: center; animation: reel 4s linear infinite; }
+@keyframes reel { to { transform: rotate(1turn); } }
+.song-list { max-height: 296px; margin-top: 12px; overflow-y: auto; overscroll-behavior: contain; background: #3a3027; border-radius: 18px; }
+.song-list > div { display: flex; align-items: center; }
+.song-list > div + div { border-top: 1px solid #4b3e32; }
+.sheet .song-list button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; background: none; color: inherit; border-radius: 0; font-size: .95rem; text-align: start; outline-offset: -3px; }
+.song-list [data-pick] { flex: 1; min-width: 0; }
+.sheet .song-list [aria-pressed=true] { color: #ebc28b; font-weight: 700; }
+.song-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sounds .song-list div:not(.song-tools) svg { width: 20px; height: 20px; }
+.song-list .song-tools { position: sticky; bottom: 0; background: #3a3027; }
+.sheet .song-tools button { flex: 1; justify-content: center; color: #ebc28b; }
+.sheet .sound-round { padding: 0; border-radius: 50%; display: grid; place-items: center; }
 .sheet:has(> #sounds) { padding-bottom: 0; }
 .sound-player { position: sticky; bottom: 0; display: grid; gap: 8px 24px; margin: 6px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #251b15; box-shadow: 0 -6px 16px #0006; }
 .sound-player [data-part] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
