@@ -85,9 +85,9 @@ async function room(page, name) {
   return path;
 }
 async function openSignIns(page) {
-  await openPanel(page, 'menu');
+  await openPanel(page, 'settings');
   await page.click('#signins');
-  await page.waitForSelector('#account-hint:has-text("账号")');
+  await page.waitForSelector(':is(#account-hint:has-text("账号"), #signin-list li):visible');
 }
 async function addPasskey(page) {
   await openSignIns(page);
@@ -222,7 +222,7 @@ test('Google waits while the person signs in another way, and is then added', { 
   await two.click('#signin-passkey');
   await two.waitForURL(/\/r\//);
   assert.equal(await stored(two, 'self'), await stored(one, 'self'));
-  await openPanel(one, 'menu');
+  await openPanel(one, 'settings');
   await one.click('#signins');
   await one.waitForSelector('#signin-list li:nth-child(2)');
   assert.match(await one.textContent('#signin-list'), /eve-/);
