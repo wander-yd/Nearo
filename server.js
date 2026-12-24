@@ -33,7 +33,9 @@ const sources = Object.entries({
   '/signin.js': ['signin.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'people', 'pixels', 'view', 'walks', 'room']
+  '/day.js': ['day.js', 'text/javascript'],
+  '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
+  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'people', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
