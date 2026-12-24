@@ -15,7 +15,7 @@ for (const name of ['three.module.js', 'three.core.js']) cpSync(join(root, 'node
 for (const name of ['index.html', 'desk.js']) cpSync(join(root, 'desktop/page', name), join(out, name));
 
 function change(file, ...pairs) {
-  let text = readFileSync(join(out, 'room', file), 'utf8');
+  let text = readFileSync(join(out, 'room', file), 'utf8').replaceAll('\r\n', '\n'); // Windows may check files out with other line ends
   for (const [from, to] of pairs) {
     if (text.split(from).length !== 2) throw new Error(`${file}: "${from}" should be there exactly once`);
     text = text.replace(from, () => to);
