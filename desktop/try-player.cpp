@@ -1,6 +1,8 @@
 // For try.ps1: a music app that plays nothing, but tells Windows about a song and listens to its buttons.
+// The last song and what it is doing stand in player.txt, in the folder it was started in.
 #define NOMINMAX
 #include <windows.h>
+#include <fstream>
 #include <systemmediatransportcontrolsinterop.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
@@ -19,16 +21,18 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
   auto show = [controls] {
     auto words = controls.DisplayUpdater();
     words.Type(MediaPlaybackType::Music);
-    words.MusicProperties().Title(L"小屋的晚上，一首名字很長的歌 " + winrt::to_hstring(song));
+    words.MusicProperties().Title(winrt::to_hstring(song) + L" 小屋的晚上，一首名字很長的歌");
     words.MusicProperties().Artist(L"Try Player");
     words.Update();
+    std::ofstream("player.txt") << song << (controls.PlaybackStatus() == MediaPlaybackStatus::Playing ? " playing" : " paused");
   };
   controls.IsEnabled(true); controls.IsPlayEnabled(true); controls.IsPauseEnabled(true); controls.IsNextEnabled(true); controls.IsPreviousEnabled(true);
   controls.ButtonPressed([controls, show](auto &&, SystemMediaTransportControlsButtonPressedEventArgs const &what) {
     if (what.Button() == SystemMediaTransportControlsButton::Play) controls.PlaybackStatus(MediaPlaybackStatus::Playing);
     if (what.Button() == SystemMediaTransportControlsButton::Pause) controls.PlaybackStatus(MediaPlaybackStatus::Paused);
-    if (what.Button() == SystemMediaTransportControlsButton::Next) { song++; show(); }
-    if (what.Button() == SystemMediaTransportControlsButton::Previous) { song--; show(); }
+    if (what.Button() == SystemMediaTransportControlsButton::Next) song++;
+    if (what.Button() == SystemMediaTransportControlsButton::Previous) song--;
+    show();
   });
   controls.PlaybackStatus(MediaPlaybackStatus::Playing);
   show();

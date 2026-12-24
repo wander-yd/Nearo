@@ -136,14 +136,15 @@ $old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "
 Stop-Process $p; Start-Sleep 1
 
 # ---- the music app in use: the song in the panel, its buttons, and quiet breaks
-$player = Start-Process "$PSScriptRoot\out\player.exe" -PassThru
+$player = Start-Process "$PSScriptRoot\out\player.exe" -WorkingDirectory "$PSScriptRoot\out" -PassThru
+function Song { Get-Content "$PSScriptRoot\out\player.txt" }
 Try-It 'music' "look=floor`r`nsaver=1`r`nbreaks=1" 14
 $quiet = Use; Room; [void](Under $midX $low); RightClick; Start-Sleep 2; $open = Panel; Picture 'song'
 Write-Host "RESULT panel with a song: open $open, $($q.R - $q.L) by $($q.B - $q.T), memory $($quiet.mb) then $((Use).mb) MB"
-On-Panel 238 318; Click; On-Panel 202 318; Click; Start-Sleep 2; Picture 'songpaused'; On-Panel 202 318; Click; Start-Sleep 1
+$heard = @(Song); foreach ($x in 257, 257, 185, 221) { On-Panel $x 318; Click; Start-Sleep 1; $heard += Song }; Picture 'songpaused'; On-Panel 221 318; Click; Start-Sleep 1; Write-Host "RESULT next, next, back, pause, play: $($heard -join ', '), $(Song)"
 On-Panel 250 378; Click; Start-Sleep 1; [void](Panel); On-Panel 100 193; Click; Start-Sleep 1; [void](Panel); On-Panel 236 231; Click; Picture 'songmore'; Write-Host "RESULT short pauses: $(Settings)"
-On-Panel 100 193; Click; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
-[void](Friend 'turn?in=8&rest=14'); Start-Sleep 5; [void](Under $midX $low); RightClick; Start-Sleep 1; Picture 'songfocus'; Start-Sleep 6; Picture 'songbreak'; Start-Sleep 14; Picture 'songafter'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); [void](Friend 'turn?ago=893'); Start-Sleep 4; $heard = @(Song); Start-Sleep 8; $heard += Song; [void](Friend 'turn?ago=950'); Start-Sleep 14; Write-Host "RESULT a short pause after 15 minutes: $($heard -join ', '), $(Song)"
+[void](Friend 'turn?in=8&rest=14'); Start-Sleep 5; [void](Under $midX $low); RightClick; Start-Sleep 1; Picture 'songfocus'; $heard = @(Song); Start-Sleep 6; Picture 'songbreak'; $heard += Song; Start-Sleep 14; Picture 'songafter'; Write-Host "RESULT focus, break, after: $($heard -join ', '), $(Song)"
 Stop-Process $player; Start-Sleep 3; [void](Panel); Write-Host "RESULT panel when the app closed: $($q.B - $q.T) high"
 Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
