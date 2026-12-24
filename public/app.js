@@ -1966,10 +1966,10 @@ function connect() {
 }
 
 // ---- Starting and stopping. The panel behind the button is in focus-panel.js.
-// The day is noted before each change, so the time until now keeps its kind.
+// The day is noted before each change, so the time until now keeps its kind (noted: it just was).
 let undone = null, undoTimer = 0; // the focus you just stopped, for a few seconds
-function setTurn(next, goOn = false) {
-  noteDay();
+function setTurn(next, goOn = false, noted = false) {
+  if (!noted) noteDay();
   if (!next.end) { // back to what you were doing, counted from now
     myStatus.since = Date.now();
     try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
@@ -1984,7 +1984,8 @@ function setTurn(next, goOn = false) {
   render();
 }
 function begin(rhythm, onHour) {
-  setTurn(turnFor(rhythm, Date.now(), onHour), Boolean(focusPanel.again()));
+  noteDay();
+  setTurn(turnFor(rhythm, Date.now(), onHour), Boolean(focusPanel.again()), true);
   closeSheet();
   if (isPhone) showNotice('hint');
 }

@@ -102,7 +102,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #stage:not([data-state=break]) .cup, .clock:not(:has(#together:not([hidden]))) .linked { display: none; }
 #timer, #wall { font-size: 1.6rem; font-weight: 700; }
 #timer[hidden], #wall[hidden], .under-clock [hidden] { display: none; }
-#more { flex: none; min-height: 52px; padding: 6px 4px; border-radius: 26px; background: #40352b; font-weight: 700; }
+#more { flex: none; min-width: 52px; min-height: 52px; padding: 6px 4px; border-radius: 26px; background: #40352b; font-weight: 700; }
 #more[hidden] { display: none; }
 #undo { position: absolute; z-index: 2; left: 50%; bottom: 98px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding-left: 18px; border-radius: 16px; background: #fffaf0; color: #3a2730; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 18px #0007; }
 #undo[hidden] { display: none; }
@@ -384,7 +384,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 }
 @media (orientation: landscape) and (hover: hover) {
   .bar { z-index: 6; } /* the names lie over an open panel */
-  .bar button:is(:hover, :focus-visible) .label { right: calc(100% + 14px); width: max-content; height: auto; max-width: 14em; overflow: hidden; text-overflow: ellipsis; clip-path: none; padding: 6px 12px; border-radius: 12px; background: #fffaf0; color: #3a2730; font-size: .9rem; font-weight: 600; pointer-events: none; }
+  .bar button:not([aria-expanded=true]):is(:hover, :focus-visible) .label { right: calc(100% + 14px); width: max-content; height: auto; max-width: 14em; overflow: hidden; text-overflow: ellipsis; clip-path: none; padding: 6px 12px; border-radius: 12px; background: #fffaf0; color: #3a2730; font-size: .9rem; font-weight: 600; pointer-events: none; }
 }
 /* Not wide enough for the room and a panel side by side: the room moves over. */
 @media (orientation: landscape) and (max-width: 1400px) {
