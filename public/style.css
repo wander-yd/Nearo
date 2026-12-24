@@ -231,3 +231,24 @@ body.mini { display: block; padding: 0; min-height: 0; }
 #look-panel button:disabled { opacity: .4; cursor: not-allowed; }
 .look-panel button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 2px; }
 .look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
+
+/* The clock on the wall, and the wheel of your day behind it. */
+.room-clock { position: absolute; transform: translate(-50%, -50%); min-height: 0; padding: 0; border-radius: 50%; background: none; }
+.room-clock:hover { background: #ffda9926; }
+.room-clock[hidden] { display: none; }
+.day-wheel svg { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
+.day-wheel text { fill: #f5e8d5; pointer-events: none; }
+.day-face { fill: #171428; }
+.day-hour { fill: #231f38; }
+.day-piece { cursor: pointer; outline: none; }
+.day-piece:hover, .day-piece:focus-visible { filter: brightness(1.2); stroke: #fff3d8; stroke-width: 3; }
+.day-line { stroke: #e8c98a; stroke-width: 2; pointer-events: none; }
+.day-now { stroke: #ff5a5a; stroke-width: 4; stroke-linecap: round; pointer-events: none; }
+.day-wheel .day-number, .day-wheel .day-quiet { fill: #c9b8a7; }
+.day-wheel .day-inner { stroke: #171428; stroke-width: 5; paint-order: stroke; }
+.day-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.day-list li { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-top: 1px solid #3a2f27; }
+.day-list li:first-child { border-top: 0; }
+.day-list i { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.day-list strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+.day-empty:empty { display: none; }

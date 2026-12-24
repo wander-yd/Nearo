@@ -1,4 +1,6 @@
 import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
+import { createDay } from '/day.js';
+import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
 import { cleanCustom, cleanStatus, statuses } from '/status.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -781,7 +783,9 @@ const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of th
 function updateScene(lampOn) {
   const time = timeOfDay();
   stage.dataset.time = time;
-  room.show({ time, lampOn: lampOn || time !== 'day', seats: shown });
+  const now = new Date();
+  // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
+  room.show({ time, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: lampOn || time !== 'day', seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
@@ -842,6 +846,8 @@ onNewVersion = version => { waitingVersion = version; };
 function render() {
   const now = Date.now();
   const state = stateFor(end, now);
+  noteDay();
+  dayWheel.keepUp();
   if (waitingVersion) {
     if (state !== 'focus' && !pipWindow && !openSheet) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
@@ -1159,6 +1165,36 @@ function giveHeld(state) {
   if (heart) playReaction(1 - seat, 'heart');
 }
 
+// ---- Your day: how long you did what, on the wheel behind the clock on the wall.
+const day = createDay();
+const ownDay = 'custom:'; // a status you wrote yourself is kept with its emoji and words
+// The break after a focus is rest, too.
+const timerAt = time => ({ focus: 'focus', break: 'rest', idle: null })[stateFor(end, time)];
+function noteDay() {
+  const { kind, custom } = myStatus;
+  day.note({ timerAt, turns: end ? [end, end + breakLength] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
+}
+// Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', here: '#8a7868' };
+function describeDay(kind) {
+  if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
+  let custom = null;
+  if (kind.startsWith(ownDay)) try { custom = JSON.parse(kind.slice(ownDay.length)); } catch {}
+  const { kind: known, emoji, words, text } = statusText({ status: custom ? 'custom' : kind, custom });
+  return { label: known === 'custom' ? words : text, emoji, colour: dayColours[known], order: Object.keys(dayColours).indexOf(known) };
+}
+const dayPanel = byId('day-panel');
+const dayWheel = createDayWheel(dayPanel, {
+  t,
+  language: () => languages[lang][1],
+  today: () => { noteDay(); return day.today(); },
+  describe: describeDay,
+  length: ms => elapsed(ms) || t('dayUnderMinute'),
+});
+room.clockButton.dataset.open = 'day';
+room.clockButton.dataset.i18nLabel = 'day';
+langListeners.push(() => { if (!dayPanel.hidden) dayWheel.draw(); });
+
 // ---- Looks. Kept in this browser; the one you wear is sent to the friend.
 // savedLooks is null until someone picks a look: their seat keeps its default until then.
 let savedLooks = storedLook();
@@ -1272,6 +1308,7 @@ function connect() {
     friend = null;
     render();
     const messages = { 4003: 'full', 4004: 'otherTab', 4005: 'busy' };
+    if (event.code === 4004) day.stop();
     if (messages[event.code]) {
       showNotice(messages[event.code]);
       return;
@@ -1396,6 +1433,7 @@ function showSheet(name, from) {
   stage.classList.add('sheeted');
   opener?.setAttribute('aria-expanded', 'true');
   if (openSheet === lookPanel) dress(true);
+  if (openSheet === dayPanel) dayWheel.draw();
   openSheet.focus({ preventScroll: true });
 }
 function closeSheet(refocus) {
@@ -1414,7 +1452,7 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep) return;
+  if (!asleep || event.target.closest('.room-clock')) return; // the clock on the wall is there to be looked at
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);

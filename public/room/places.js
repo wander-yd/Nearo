@@ -21,6 +21,10 @@ export const plan = {
   plant: { at: [8.05, 9.3], size: .8 },
 };
 
+// The middle of the clock on the chimney: [x, height, y].
+export const clockAt = [1.18, 4.75, plan.fire];
+export const CLOCK = 1.8; // how wide it is
+
 // Every spot a person can be on. at: [x, height, y], turn: which way they face.
 // A seat also says how far forward people sit, so their feet reach past its front edge,
 // and how high its top is.

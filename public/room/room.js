@@ -1,7 +1,7 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
 import { createWalker, strollAt, DRINK } from './walks.js';
-import { camera, overHead, project, spotFor, spots, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
+import { camera, clockAt, overHead, project, spotFor, spots, CLOCK, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 250, WALK = 125; // fire and breathing; someone walking
@@ -16,6 +16,9 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
   const walkers = [0, 1].map(createWalker);
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
+  // Lies over the clock on the chimney; app.js says what a tap does.
+  const clockButton = Object.assign(document.createElement('button'), { className: 'room-clock', hidden: true });
+  wrap.append(clockButton);
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let live = null, pictures = false; // neither: still loading
   let now = null; // what app.js last told us: { time, lampOn, seats }
@@ -100,6 +103,11 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
       top.style.setProperty('--pixel', size * looking.zoom + 'px');
     });
+    { // the clock can be tapped while its wall faces the camera
+      const [x, y] = project(looking, clockAt), wide = Math.max(CLOCK * looking.unit * size, 44);
+      clockButton.hidden = looking.toward[0] < .2 || inMini() || Boolean(around());
+      Object.assign(clockButton.style, { left: `${wrap.clientWidth / 2 + x * size}px`, top: `${wrap.clientHeight / 2 - y * size}px`, width: `${wide}px`, height: `${wide}px` });
+    }
     wrap.dataset.drawn = Number(wrap.dataset.drawn || 0) + 1;
     return true;
   }
@@ -189,6 +197,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
   }
   function apply() { // tells the 3D room what app.js told us
     live.setLight(now.time, now.lampOn);
+    live.setClock(now.clock ?? 610);
     now.seats.forEach((s, i) => {
       if (s.cat) walkers[i].leaveRoom();
       else walkers[i].want(s.pose, Date.now(), Boolean(wrap.dataset.drawn) && idles() && !hidden());
@@ -222,7 +231,8 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now } = {})
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', lampOn, seats: [{ look, pose, free } or { cat: true, asleep }] }
+    clockButton,
+    // state: { time: 'day' | 'evening' | 'night', clock (minutes since midnight), lampOn, seats: [{ look, pose, free } or { cat: true, asleep }] }
     // free: just here, so they may get up for a moment.
     show(state) {
       const next = JSON.stringify(state);
