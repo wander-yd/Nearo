@@ -83,7 +83,7 @@ test('the first tap asks for the link, the next one opens the folder', async () 
   await page.waitForSelector('#album-panel', { state: 'hidden' });
 
   const opens = page.context().waitForEvent('page');
-  await page.touchscreen.tap(...await middle(page, '#album'));
+  await page.tap('#album'); // not by position: the room may still be moving back after the panel
   const drive = await opens;
   await drive.waitForURL(folder);
   assert.equal(await drive.evaluate(() => window.opener), null);
@@ -120,7 +120,7 @@ test('a Google Photos link can be saved and opened, and is never sent', async ()
   await save(page, photos);
   await page.waitForSelector('#album-panel', { state: 'hidden' });
   const opens = page.context().waitForEvent('page');
-  await page.mouse.click(...await middle(page, '#album'));
+  await page.click('#album'); // not by position: the room is still moving back from beside the panel
   await (await opens).waitForURL(photos);
   assert.equal(page.sent.some(text => text.includes('secretAlbum1')), false);
 });
@@ -128,6 +128,10 @@ test('a Google Photos link can be saved and opened, and is never sent', async ()
 test('a drag, a hidden screen or a wall turned away never opens the folder', async () => {
   const page = await user(), opened = [];
   await save(page, folder);
+  await page.waitForSelector('#album-panel', { state: 'hidden' });
+  await page.reload(); // the room stands still again, so the position below is right
+  await roomReady(page);
+  await page.waitForSelector('#scene[data-drawn]');
   page.context().on('page', other => opened.push(other));
   const [x, y] = await middle(page, '#album');
   await page.evaluate(() => document.getElementById('stage').classList.remove('awake'));

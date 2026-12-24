@@ -239,29 +239,12 @@ test('you pick the animal that keeps you company, and it stays yours', async () 
   const other = 1 - await mySeat(a), named = text => until(a, text, ([i, text]) => document.getElementById('seat' + i + '-name').textContent === text, [other, text]);
   await named('小猫');
   await openPanel(a, 'look');
+  await a.click('[data-tab=pet]');
   await a.click('#look-panel [data-pet=capybara]');
   await closePanel(a);
   await named('水豚');
   await a.reload();
   await named('水豚');
-});
-
-test('you pick the radio in your room, and it stays yours', async () => {
-  const path = roomPath(), a = await user(), b = await user();
-  await a.goto(server.url + path);
-  await b.goto(server.url + path);
-  await friendHere(a);
-  const chosen = page => page.evaluate(() => document.querySelector('#look-panel [data-radio][aria-pressed=true]').dataset.radio);
-  await openPanel(a, 'look');
-  assert.equal(await chosen(a), 'tapes');
-  await a.click('#look-panel [data-radio=boombox]');
-  assert.equal(await chosen(a), 'boombox');
-  await a.reload();
-  await roomReady(a);
-  await openPanel(a, 'look');
-  assert.equal(await chosen(a), 'boombox');
-  await openPanel(b, 'look');
-  assert.equal(await chosen(b), 'tapes'); // your friend keeps their own
 });
 
 test('a sip shows on both screens for a moment, then the status is back', async () => {

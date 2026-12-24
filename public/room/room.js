@@ -11,7 +11,7 @@ const QUARTER = TAU / 4;
 export const modes = ['step', 'smooth', 'four'];
 
 // settings: { mode, near, saving, dressing }. saving draws only when something changes.
-// dressing: the seat of the person choosing clothes, shown large in the middle; null for the whole room.
+// dressing: the seat of the person choosing clothes, or of the animal being picked, shown large in the middle; null for the whole room.
 // name and clock: the room's own name and the time on the server, so both people see the same strolls.
 // doing(index, what, before): someone in the 3D room started something else: 'walk', or the pose they are in.
 export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {} } = {}) {
@@ -251,6 +251,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     live.setClock(now.clock ?? 610);
     live.showRadio(now.radio ?? radios[0]);
     now.seats.forEach((s, i) => {
+      if (s.visiting) return; // an animal in the place of someone who has not left
       if (s.cat) walkers[i].leaveRoom();
       else walkers[i].want(s.pose, Date.now(), Boolean(wrap.dataset.drawn) && idles() && !hidden());
     });
@@ -283,7 +284,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans }] }
+    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), seats: [{ look, pose, free } or { cat: 'cat' | 'capybara', asleep, plans, visiting }] }
     // plans: 'sleep' or 'out', what the friend who is away said they would do.
     // free: just here, so they may get up for a moment.
     show(state) {

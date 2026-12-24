@@ -277,3 +277,18 @@ test('a device where 3D fails falls back to pictures by itself', async () => {
   await until(page, 'pictures', () => document.getElementById('scene').dataset.kind === 'pictures' && document.getElementById('scene').dataset.drawn, undefined, 20_000);
   assert.ok(await colours(page) > 30);
 });
+
+test('the look panel shows you wearing each choice', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.addInitScript(() => { window.roomForce = 'live'; });
+  await page.goto(server.url + roomPath());
+  await until(page, 'the 3D room', () => document.querySelector('[data-kind=live]'), null, 60_000);
+  await openPanel(page, 'look');
+  for (const tab of ['outfits', 'hair', 'clothes', 'extras', 'pet']) {
+    await page.click(`[data-tab=${tab}]`);
+    await until(page, tab + ' pictures', () => [...document.querySelectorAll('#look-choices .tiles button:not(.tile-new) .tile-picture')].every(picture => picture.firstChild), null, 30_000);
+    const pictures = await page.evaluate(() => [...document.querySelectorAll('#look-choices .tile-picture canvas')].map(canvas => canvas.toDataURL()));
+    assert.equal(new Set(pictures).size, pictures.length, tab + ': each looks different');
+  }
+  assert.deepEqual(page.errors, []);
+});
