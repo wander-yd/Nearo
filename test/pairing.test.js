@@ -63,7 +63,10 @@ async function startAlone(page, name) {
   await page.waitForURL(/\/r\//);
   await roomReady(page);
   await page.waitForSelector('#pairing-panel:visible');
-  if (name) await setMyName(page, name);
+  if (!name) return;
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/me/name')); // others look it up on the server
+  await setMyName(page, name);
+  await saved;
 }
 const friendHere = page => until(page, 'the other person', () => document.querySelectorAll('.seat.wavable').length === 1);
 
