@@ -336,16 +336,31 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 
 /* ---- The card over a person. Closed, it is still read out to screen readers. */
 .seat:not(.open) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.seat.open { position: absolute; z-index: 3; transform: translateX(-50%); width: max-content; max-width: min(320px, calc(100% - 16px)); padding: 10px 12px; background: var(--panel); border: 2px solid var(--line); border-radius: 14px; box-shadow: 0 8px 22px #0009; }
-.seat .caption { display: grid; gap: 2px; padding: 0; justify-items: start; overflow-wrap: anywhere; }
-.caption .status, .caption .sub { font-size: .9rem; color: #c9b8a7; }
-.caption .sub[hidden], .left[hidden] { display: none; }
-.left::before { content: ' · '; }
-#react-menu, #my-menu, #pet-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-#react-menu[hidden], #my-menu[hidden], #pet-menu[hidden] { display: none; }
-#react-menu button { flex: 1; font-size: 1.3rem; padding: 4px 16px; background: #40352b; }
-:is(#my-menu, #pet-menu) button { background: #40352b; padding: 8px 12px; }
-:is(#react-menu, #my-menu) button:disabled { opacity: .35; cursor: not-allowed; }
+.seat.open { --u: 3px; --edge: #4a3240; --paper: #f3dfb8; --shade: #d9bd8c; position: absolute; z-index: 3; isolation: isolate; transform: translateX(-50%); display: grid; gap: 7px; width: max-content; max-width: min(270px, calc(100% - 16px)); padding: 11px 13px 14px; color: #3a2730; font-size: .9rem; font-weight: 600; filter: drop-shadow(0 3px 0 #0005); }
+.seat.open::before, .seat.open::after { z-index: -1; }
+.seat.open::after { inset: var(--u); background: var(--paper); box-shadow: inset 0 calc(-1*var(--u)) var(--shade); }
+.seat .caption { display: grid; gap: 4px; padding: 0; justify-items: start; overflow-wrap: anywhere; }
+.caption strong { font-size: .95rem; }
+.caption .status, .gone:not([hidden]) { display: flex; align-items: center; gap: 6px; }
+.left[hidden] { display: none; }
+.left, .gone-at { opacity: .75; font-weight: 500; white-space: nowrap; }
+.gone-at:empty, .card-icon[data-emoji=''], .card-icon:not([data-emoji]) { display: none; }
+.card-icon { flex: none; width: 24px; height: 24px; background: center / 100% no-repeat; image-rendering: pixelated; }
+/* What the bubble or the animal already shows is only read out. */
+.is-me :is(strong, .status > :not(.left)), .is-pet :is(strong, .status, .sub) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.seat.open.is-me { display: flex; align-items: center; gap: 0; }
+.is-me .left { margin-inline-end: 10px; }
+.carded .bubble { visibility: hidden; }
+.carded.person .heart { left: calc(var(--pixel, 1px) * -20 - 13px); bottom: -34px; } /* beside them, or the card would cover it */
+.card-acts { --u: 2px; display: flex; gap: 6px; }
+.card-acts[hidden] { display: none; }
+.card-acts button { flex: 1; display: grid; place-items: center; min-width: 52px; min-height: 44px; padding: 0 0 2px; border-radius: 0; background: #e3c691; box-shadow: inset 0 -3px #c9a66b; }
+.card-acts button:focus-visible { outline: none; background: #fff3d6; box-shadow: inset 0 0 0 4px var(--edge); }
+.card-acts button:disabled { opacity: .35; cursor: not-allowed; }
+#card-tail { position: absolute; top: calc(100% - 3px); width: 15px; height: 12px; fill: var(--edge); }
+#card-tail .bubble-fill { fill: var(--shade); }
+.seat[data-below] #card-tail { top: auto; bottom: calc(100% - 3px); transform: scaleY(-1); }
+.seat[data-below] #card-tail .bubble-fill { fill: var(--paper); }
 #react-menu:focus { outline: none; }
 
 /* ---- With the room hidden: only who does what. */
@@ -426,7 +441,9 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 /* What they are doing: a small bubble with stepped corners, placed by bubbles.js. */
 .bubble { --u: 2px; --edge: #4a3240; --paper: #f3dfb8; --shade: #d9bd8c; position: absolute; left: 0; top: 0; padding: var(--u); color: #3a2730; font-size: 13px; font-weight: 600; line-height: 1.35; white-space: nowrap; cursor: pointer; pointer-events: auto; filter: drop-shadow(0 2px 0 #0004); }
 .bubble[hidden] { display: none; }
-.bubble::before { content: ''; position: absolute; inset: 0; background: var(--edge); clip-path: polygon(0 calc(2*var(--u)), var(--u) calc(2*var(--u)), var(--u) var(--u), calc(2*var(--u)) var(--u), calc(2*var(--u)) 0, calc(100% - 2*var(--u)) 0, calc(100% - 2*var(--u)) var(--u), calc(100% - var(--u)) var(--u), calc(100% - var(--u)) calc(2*var(--u)), 100% calc(2*var(--u)), 100% calc(100% - 2*var(--u)), calc(100% - var(--u)) calc(100% - 2*var(--u)), calc(100% - var(--u)) calc(100% - var(--u)), calc(100% - 2*var(--u)) calc(100% - var(--u)), calc(100% - 2*var(--u)) 100%, calc(2*var(--u)) 100%, calc(2*var(--u)) calc(100% - var(--u)), var(--u) calc(100% - var(--u)), var(--u) calc(100% - 2*var(--u)), 0 calc(100% - 2*var(--u))); }
+.seat.open::after { content: ''; position: absolute; }
+.bubble::before, .seat.open::before { content: ''; position: absolute; inset: 0; background: var(--edge); }
+.bubble::before, .seat.open::before, .seat.open::after, .card-acts button { clip-path: polygon(0 calc(2*var(--u)), var(--u) calc(2*var(--u)), var(--u) var(--u), calc(2*var(--u)) var(--u), calc(2*var(--u)) 0, calc(100% - 2*var(--u)) 0, calc(100% - 2*var(--u)) var(--u), calc(100% - var(--u)) var(--u), calc(100% - var(--u)) calc(2*var(--u)), 100% calc(2*var(--u)), 100% calc(100% - 2*var(--u)), calc(100% - var(--u)) calc(100% - 2*var(--u)), calc(100% - var(--u)) calc(100% - var(--u)), calc(100% - 2*var(--u)) calc(100% - var(--u)), calc(100% - 2*var(--u)) 100%, calc(2*var(--u)) 100%, calc(2*var(--u)) calc(100% - var(--u)), var(--u) calc(100% - var(--u)), var(--u) calc(100% - 2*var(--u)), 0 calc(100% - 2*var(--u))); }
 .bubble-box { position: relative; display: flex; align-items: center; gap: 4px; min-height: 23px; padding: 1px 4px; background: var(--paper); box-shadow: inset 0 calc(-1*var(--u)) var(--shade); clip-path: polygon(0 var(--u), var(--u) var(--u), var(--u) 0, calc(100% - var(--u)) 0, calc(100% - var(--u)) var(--u), 100% var(--u), 100% calc(100% - var(--u)), calc(100% - var(--u)) calc(100% - var(--u)), calc(100% - var(--u)) 100%, var(--u) 100%, var(--u) calc(100% - var(--u)), 0 calc(100% - var(--u))); }
 /* The emoji stays as text for whoever reads the page; what shows is its small picture. */
 .bubble-emoji, .bubble-later { flex: none; width: 21px; height: 21px; font-size: 0; background: center / 100% no-repeat; image-rendering: pixelated; }
