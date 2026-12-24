@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { catchUp, cleanSpans, midnight, since, totals } from '../public/day.js';
 import { calm, onRings } from '../public/day-wheel.js';
-import { launch, newUser, openPanel, output, panelStill, pickStatus, roomPath, roomReady, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, output, panelStill, pickStatus, roomPath, roomReady, startFocus, startServer, until } from './helpers.js';
 
 const minute = 60_000, hour = 60 * minute;
 const start = midnight(Date.now()) + 9 * hour; // nine in the morning
@@ -68,7 +68,7 @@ test('the clock on the wall opens your day, and nothing about it leaves the brow
   await roomReady(page);
   await pickStatus(page, 'eat');
   for (let i = 0; i < 12; i++) await page.clock.runFor(minute);
-  await page.click('#start');
+  await startFocus(page);
   await page.clock.fastForward(40 * minute); // the page slept through the rest of the focus and its break
   await page.clock.runFor(1000);
   await until(page, 'the clock on the wall', () => !document.querySelector('[data-object=clock]').hidden, undefined, 20_000);

@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { cleanCustom, cleanStatus, emojiFor, ownPose } from '../public/status.js';
-import { closePanel, launch, mySeat, newUser, openPanel, output, pickStatus as pick, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
+import { closePanel, launch, mySeat, newUser, openPanel, output, pickStatus as pick, roomPath, roomReady, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -145,7 +145,7 @@ test('waves wait until the focus ends, and the sender is told', async () => {
   await friendHere(a);
   await friendHere(b);
   const seat = await mySeat(a), friend = 1 - seat;
-  await a.click('#start');
+  await startFocus(a);
   await statusIs(b, seat, '专注中 · 晚点回');
   await b.click('.person.wavable .hit');
   await b.click('[data-kind=wave]');
@@ -159,7 +159,7 @@ test('waves wait until the focus ends, and the sender is told', async () => {
   await until(a, 'shown afterwards', () => document.getElementById('notice').textContent === '专注时，朋友挥了 1 次手 👋');
 
   // Asked for them at once: no waiting.
-  await a.click('#start');
+  await startFocus(a);
   await openPanel(a, 'view');
   await a.click('[data-see=now]');
   await statusIs(b, seat, '专注中');
@@ -274,10 +274,10 @@ test('the clock shows only for a focus and its break, then the status comes back
   await pick(page, 'rest');
   await page.screenshot({ path: join(output, 'ui-status-phone.png'), fullPage: true });
 
-  await page.click('#start');
+  await startFocus(page);
   await page.waitForSelector('#timer:visible');
   assert.ok(await page.isHidden('#now'), 'no status button while focusing');
-  await page.click('#start');
+  await toBreak(page);
   await until(page, 'break', () => document.getElementById('phase').textContent === '休息中');
   assert.ok(await page.isVisible('#timer') && await page.isVisible('#now'));
 
@@ -299,8 +299,8 @@ test('picking a status during a break ends the break', async () => {
   const page = await user();
   await page.goto(server.url + roomPath());
   await roomReady(page);
-  await page.click('#start');
-  await page.click('#start');
+  await startFocus(page);
+  await toBreak(page);
   await until(page, 'break', () => document.getElementById('phase').textContent === '休息中');
   await pick(page, 'eat');
   await page.waitForSelector('[data-status=eat][aria-pressed=true]', { state: 'attached' });

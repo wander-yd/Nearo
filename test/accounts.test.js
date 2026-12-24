@@ -212,7 +212,7 @@ test('entering a room makes one account with what the browser already has', { sk
   const paths = [roomPath(), roomPath()];
   // Two tabs at once still make one account.
   const tabs = await Promise.all(paths.map(path => open(context, path)));
-  // Two rooms drawn without a graphics chip can keep a slow machine busy for about 8 seconds first.
+  // It is made once the page has a moment free. Without a graphics chip, drawing two 3D rooms takes seconds first.
   await until(tabs[0], 'an account', () => localStorage.getItem('body-doubling:token'), undefined, 25_000);
   const token = await get(tabs[0], 'token'), self = await get(tabs[0], 'self');
   const me = async () => (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json();
