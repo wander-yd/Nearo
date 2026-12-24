@@ -112,7 +112,7 @@ On-Panel 230 220; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Pane
 Write-Host "RESULT passing off again: room catches $(Under $midX $low), panel after a click elsewhere $open, $(Settings)"
 [void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
 On-Panel 50 220; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'
-$shut = $p; On-Panel 250 278; Click; On-Panel 200 230; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
+$shut = $p; On-Panel 250 278; Click; On-Panel 100 274; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
 if (-not $shut.HasExited) { Stop-Process $shut }; Start-Sleep 2
 
 # ---- power saving: still signed in, draws what is true now, and again after a change

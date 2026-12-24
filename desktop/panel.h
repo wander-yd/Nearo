@@ -102,16 +102,8 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     row(CORNER, ICON_CORNER, L"回到右下角");
     row(USE, ICON_USE, L"用量");
     line();
-    float half = (W - 2 * P) / 2; // the last two side by side, so both sides of the panel are as tall
-    auto last = [&](int id, const char *lines, const wchar_t *name, float x) {
-      D2D1_RECT_F at = D2D1::RectF(x, y, x + half, y + 44);
-      place_(id, at);
-      if (under == id) pen.box(at, 10, LIGHT, .16f);
-      icon(pen, lines, x + 10, y + 11, LIGHT);
-      pen.text(name, D2D1::RectF(x + 44, y, x + half, y + 44), 14, LIGHT);
-    };
-    last(SIGN, ICON_SIGN, linked == SIGNED_OUT ? L"登入" : L"登出", P);
-    last(QUIT, ICON_QUIT, L"關閉", P + half);
+    row(SIGN, ICON_SIGN, linked == SIGNED_OUT ? L"登入" : L"登出");
+    row(QUIT, ICON_QUIT, L"關閉");
     return end();
   }
 
