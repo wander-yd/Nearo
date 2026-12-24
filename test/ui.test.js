@@ -196,5 +196,8 @@ test('the light, weather and time of day change only your own view and stay afte
   await page.reload();
   await roomReady(page);
   assert.deepEqual(await page.evaluate(() => ({ weather: document.getElementById('stage').dataset.weather, time: document.getElementById('stage').dataset.time, light: document.getElementById('light').value })), { weather: 'rain', time: 'evening', light: '30' });
+  await openPanel(page, 'menu');
+  await page.click('#saving');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.weather'), '::before').animationName), 'none', 'power saving keeps the room still');
   assert.deepEqual(page.errors, []);
 });

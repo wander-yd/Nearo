@@ -159,13 +159,10 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   pixels.draw(scene, view3, detail.value, level === 2 && plain);
 }
 
-const SKY = { day: '#cfe3ee', evening: '#7a4f66', night: '#0d1230' };
-export const skyColour = time => SKY[time];
 export function setLight(time, lampOn) {
   light(time, lampOn);
   paint.time.value = ['night', 'evening', 'day'].indexOf(time);
   paint.lampOn.value = lampOn;
-  pixels.show.uniforms.bg.value.setFromColor(new T.Color(SKY[time]));
 }
 
 // ---- finds a way of drawing that really shows a picture on this device:

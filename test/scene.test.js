@@ -210,6 +210,8 @@ test('without 3D the room shows stored pictures, which still turn', async () => 
   const page = await open(plain, 'pictures');
   assert.equal(await page.getAttribute('#scene', 'data-kind'), 'pictures');
   assert.ok(await colours(page) > 30);
+  const corner = await page.evaluate(() => document.querySelector('#scene canvas').getContext('2d').getImageData(0, 0, 1, 1).data[3]);
+  assert.equal(corner, 0, 'the sky outside is not part of the picture');
   const first = await look(page);
   await page.click('#turn-right');
   await sleep(900);

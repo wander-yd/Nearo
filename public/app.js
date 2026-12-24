@@ -1181,6 +1181,7 @@ function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
   setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
   byId('saving').setAttribute('aria-checked', String(viewSettings.saving));
+  stage.toggleAttribute('data-saving', viewSettings.saving);
   nearButton.setAttribute('aria-pressed', String(viewSettings.near));
 }
 function changeView(next) {
