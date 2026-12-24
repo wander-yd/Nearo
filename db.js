@@ -447,6 +447,10 @@ export async function profile(accountId) {
   };
 }
 
+export async function lookOf(accountId) {
+  return (await query('SELECT look FROM accounts WHERE id = $1', [accountId])).rows[0]?.look ?? null;
+}
+
 // look is already checked by the server, see cleanSaved in public/looks.js.
 export async function setLook(accountId, look) {
   await query('UPDATE accounts SET look = $2 WHERE id = $1', [accountId, JSON.stringify(look)]);
