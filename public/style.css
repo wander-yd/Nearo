@@ -411,23 +411,30 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .person { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 .scene-wrap:not([data-drawn]) .person { visibility: hidden; }
 .person .hit { min-height: 0; padding: 0; background: none; border-radius: 14px; cursor: pointer; pointer-events: auto; position: absolute; left: calc(var(--pixel, 1px) * -15); top: 0; width: calc(var(--pixel, 1px) * 30); height: calc(var(--pixel, 1px) * 48); }
-/* The name tag: who it is and what they are doing. data-lean: two people close together. */
-.person .bubble { position: absolute; left: 0; bottom: 5px; transform: translateX(-50%); width: max-content; max-width: 11em; padding: 1px 7px; border-radius: 8px; background: #fffaf0; border: 2px solid #4a3240; color: #3a2730; font-size: 13px; font-weight: 600; line-height: 1.5; text-align: center; pointer-events: none; }
-.person[data-lean=left] .bubble { transform: translateX(-88%); }
-.person[data-lean=right] .bubble { transform: translateX(-12%); }
-.bubble-name { display: inline-block; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.bubble-words, .bubble-later { display: block; overflow-wrap: anywhere; }
-.bubble-words:empty, .bubble-later[hidden] { display: none; }
-/* What someone who is away said they would do: a dotted thought bubble over the animal. */
-.person[data-said] .bubble { bottom: 22px; background: #b9aeb4; border-style: dashed; }
-.person[data-said] .bubble::before, .person[data-said] .bubble::after { content: ''; position: absolute; left: calc(50% - 4px); bottom: -11px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #4a3240; background: #b9aeb4; }
-.person[data-said] .bubble::after { left: calc(50% - 9px); bottom: -18px; width: 4px; height: 4px; }
-.person[data-pet] .bubble:has(.bubble-name:empty), .person .heart, .person .wave-hand { display: none; }
-/* The invitation in the empty chair, above the friend's name if there is one. */
+/* What they are doing: a small bubble with stepped corners, placed by bubbles.js. */
+.bubble { --u: 2px; --edge: #4a3240; --paper: #f3dfb8; --shade: #d9bd8c; position: absolute; left: 0; top: 0; padding: var(--u); color: #3a2730; font-size: 13px; font-weight: 600; line-height: 1.35; white-space: nowrap; cursor: pointer; pointer-events: auto; filter: drop-shadow(0 2px 0 #0004); }
+.bubble[hidden] { display: none; }
+.bubble::before { content: ''; position: absolute; inset: 0; background: var(--edge); clip-path: polygon(0 calc(2*var(--u)), var(--u) calc(2*var(--u)), var(--u) var(--u), calc(2*var(--u)) var(--u), calc(2*var(--u)) 0, calc(100% - 2*var(--u)) 0, calc(100% - 2*var(--u)) var(--u), calc(100% - var(--u)) var(--u), calc(100% - var(--u)) calc(2*var(--u)), 100% calc(2*var(--u)), 100% calc(100% - 2*var(--u)), calc(100% - var(--u)) calc(100% - 2*var(--u)), calc(100% - var(--u)) calc(100% - var(--u)), calc(100% - 2*var(--u)) calc(100% - var(--u)), calc(100% - 2*var(--u)) 100%, calc(2*var(--u)) 100%, calc(2*var(--u)) calc(100% - var(--u)), var(--u) calc(100% - var(--u)), var(--u) calc(100% - 2*var(--u)), 0 calc(100% - 2*var(--u))); }
+.bubble-box { position: relative; display: flex; align-items: center; gap: 4px; min-height: 23px; padding: 1px 4px; background: var(--paper); box-shadow: inset 0 calc(-1*var(--u)) var(--shade); clip-path: polygon(0 var(--u), var(--u) var(--u), var(--u) 0, calc(100% - var(--u)) 0, calc(100% - var(--u)) var(--u), 100% var(--u), 100% calc(100% - var(--u)), calc(100% - var(--u)) calc(100% - var(--u)), calc(100% - var(--u)) 100%, var(--u) 100%, var(--u) calc(100% - var(--u)), 0 calc(100% - var(--u))); }
+/* The emoji stays as text for whoever reads the page; what shows is its small picture. */
+.bubble-emoji, .bubble-later { flex: none; width: 21px; height: 21px; font-size: 0; background: center / 100% no-repeat; image-rendering: pixelated; }
+.bubble-later { width: 16px; height: 16px; }
+.bubble-words, .bubble-label { max-width: 8.5em; overflow: hidden; text-overflow: ellipsis; }
+.bubble:not(.talks) :is(.bubble-words, .bubble-label), :is(.bubble-words, .bubble-label):empty, .bubble-later[hidden], .bubble.wordy .bubble-emoji { display: none; }
+@media (max-width: 600px), (max-height: 500px) { :is(.bubble-words, .bubble-label) { max-width: 6.2em; } }
+.bubble-tail { position: absolute; width: 10px; height: 8px; fill: var(--edge); }
+.bubble-tail .bubble-fill { fill: var(--shade); }
+.bubble[data-side=up] .bubble-tail { top: calc(100% - 2px); left: var(--tail); }
+.bubble[data-side=right] .bubble-tail { right: calc(100% - 3px); top: calc(50% - 4px); transform: rotate(90deg); }
+.bubble[data-side=left] .bubble-tail { left: calc(100% - 3px); top: calc(50% - 4px); transform: rotate(-90deg); }
+/* What someone who is away said they would do is a thought: greyer, with dots for a tail. */
+.person[data-said] .bubble { --paper: #cfc3c6; --shade: #b3a5ab; }
+.person[data-said] .bubble-tail path:not(.bubble-dots), .person:not([data-said]) .bubble-dots { display: none; }
+.person .heart, .person .wave-hand { display: none; }
+/* The invitation in the empty chair. */
 #ask-pair { position: absolute; left: 0; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: 15em; min-height: 40px; padding: 5px 14px; border: 2px solid #4a3240; border-radius: 16px; background: #ebc28b; color: #251b15; font-size: .95rem; font-weight: 700; pointer-events: auto; }
 #ask-pair[hidden], [data-state=focus] #ask-pair { display: none; }
 #ask-pair::after { content: ''; position: absolute; left: calc(50% - 6px); bottom: -8px; width: 12px; height: 12px; background: inherit; border: solid #4a3240; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.person:has(.bubble-name:not(:empty)) #ask-pair { bottom: 40px; }
 .person .wave-hand, .person .heart { position: absolute; left: 2px; bottom: 54px; font-size: 26px; line-height: 1; }
 .person .wave-hand { left: -28px; }
 .person[data-wave] .wave-hand, .person[data-heart] .heart { display: block; }
@@ -565,11 +572,9 @@ a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
 }
 
 /* ---- Photos for a day: over the other one, behind the picture on the wall, and over the whole room. */
-#photo-new { position: absolute; left: 0; transform: translateX(-50%); width: 52px; height: 52px; min-height: 0; padding: 0; overflow: hidden; border: 3px solid #ebc28b; border-radius: 14px; background: #4a3c30; box-shadow: 0 3px 10px #0007; pointer-events: auto; z-index: 1; }
+#photo-new { position: absolute; left: 0; bottom: 5px; transform: translateX(-50%); width: 52px; height: 52px; min-height: 0; padding: 0; overflow: hidden; border: 3px solid #ebc28b; border-radius: 14px; background: #4a3c30; box-shadow: 0 3px 10px #0007; pointer-events: auto; z-index: 1; }
 #photo-new[hidden], .dressing #photo-new { display: none; }
 #photo-new.sent { border-color: #fffaf0; }
-.person[data-lean=left] #photo-new { transform: translateX(-88%); }
-.person[data-lean=right] #photo-new { transform: translateX(-12%); }
 #photo-new img, #photos img { display: block; width: 100%; height: 100%; object-fit: cover; }
 :is(#photo-new, #photos button) img:not([src]) { visibility: hidden; }
 #photo-out { display: flex; align-items: center; justify-content: center; gap: 8px; }

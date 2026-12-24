@@ -169,9 +169,6 @@ export function createPhotos({ stage, api, t, notify, paired, friend, waits, now
     const label = sent ? t('photoSent') : t('photoNew', friend());
     if (bubble.ariaLabel !== label) bubble.ariaLabel = label;
     bubble.classList.toggle('sent', Boolean(sent));
-    // Just above the name, however many lines it has.
-    const above = 4 - home.querySelector('.bubble').offsetTop + 'px';
-    if (bubble.style.bottom !== above) bubble.style.bottom = above;
   }
 
   // ---- Looking at one.
