@@ -1,6 +1,6 @@
 // The room: live 3D where a device manages it, stored pictures where it does not.
 // Screenshots go to test-output/ for a person to look at; they are not compared.
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -19,6 +19,11 @@ after(async () => {
   await plain?.close();
   await withGl?.close();
   await server?.stop();
+});
+
+// A 3D page left open keeps drawing, and without a graphics chip that starves the tests after it.
+afterEach(async () => {
+  for (const browser of [plain, withGl]) for (const context of browser.contexts()) await context.close();
 });
 
 const drawn = page => page.evaluate(() => Number(document.getElementById('scene').dataset.drawn ?? 0));
@@ -92,7 +97,6 @@ for (const [name, part] of Object.entries(parts)) test(name + ': each draws and 
   assert.match(result.report.at(-1), /^0:1{7}$/, 'the full 3D version works: ' + result.report);
   assert.deepEqual(result.same, [], 'each of these looks different from the ones before it');
   assert.deepEqual(page.errors, []);
-  await page.close();
 });
 
 test('two people never share a spot', () => {
