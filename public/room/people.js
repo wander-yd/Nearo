@@ -338,27 +338,41 @@ export function cat(slot, asleep, plans = '') {
   const grey = '#8f8580', white = '#f6efe6', root = new T.Group(), body = group(root, [0, .8, .1]);
   const part = (geometry, colour, at, name, to = body, options) => shape(geometry, colour, at, { to, id: 'c' + slot + name, ...options });
   const ball = (x, y, z) => new T.IcosahedronGeometry(1, 2).scale(x, y, z);
-  part(ball(.62, .46, .8), white, [0, .4, -.1], 'body');
-  part(ball(.5, .42, .5), grey, [.16, .46, -.4], 'body');
-  for (const s of [-1, 1]) part(ball(.17, .13, .24), white, [s * .28, .12, .68], 'paw' + s);
-  // the toast, held by two straps
-  for (const z of [-.42, .12]) part(new T.BoxGeometry(1.22, .5, .1), '#6a4636', [0, .56, z], 'strap');
-  part(new T.BoxGeometry(1.12, .24, 1.0), '#d9954f', [0, .95, -.16], 'toast');
-  part(new T.BoxGeometry(1.0, .04, .88), '#f0c98a', [0, 1.08, -.16], 'crumb');
-  part(new T.BoxGeometry(.8, .06, .66), '#7a3420', [0, 1.11, -.16], 'sauce');
-  part(new T.BoxGeometry(.16, .2, .05), '#7a3420', [.2, 1.0, .36], 'sauce');
-  part(ball(.15, .11, .13), '#fbe9c4', [.18, 1.18, -.26], 'butter');
-
-  const head = group(body, [0, asleep ? .5 : .66, .78]);
-  part(ball(.54, .43, .44), white, [0, 0, 0], 'head', head);
+  // a loaf: one long back, chest in front, haunches wider than the shoulders, paws folded under the chest
+  part(ball(.56, .44, .5), white, [0, .42, .2], 'body');
+  part(ball(.66, .5, .62), white, [0, .44, -.42], 'body');
   for (const s of [-1, 1]) {
-    part(ball(.3, .25, .32), grey, [s * .27, .2, .08], 'patch', head);
-    part(new T.ConeGeometry(.18, .32, 4), grey, [s * .32, .46, 0], 'ear', head).rotation.z = s * -.2;
-    part(new T.ConeGeometry(.09, .18, 4), '#e0a09a', [s * .31, .43, .1], 'inner', head).rotation.z = s * -.2;
-    part(new T.BoxGeometry(.17, asleep ? .05 : .1, .05), '#2e1a20', [s * .22, .04, .43], '', head, { id: 'detail' });
+    part(ball(.24, .3, .4), grey, [s * .5, .34, -.46], 'haunch' + s);
+    part(ball(.17, .1, .2), white, [s * .19, .1, .72], 'paw' + s);
   }
-  part(new T.BoxGeometry(.08, .06, .05), '#b8695c', [0, -.05, .45], '', head, { id: 'detail' });
-  part(ball(.12, .12, .12), brass, [0, -.42, .3], 'bell', head);
+  // the toast, held by two straps
+  const pack = group(body, [0, .84, -.3]);
+  pack.scale.set(.84, .95, .84);
+  for (const z of [-.24, .24]) part(new T.BoxGeometry(1.34, .56, .1), '#6a4636', [0, -.3, z], 'strap', pack);
+  part(new T.BoxGeometry(1.12, .24, 1.0), '#d9954f', [0, .09, 0], 'toast', pack);
+  part(new T.BoxGeometry(1.0, .04, .88), '#f0c98a', [0, .22, 0], 'crumb', pack);
+  part(new T.BoxGeometry(.8, .06, .66), '#7a3420', [0, .25, 0], 'sauce', pack);
+  part(new T.BoxGeometry(.16, .2, .05), '#7a3420', [.2, .14, .52], 'sauce', pack);
+  part(ball(.15, .11, .13), '#fbe9c4', [.18, .32, -.1], 'butter', pack);
+
+  const REST = asleep ? .46 : .74, head = group(body, [0, REST, .74]);
+  // the face looks up and a little towards the first view of the room, or only the top of the head would show
+  head.rotation.y = slot ? .55 : -.55;
+  const face = group(head);
+  face.rotation.x = asleep ? -.2 : -.34;
+  face.scale.setScalar(1.1);
+  // one wide skull with cheeks and a small muzzle; grey only over the brow and ears, so the face stays white
+  part(ball(.56, .42, .43), white, [0, 0, 0], 'head', face);
+  part(ball(.2, .13, .12), white, [0, -.14, .38], 'head', face);
+  for (const s of [-1, 1]) {
+    part(ball(.2, .16, .2), white, [s * .32, -.12, .2], 'head', face);
+    part(ball(.31, .24, .36), grey, [s * .29, .19, -.02], 'patch', face);
+    part(new T.ConeGeometry(.2, .36, 4), grey, [s * .36, .46, -.02], 'ear' + s, face).rotation.z = s * -.26;
+    part(new T.ConeGeometry(.1, .2, 4), '#e0a09a', [s * .355, .43, .11], 'inner' + s, face).rotation.z = s * -.26;
+    part(new T.BoxGeometry(asleep ? .19 : .15, asleep ? .05 : .15, .05), '#2e1a20', [s * .25, .02, .43], '', face, { id: 'detail' });
+  }
+  part(new T.BoxGeometry(.1, .06, .05), '#b8695c', [0, -.09, .51], '', face, { id: 'detail' });
+  part(ball(.12, .12, .12), brass, [0, -.4, .34], 'bell', head);
   if (plans === 'sleep') { // nightcap, pillow and a blanket under the toast
     part(brick(.86, .36, .74, .7), '#5f7fb0', [0, .38, -.34], 'blanket');
     part(brick(.88, .37, .13, .7), '#f0e6d2', [0, .38, .3], 'hem');
@@ -373,12 +387,13 @@ export function cat(slot, asleep, plans = '') {
     for (const s of [-1, 1]) part(new T.ConeGeometry(.17, .34, 4), grey, [s * .36, .66, .02], 'ear', head).rotation.z = s * -.35;
     suitcase(part, group(body, [-1.38, -.05, .5], Math.PI / 4 - .3));
   }
-  const tail = group(body, [0, .35, -.8]);
-  part(new T.CylinderGeometry(.13, .11, .8, 6), grey, [0, .4, 0], 'tail', tail);
+  const tail = group(body, [.3, .5, -.86]);
+  part(new T.CylinderGeometry(.14, .13, .8, 7), grey, [0, .4, 0], 'tail', tail);
+  part(ball(.15, .2, .15), '#6f6562', [0, .82, 0], 'tip', tail);
   if (asleep) { tail.rotation.set(-.2, 0, -1.4); tail.position.set(-.35, .15, -.5); }
   function move(t) {
     const b = Math.sin(t * TURN);
-    head.position.y = (asleep ? .5 : .66) - (b > 0 ? 0 : PIXEL * .99);
+    head.position.y = REST - (b > 0 ? 0 : PIXEL * .99);
     if (!asleep) tail.rotation.z = Math.round(b * 2) * .14;
   }
   move(0);
