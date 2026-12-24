@@ -1,21 +1,23 @@
 // For try.ps1: a real Nearo on port 3998 with two paired people, and the friend's side of it.
-// Port 3999 takes plain requests: /code, /token, /seen, /heard, /say?status=eat&shirt=2&react=wave, /leave, /restart, /up
+// Port 3999 takes plain requests: /code, /token, /seen, /heard, /say?status=eat&shirt=2&react=wave, /leave, /pet, /paint?how=blue or broken, /restart, /up
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 
 const site = 'http://localhost:3998', sleep = ms => new Promise(done => setTimeout(done, ms));
 const env = { ...process.env, PORT: '3998', ROOM_SECRET: 'try', DATABASE_URL: process.env.TRY_DATABASE_URL ?? 'postgres://postgres:root@localhost:5432/postgres' };
-let server;
+let server, usual;
 async function start() {
   server = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env, stdio: 'inherit' });
   for (let i = 0; i < 50; i++) { try { await fetch(site); return; } catch { await sleep(200); } }
 }
-const call = async (path, body, token) => {
-  const response = await fetch(site + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) }, body: JSON.stringify(body) });
+const call = async (path, body, token, method = 'POST') => {
+  const response = await fetch(site + path, { method, headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) }, body: JSON.stringify(body) });
   return response.status === 200 ? response.json() : {};
 };
+const black = { hair: 'short', hairColour: 0, top: 'hoodie', shirt: 4, hood: true, extras: ['ears'] };
 const hex32 = () => randomBytes(16).toString('hex');
 
 await start();
@@ -47,6 +49,12 @@ const does = {
     ws.send(JSON.stringify(state));
   },
   leave() { wanted = false; state.status = 'sleep'; ws.send(JSON.stringify(state)); setTimeout(() => ws.close(), 300); },
+  pet: () => call('/api/me/look', { ...black, slot: 0, outfits: [black], pet: { animal: 'rabbit', styles: { rabbit: { coat: 'white', load: 'none', wear: ['crown', 'scarf'] } } } }, mine.token, 'PUT'),
+  async paint(asked) { // another room on the site
+    const page = new URL('./page/desk.js', import.meta.url), text = usual ??= readFileSync(page, 'utf8');
+    writeFileSync(page, asked.get('how') === 'broken' ? 'nothing();' : text + "document.documentElement.style.filter = 'hue-rotate(200deg)';\n");
+    server.kill(); await sleep(1500); await start();
+  },
   async restart() { server.kill(); await sleep(1500); wanted = true; state.status = 'here'; heard = []; await start(); enter(); },
 };
 createServer(async (request, response) => {

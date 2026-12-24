@@ -4,10 +4,11 @@
 //   out: "size <width> <height>" in room pixels, "mask <columns> <rows> <bits>" where something is drawn,
 //        "heads <x> <y> <x> <y>" just above both heads in room pixels, "picture <key> <base64>" for power saving
 //        (a PNG with the heads of all its sides written behind it), "ready"
-// A scene: { time, lampOn, seats: [{ look, pose, free, mood } or { pet: true, asleep, plans }] }. A look is null
-// until someone picks one.
+// A scene: { time, lampOn, seats: [{ look, pose, free, mood } or { pet: true, mine, asleep, plans }] }. A look, and
+// mine (your animal, as pets.js keeps it), is null until someone picks one.
 import { camera, DIAGONAL, FULL, overHead, project, seats as usual, spotFor, spots, STEP } from '/room/places.js';
 import { cleanLook } from '/looks.js';
+import { cleanPet, styleOf } from '/pets.js';
 
 const { look, saver, key } = desk, duo = look === 'duo';
 const wrap = document.getElementById('room'), canvas = wrap.querySelector('canvas');
@@ -17,10 +18,14 @@ let asked = desk.scene, room = null, view = null;
 function scene() {
   const now = new Date(), { time, lampOn, seats } = JSON.parse(asked);
   const looks = seats.map((who, i) => cleanLook(who.look) ?? usual[i].look);
+  const animal = (who, i) => { // as the site picks it
+    const pet = cleanPet(who.mine) ?? { animal: looks[1 - i].hair === 'long' ? 'capybara' : 'cat', styles: {} };
+    return { cat: pet.animal, style: styleOf(pet), asleep: who.asleep, plans: who.plans };
+  };
   return {
     time, lampOn, weather: 'clear', clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5,
     seats: seats.map((who, i) => who.pet
-      ? { cat: looks[1 - i].hair === 'long' ? 'capybara' : 'cat', asleep: who.asleep, plans: who.plans } // as the site picks it
+      ? animal(who, i)
       : { ...who, look: looks[i], ...(duo && { free: false }), ...(duo && who.pose === 'cook' && { pose: 'eat' }) }), // no floor, no fire
   };
 }

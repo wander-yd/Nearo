@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
+import { buildPage } from '../desktop/build-page.mjs';
 import { launch, newUser, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
 
 let server, browser;
@@ -32,6 +33,15 @@ async function enter(path, id, desk = false, phone = false) {
   };
 }
 const hex32 = () => randomBytes(16).toString('hex');
+
+test('the desktop gets the room from the site, and only when it has another one', async () => {
+  const page = await (await fetch(server.url + '/app/room.json')).json(), made = buildPage();
+  assert.equal(page.hash, made.hash);
+  assert.ok(page.files['/desk.js'] && page.files['/index.html'] && page.files['/room/animals.js'] && page.files['/vendor/three.core.js']);
+  assert.equal((await fetch(server.url + '/app/room.json?have=' + page.hash)).status, 204);
+  assert.equal((await fetch(server.url + '/app/room.json?have=000000000000')).status, 200);
+});
+
 const state = (status, end = 0, more = {}) => ({ end, name: 'A', status, later: true, ...more });
 
 test('the desktop shares the seat with the page, and both hear what the other chose', async () => {

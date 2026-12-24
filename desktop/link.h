@@ -254,7 +254,7 @@ static const wchar_t *poseFor(const wstring &emoji) { // of a status someone wro
 }
 struct Person {
   long long end = 0, up = 0, rest = BREAK; // as in public/turns.js: up is when a focus without a set length began
-  wstring status = L"here", emoji, words, name, look; // emoji and words: their own status; look: as JSON, or empty
+  wstring status = L"here", emoji, words, name, look, pet; // emoji and words: their own status; look and pet: as JSON, or empty
   bool away = false, online = false, later = true;
 };
 static Person me, mate;
@@ -311,7 +311,7 @@ static wstring sceneNow(const wstring &time) {
   if (matePresent) other = seatOf(mate);
   else {
     if (mateLeft && (mate.status == L"sleep" || mate.status == L"out")) plans = mate.status;
-    other = wstring(L"{\"pet\":true,\"asleep\":") + (asleep || plans == L"sleep" ? L"true" : L"false") + L",\"plans\":\"" + plans + L"\"}";
+    other = wstring(L"{\"pet\":true,\"mine\":") + (me.pet.empty() ? L"null" : me.pet) + L",\"asleep\":" + (asleep || plans == L"sleep" ? L"true" : L"false") + L",\"plans\":\"" + plans + L"\"}";
   }
   bool lamp = time != L"day" || mine == FOCUSING || (matePresent && timerOf(mate) == FOCUSING);
   wstring own = seatOf(me);
@@ -326,6 +326,7 @@ static void readPerson(const JsonObject &from, Person &who) {
   if (JsonObject custom = partOf(from, L"custom")) { who.emoji = textIn(custom, L"emoji"); who.words = textIn(custom, L"words"); }
   if (from.HasKey(L"name")) who.name = textIn(from, L"name");
   if (from.HasKey(L"look")) { JsonObject look = partOf(from, L"look"); who.look = look ? wstring(look.Stringify()) : L""; }
+  if (from.HasKey(L"pet")) { JsonObject pet = partOf(from, L"pet"); who.pet = pet ? wstring(pet.Stringify()) : L""; }
   who.away = yesIn(from, L"away");
   who.online = yesIn(from, L"online");
   if (from.HasKey(L"later")) who.later = yesIn(from, L"later");
@@ -338,7 +339,7 @@ static wstring mineFile() { return folder + L"\\me.json"; }
 static void keepMine() {
   static wstring kept;
   wstring text = L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + customOf(me) + L",\"name\":" + inQuotes(me.name)
-    + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"mate\":" + inQuotes(mate.name) + L"}";
+    + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"pet\":" + (me.pet.empty() ? L"null" : me.pet) + L",\"mate\":" + inQuotes(mate.name) + L"}";
   if (text != kept && writeFile(mineFile(), utf8(text))) kept = text;
 }
 static void backAgain() { if (me.status == L"sleep" || me.status == L"out") me.status = L"here"; } // starting it means you are here

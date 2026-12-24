@@ -1936,6 +1936,7 @@ function connect() {
       }
       const came = met && !friend?.online && message.friend?.online;
       met = true;
+      deskOpen = message.desk === true;
       friend = message.friend;
       gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
@@ -2209,6 +2210,27 @@ const pipButton = byId('pip');
 const pipNote = byId('pip-note');
 let pipWindow = null;
 
+// On Windows the small room can stand on the desktop without a frame (desktop/). The page can't see whether
+// this computer has it, so it only tries where that is likely, and takes the browser's window otherwise.
+const deskKey = 'body-doubling:desk-here';
+let deskOpen = false; // it is open, here or on another computer
+function callDesk() { // resolves to whether something answered: the browser's question or the program takes the focus
+  let known = false;
+  try { known = localStorage.getItem(deskKey) !== null; } catch {}
+  if (!(deskOpen || known) || !/Windows/.test(navigator.userAgent)) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const answer = there => {
+      clearTimeout(timer);
+      window.removeEventListener('blur', yes);
+      try { if (there) localStorage.setItem(deskKey, '1'); else localStorage.removeItem(deskKey); } catch {}
+      resolve(there);
+    };
+    const yes = () => answer(true), timer = setTimeout(answer, 1500, false);
+    window.addEventListener('blur', yes);
+    location.href = 'nearo:show';
+  });
+}
+
 function restoreStage() {
   closeCard(false);
   closeSheet();
@@ -2244,9 +2266,10 @@ async function openPip() {
 
 if ('documentPictureInPicture' in window && !isPhone) {
   pipButton.hidden = false;
-  pipButton.addEventListener('click', () => openPip().catch(() => {
-    showNotice('pipFail');
-  }));
+  pipButton.addEventListener('click', async () => {
+    if (!pipWindow && await callDesk()) return;
+    openPip().catch(() => showNotice('pipFail'));
+  });
   byId('pip-back').addEventListener('click', () => pipWindow?.close());
 }
 

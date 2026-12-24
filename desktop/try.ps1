@@ -38,7 +38,7 @@ function Use {
   @{ mb = [Math]::Round(($list | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB); own = [Math]::Round($script:p.PrivateMemorySize64 / 1MB); cpu = ($list | Measure-Object CPU -Sum).Sum }
 }
 function Try-It($name, $settings, $seconds) {
-  "[nearo]`r`nserver=http://localhost:3998`r`n$settings" | Out-File -Encoding unicode "$home_\settings.ini"
+  "[nearo]`r`nserver=http://localhost:3998`r`nstay=1`r`n$settings" | Out-File -Encoding unicode "$home_\settings.ini"
   $script:p = Start-Process $exe -PassThru; Start-Sleep $seconds
   $a = Use; Start-Sleep 5; $script:p.Refresh(); $b = Use
   Write-Host "RESULT $name memory $($b.mb) MB (program itself $($b.own)) cpu $([Math]::Round(($b.cpu - $a.cpu) / 5 * 100)) percent of one core"
@@ -109,7 +109,7 @@ On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; $open = Panel
 Write-Host "RESULT opacity and the whole cabin: panel open $open, $(Settings)"; Picture 'panelcabin'
 On-Panel 140 220; Click; On-Panel 230 220; Click; $open = Panel; Picture 'panelon'
 Write-Host "RESULT locked and through: panel open $open, $(Settings)"
-On-Panel 250 278; Click; Picture 'panelmore'; On-Panel 100 88; Click; Write-Host "RESULT full screen switch: $(Settings)"
+On-Panel 250 278; Click; Picture 'panelmore'; On-Panel 100 79; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 117; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 117; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $still = Panel; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $open = Panel
 Write-Host "RESULT Esc goes back, then closes: $still, $open"; Picture 'through'
 Room; $plain_ = Under $midX $low; [Win]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 300; $ctrl = Under $midX $low; RightClick; [Win]::keybd_event(17, 0, 2, 0); $open = Panel
@@ -118,7 +118,7 @@ On-Panel 230 220; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Pane
 Write-Host "RESULT passing off again: room catches $(Under $midX $low), panel after a click elsewhere $open, $(Settings)"
 [void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
 On-Panel 50 220; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'
-$shut = $p; On-Panel 250 278; Click; On-Panel 100 274; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
+$shut = $p; On-Panel 250 278; Click; On-Panel 100 279; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
 if (-not $shut.HasExited) { Stop-Process $shut }; Start-Sleep 2
 
 # ---- power saving: still signed in, draws what is true now, and again after a change
@@ -135,19 +135,42 @@ Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json 
 $old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
 Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
-Room; [void](Under ($r.L + 250) ($r.T + 330)); Start-Sleep 1; Picture 'duocard'
+Room; [void](Under ($r.L + 330) ($r.T + 180)); Start-Sleep 1; Picture 'duocard'
 Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
 Stop-Process $p; Start-Sleep 1
 
 # ---- an older version finds a newer one on the site and puts it in its own place
 $place = "$PSScriptRoot\out\place"; New-Item -ItemType Directory -Force $place | Out-Null
 Copy-Item "$PSScriptRoot\out\old.exe" "$place\Nearo 2.exe"; [void][Win]::SetCursorPos(5, 5)
-"[nearo]`r`nserver=http://localhost:3998`r`nlook=floor`r`nsaver=1" | Out-File -Encoding unicode "$home_\settings.ini"
+"[nearo]`r`nserver=http://localhost:3998`r`nstay=1`r`nlook=floor`r`nsaver=1" | Out-File -Encoding unicode "$home_\settings.ini"
 $first = Start-Process "$place\Nearo 2.exe" -PassThru
 for ($i = 0; $i -lt 70 -and -not $first.HasExited; $i++) { Start-Sleep 1 }
 Start-Sleep 3; $now = @(Get-Process | Where-Object Path -eq "$place\Nearo 2.exe")
 Write-Host "RESULT updated after $i s: old closed $($first.HasExited), running $($now.Count), is the new file $((Get-FileHash "$place\Nearo 2.exe").Hash -eq (Get-FileHash "$PSScriptRoot\out\new.exe").Hash)"
 Picture 'updated'; Start-Sleep 62
 Write-Host "RESULT a minute later: $((Get-ChildItem $place).Name -join ', '), signed in $((Friend 'seen').online), still running $(@(Get-Process | Where-Object Path -eq "$place\Nearo 2.exe").Count)"
-$now | Stop-Process
+$now | Stop-Process; Start-Sleep 1
+
+# ---- like any other program: started from Downloads it moves in, and is found in the Start menu
+Remove-Item "$home_\settings.ini"; $from = "$PSScriptRoot\out\downloads"; New-Item -ItemType Directory -Force $from | Out-Null; Copy-Item $exe "$from\Nearo.exe"
+"[nearo]`r`nserver=http://localhost:3998`r`nlook=floor" | Out-File -Encoding unicode "$home_\settings.ini"
+$own = "$env:LOCALAPPDATA\Programs\Nearo\Nearo.exe"; $first = Start-Process "$from\Nearo.exe" -PassThru; Start-Sleep 14
+function Mine { @(Get-Process | Where-Object Path -eq $own) }
+$link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Nearo.lnk"
+Write-Host "RESULT moved in: first one closed $($first.HasExited), running $((Mine).Count), shortcut to $((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath), in the settings $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Nearo).DisplayName)"; Picture 'home'
+$id = (Mine).Id; Start-Process 'nearo:show'; Start-Sleep 2; Write-Host "RESULT a nearo: link reaches the open one: $((Mine).Id -eq $id)"; Picture 'called'
+Stop-Process -Id $id; Start-Sleep 1; Start-Process $link; Start-Sleep 8; Write-Host "RESULT started from the Start menu: $((Mine).Count)"
+[System.Windows.Forms.SendKeys]::SendWait('^{ESC}'); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('nearo'); Start-Sleep 6; Picture 'search'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
+
+# ---- the friend is away and the animal is a rabbit in a crown; then the site gets another room, and one that doesn't work
+[void](Friend 'leave'); [void](Friend 'pet'); Start-Sleep 4; Picture 'pet'
+$inside = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); [void](Friend 'paint?how=blue'); Start-Sleep 25; Picture 'newroom'
+$blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); Write-Host "RESULT another room on the site: '$inside' became '$blue', same program $((Mine).Count)"
+[void](Friend 'paint?how=broken'); Start-Sleep 90; Picture 'brokenroom'; Write-Host "RESULT a room that doesn't work: '$((Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }))'"
+# ---- Nearo in a window of its own
+Hover; On-Card 24 28 end; Click; Start-Sleep 12; Picture 'site'
+Write-Host "RESULT windows of the browser: $((Get-Process msedge, chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }) -join ', ')"
+# ---- removing it, as from Windows' settings
+Start-Process $own '--remove'; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 9
+Write-Host "RESULT removed: program $(-not (Test-Path $own)), shortcut $(-not (Test-Path $link)), its folder $(-not (Test-Path $home_)), links $(-not (Test-Path HKCU:\Software\Classes\nearo))"
 Stop-Process $node

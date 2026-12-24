@@ -20,6 +20,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 #include "WebView2.h"
 #include "files.h"
@@ -59,6 +60,7 @@ static wstring readText(const wchar_t *key, const wstring &otherwise) {
 static void keep(const wchar_t *key, const wstring &value) { WritePrivateProfileStringW(L"nearo", key, value.c_str(), settingsFile.c_str()); }
 static void keep(const wchar_t *key, int value) { keep(key, std::to_wstring(value)); }
 #include "link.h"
+#include "room.h"
 static void readAngle() {
   wstring text = readText((L"angle-" + look).c_str(), L"");
   angle = text.empty() ? 3.14159265358979 / (look == L"duo" ? 2 : 4) : _wtof(text.c_str());
@@ -139,7 +141,10 @@ static void open() {
   }
   wstring url = wstring(SITE) + L"/index.html?look=" + look + L"&scene=" + safe + L"&key=" + keyOf(sceneShown) + L"&saver=" + std::to_wstring(saver)
     + L"&angle=" + std::to_wstring(angle) + L"&opacity=" + std::to_wstring(opacity / 100.0);
-  if (web) web->Navigate(url.c_str());
+  if (!web) return;
+  if (roomFiles.empty()) loadRoom();
+  roomAsked = GetTickCount64();
+  web->Navigate(url.c_str());
 }
 
 // ---- power saving: 40 pictures of the room on one sheet, 8 across, one for every 9 degrees
@@ -153,11 +158,11 @@ static wstring keyOf(const wstring &scene) { // the same look and the same scene
   for (wchar_t c : look + scene) { n ^= c; n *= 1099511628211ULL; }
   wchar_t text[24];
   swprintf_s(text, L"%016llx", n);
-  return VERSION + L"-" + text;
+  return VERSION + L"-" + roomName() + L"-" + text;
 }
 static wstring pictures() { return folder + L"\\pictures"; }
 static wstring pictureFile(const wstring &key) { return pictures() + L"\\" + key + L".png"; }
-static void tidyPictures() { // the 60 used last stay, and none from an older version
+static void tidyPictures() { // the 60 used last stay, and none from an older version or room
   std::vector<std::pair<ULONGLONG, wstring>> all;
   WIN32_FIND_DATAW found;
   HANDLE search = FindFirstFileW((pictures() + L"\\*.png").c_str(), &found);
@@ -165,7 +170,7 @@ static void tidyPictures() { // the 60 used last stay, and none from an older ve
   do {
     wstring name = found.cFileName;
     ULONGLONG used = (ULONGLONG)found.ftLastWriteTime.dwHighDateTime << 32 | found.ftLastWriteTime.dwLowDateTime;
-    all.push_back({ name.rfind(VERSION + L"-", 0) == 0 ? used : 0, name });
+    all.push_back({ name.rfind(VERSION + L"-" + roomName() + L"-", 0) == 0 ? used : 0, name });
   } while (FindNextFileW(search, &found));
   FindClose(search);
   std::sort(all.rbegin(), all.rend());
@@ -269,7 +274,10 @@ static void hear(const wstring &text) {
     if (!placed && GetCapture() != window) place();
   } else if (text.rfind(L"heads ", 0) == 0) swscanf_s(text.c_str(), L"heads %lf %lf %lf %lf", heads, heads + 1, heads + 2, heads + 3);
   else if (text.rfind(L"picture ", 0) == 0) storePicture(text);
-  else if (text == L"ready") say(L"scene " + sceneShown); // it may have changed while the page started
+  else if (text == L"ready") {
+    roomAsked = 0;
+    say(L"scene " + sceneShown); // it may have changed while the page started
+  }
 }
 
 static HRESULT answer(ICoreWebView2WebResourceRequestedEventArgs *args) {
@@ -281,10 +289,15 @@ static HRESULT answer(ICoreWebView2WebResourceRequestedEventArgs *args) {
   CoTaskMemFree(uri);
   path = path.substr(0, path.find(L'?'));
   ComPtr<ICoreWebView2WebResourceResponse> response;
-  for (auto &file : files) if (path == file.name) {
+  ComPtr<IStream> stream;
+  if (!roomFiles.empty()) {
+    auto one = roomFiles.find(path);
+    if (one != roomFiles.end()) stream.Attach(SHCreateMemStream((const BYTE *)one->second.data(), (UINT)one->second.size()));
+  } else for (auto &file : files) if (path == file.name) {
     HRSRC found = FindResourceW(nullptr, MAKEINTRESOURCEW(file.id), RT_RCDATA);
-    ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream((const BYTE *)LockResource(LoadResource(nullptr, found)), SizeofResource(nullptr, found)));
+  }
+  if (stream) {
     bool script = path.size() > 3 && path.substr(path.size() - 3) == L".js";
     environment->CreateWebResourceResponse(stream.Get(), 200, L"OK", script ? L"Content-Type: text/javascript; charset=utf-8" : L"Content-Type: text/html; charset=utf-8", &response);
     return args->put_Response(response.Get());
@@ -383,6 +396,8 @@ static void showUse() {
 
 // ---- the card
 #include "card.h"
+#include "update.h"
+#include "install.h"
 static RECT roomDrawn() {
   RECT r;
   GetWindowRect(window, &r);
@@ -417,7 +432,7 @@ static void press(int id) {
   } else if (id >= SHORT_FOCUS && id <= MORE_TIME) {
     focusFor = id == SHORT_FOCUS ? 25 : id == LONG_FOCUS ? 50 : id == OPEN_FOCUS ? 0 : !focusFor ? 25 : std::clamp(focusFor + (id == LESS_TIME ? -5 : 5), 5, 120);
     keep(L"focus", focusFor);
-  } else if (id == HOME_PAGE) ShellExecuteW(nullptr, L"open", server.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+  } else if (id == HOME_PAGE) openSite();
   else if (id == WAVE || id == HEART) {
     if (GetTickCount64() - wavedAt < 3000) return;
     const wchar_t *kind = id == WAVE ? L"wave" : L"heart";
@@ -445,7 +460,7 @@ static void press(int id) {
 
 // ---- the panel, on a right click or from the icon next to the clock
 static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
-enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, OPEN_SITE, SIGN, QUIT };
+enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, STARTUP, OPEN_SITE, SIGN, QUIT };
 static bool hidden = false; // something fills the screen
 static void drawPanel();
 
@@ -465,6 +480,7 @@ static void choose(int id) {
     case HIDE_FULL: hideFull = !hideFull; keep(L"hideFull", hideFull); break;
     case CORNER: placed = 0; keep(L"placed", 0); place(); break;
     case USE: showUse(); break;
+    case STARTUP: startWithWindows(!startsWithWindows()); break;
     case OPEN_SITE: press(HOME_PAGE); break;
     case SIGN:
       if (linked == SIGNED_OUT) askForCode();
@@ -535,7 +551,6 @@ static void watchFullScreen() {
   if (controller && !painter) controller->put_IsVisible(!hidden);
 }
 
-#include "update.h"
 // The new version starts when nobody is looking: no focus, no menu, and the mouse somewhere else.
 static void updateWhenQuiet() {
   static int quiet = 0, tried = 0;
@@ -545,8 +560,18 @@ static void updateWhenQuiet() {
   quiet = 0; tried++;
   if (!startNew()) updateReady = tried < 3;
 }
-// ---- what comes from Nearo
 static void closePainter();
+static void changeRoom(const wstring &hash) {
+  useRoom(hash);
+  if (saver) { closePainter(); show(); }
+  else if (web) { roomFiles.clear(); open(); }
+}
+static void roomWhenQuiet() {
+  if (!roomHash.empty() && roomAsked && GetTickCount64() - roomAsked > 60000) { roomAsked = 0; changeRoom(L""); } // it doesn't work: back to the one inside
+  if (roomWaiting.empty() || updateReady || hidden || menuOpen || hovering || GetCapture() == window) return;
+  changeRoom(std::exchange(roomWaiting, L""));
+}
+// ---- what comes from Nearo
 static void refresh() { // shows how things are now, in the room and on the card
   if (sceneNow(timeOfDay()) != sceneShown) {
     if (saver) show();
@@ -572,6 +597,7 @@ static void everySecond() {
   }
   before = now; started = true;
   updateWhenQuiet();
+  roomWhenQuiet();
   refresh();
 }
 static void hearNews(const wstring &text) {
@@ -617,7 +643,7 @@ static void hearNews(const wstring &text) {
 }
 static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_APP + 1) { closePainter(); show(); return 0; }
-  if (message < SAID_ME || message > SAID_UPDATE) return DefWindowProcW(hwnd, message, w, l);
+  if (message < SAID_ME || message > SAID_ROOM) return DefWindowProcW(hwnd, message, w, l);
   std::unique_ptr<wstring> text((wstring *)l);
   try {
     if (message == SAID_ME) {
@@ -625,8 +651,10 @@ static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
       if (JsonObject::TryParse(*text, all)) {
         wstring name = textIn(all, L"name");
         if (!name.empty()) me.name = name;
-        if (JsonObject look_ = partOf(all, L"look")) { // without the second look that is kept with it
-          for (auto extra : { L"slot", L"other" }) if (look_.HasKey(extra)) look_.Remove(extra);
+        if (JsonObject look_ = partOf(all, L"look")) { // without the outfits that are kept with it
+          JsonObject pet = partOf(look_, L"pet");
+          me.pet = pet ? wstring(pet.Stringify()) : L"";
+          for (auto extra : { L"slot", L"outfits", L"pet" }) if (look_.HasKey(extra)) look_.Remove(extra);
           me.look = look_.Stringify();
         }
         JsonObject pairing = partOf(all, L"pairing"), pair = pairing ? partOf(pairing, L"pair") : nullptr;
@@ -642,6 +670,7 @@ static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
       if (linked == ONLINE) SetEvent(lookNow); // the site restarts for a new version, and this connects again
       refresh();
     } else if (message == SAID_UPDATE) updateReady = true;
+    else if (message == SAID_ROOM) roomWaiting = *text;
     else if (message == SAID_CLAIM) {
       if (w == 200) { keepToken(*text); linked = CONNECTING; useToken(*text); }
       answered((int)w);
@@ -702,6 +731,7 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       return 0;
     }
     case WM_RBUTTONUP: openPanel(false); return 0;
+    case WM_APP + 2: if (!hidden) { place(); announce(L"在這裡 👋"); play(seat, L"wave"); } return 0; // the page asked for it
     case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) openPanel(true); return 0;
     case WM_TIMER:
       if (w == 1) { static int n = 0; watchMouse(); watchCard(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInFront(); }
@@ -725,6 +755,8 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
 // ---- the two kinds of window: one for the web part, one that only shows a stored picture
 static void closeWeb() {
   webTurn++;
+  roomFiles.clear();
+  roomAsked = 0;
   if (controller) controller->Close();
   web.Reset(); controller.Reset(); environment.Reset(); visual.Reset(); target.Reset(); composition.Reset();
 }
@@ -803,19 +835,22 @@ static void show() {
 }
 
 int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  folder = knownFolder(FOLDERID_LocalAppData) + L"\\NearoDesk";
+  CreateDirectoryW(folder.c_str(), nullptr);
+  settingsFile = folder + L"\\settings.ini";
+  if (wcsstr(line, L"--remove")) { removeAll(); return 0; }
+  if (moveIn(line)) return 0;
+  if (wcsstr(line, L"nearo:")) if (HWND other = FindWindowW(L"NearoDesk", nullptr)) { PostMessageW(other, WM_APP + 2, 0, 0); return 0; }
   HANDLE only = CreateMutexW(nullptr, TRUE, L"NearoDesk");
   if (GetLastError() == ERROR_ALREADY_EXISTS) { // one that is already open, maybe an older version, makes way
     if (HWND other = FindWindowW(L"NearoDesk", nullptr)) PostMessageW(other, WM_CLOSE, 0, 0);
     if (WaitForSingleObject(only, 8000) == WAIT_TIMEOUT) return 0;
   }
-  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  PWSTR local = nullptr;
-  SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local);
-  folder = wstring(local) + L"\\NearoDesk";
-  CoTaskMemFree(local);
-  CreateDirectoryW(folder.c_str(), nullptr);
-  settingsFile = folder + L"\\settings.ini";
   readSettings();
+  roomHash = readText(L"room", L"");
+  if (!goodHash(roomHash)) roomHash.clear();
+  roomGot = roomName();
   wchar_t other[200];
   GetPrivateProfileStringW(L"nearo", L"server", server.c_str(), other, 200, settingsFile.c_str()); // for trying it with another server
   server = other;
@@ -850,7 +885,8 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   taskbarMade = RegisterWindowMessageW(L"TaskbarCreated");
   show();
   countAgain();
-  if (wcsstr(line, L"--updated")) announce(L"已更新到新版 ✨");
+  bool moved = settleIn();
+  if (moved || wcsstr(line, L"--updated")) announce(moved ? L"在「開始」也找得到 Nearo 了 ✨" : L"已更新到新版 ✨");
   SetTimer(ears, 1, 60000, [](HWND hwnd, UINT, UINT_PTR id, DWORD) { KillTimer(hwnd, id); forgetOld(); }); // it works, so the one before can go
   lookNow = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   std::thread(keepLinked, selfId()).detach();

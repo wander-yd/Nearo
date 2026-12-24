@@ -24,6 +24,7 @@ static const char
   *ICON_FULL = "4 9 4 4 9 4|20 9 20 4 15 4|4 15 4 20 9 20|20 15 20 20 15 20",
   *ICON_CORNER = "5 5 17 17|17 9 17 17 9 17",
   *ICON_USE = "5 20 5 13|12 20 12 5|19 20 19 10",
+  *ICON_START = "12 3 12 11|7.5 6 5.5 8.5 5 12 6.5 16 9.5 18.5 12 19 14.5 18.5 17.5 16 19 12 18.5 8.5 16.5 6",
   *ICON_SIGN = "14 4 19 4 19 20 14 20|4 12 14 12|10 8 14 12 10 16",
   *ICON_QUIT = "6 6 18 18|18 6 6 18",
   *ICON_BACK = "15 5 8 12 15 19",
@@ -87,18 +88,19 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
   if (panelMore) {
     float y = P;
     auto row = [&](int id, const char *lines, const wchar_t *name, bool on = false) {
-      D2D1_RECT_F at = D2D1::RectF(P, y, W - P, y + 44);
+      D2D1_RECT_F at = D2D1::RectF(P, y, W - P, y + 38);
       place_(id, at);
       if (under == id) pen.box(at, 10, LIGHT, .16f);
-      icon(pen, lines, P + 10, y + 11, LIGHT);
-      pen.text(name, D2D1::RectF(P + 44, y, W - P - 40, y + 44), 14, LIGHT);
-      if (on) icon(pen, ICON_TICK, W - P - 32, y + 11, WARM);
-      y += 44;
+      icon(pen, lines, P + 10, y + 8, LIGHT);
+      pen.text(name, D2D1::RectF(P + 44, y, W - P - 40, y + 38), 14, LIGHT);
+      if (on) icon(pen, ICON_TICK, W - P - 32, y + 8, WARM);
+      y += 38;
     };
     auto line = [&] { pen.box(D2D1::RectF(P + 4, y + 4, W - P - 4, y + 5), 0, LIGHT, .15f); y += 10; };
     row(BACK, ICON_BACK, L"更多");
     line();
     row(HIDE_FULL, ICON_FULL, L"全螢幕時藏起來", hideFull);
+    row(STARTUP, ICON_START, L"開機時打開", startsWithWindows());
     row(CORNER, ICON_CORNER, L"回到右下角");
     row(USE, ICON_USE, L"用量");
     line();
