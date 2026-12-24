@@ -35,15 +35,15 @@ const FORWARD = .35; // people sit a little towards the front of the cushion
 const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
 // who: { look, pose } for a person, { cat: true, asleep } for the cat, or null for an empty chair.
-export function seat(index, who) {
-  const place = sitting[index], key = JSON.stringify(who);
+// where: { at, turn, phase } while they are on their way, else their usual spot for that pose.
+export function seat(index, who, where) {
+  const place = sitting[index], key = JSON.stringify(who), name = spotFor(index, who), { at, turn } = where ?? spots[name];
+  place.at = at;
+  place.phase = where?.phase;
+  place.spot.rotation.y = turn;
   if (place.key === key) return false;
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
-  const name = spotFor(index, who);
-  const { at, turn } = who?.at ? who : spots[name];
-  place.at = at;
-  place.spot.rotation.y = turn;
   place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, who.pose, atDesk(name));
   if (place.who) {
     if (onFeet(who.pose)) {
@@ -51,7 +51,6 @@ export function seat(index, who) {
       place.who.root.traverse(o => { if (o.isMesh) o.customDistanceMaterial = seeThrough; });
     }
     else place.who.root.position.set(0, who.cat ? .1 : cushion - .92 + .12, FORWARD);
-    pot.visible = sitting.some(({ key }) => key.includes('"cook"'));
     place.spot.add(place.who.root);
     if (place.who.hair) paint.uHair.value[index].setFromColor(new T.Color(place.who.hair));
     paint.uFringe.value.setComponent(index, place.who.fringe === false ? 0 : 1);
@@ -59,8 +58,11 @@ export function seat(index, who) {
   return true;
 }
 
+// The pot hangs over the fire while someone cooks.
+export const showPot = on => { pot.visible = on; };
+
 export function breathe(beat) {
-  sitting.forEach(({ who }, i) => who?.move((beat + i * 9) % 24 / 24));
+  sitting.forEach(({ who, phase }, i) => who?.move(phase ?? (beat + i * 9) % 24 / 24));
   flicker(beat);
 }
 

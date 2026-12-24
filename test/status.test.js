@@ -36,7 +36,7 @@ test('a status reaches the friend and the room list, without how long it has las
   const seat = await mySeat(a);
 
   for (const [kind, label, emoji, pose] of [
-    ['rest', '休息', '🛋️', 'idle'], ['eat', '吃东西', '🍜', 'idle'], ['phone', '玩手机', '📱', 'phone'], ['laptop', '用电脑', '💻', 'idle'],
+    ['rest', '休息', '🛋️', 'idle'], ['eat', '吃东西', '🍜', 'idle'], ['cook', '煮饭', '🍲', 'idle'], ['phone', '玩手机', '📱', 'phone'], ['laptop', '用电脑', '💻', 'idle'],
   ]) {
     await pick(a, kind);
     assert.equal(await a.getAttribute(`[data-status=${kind}]`, 'aria-pressed'), 'true');
@@ -64,6 +64,23 @@ test('a status reaches the friend and the room list, without how long it has las
   await until(b, 'status in the room list', () => document.querySelector('#room-list .presence')?.textContent === '小明 在线 · 用电脑');
   await pick(a, 'here');
   await until(b, 'plain presence', () => document.querySelector('#room-list .presence')?.textContent === '小明 在线', undefined, 15_000);
+});
+
+test('a sip shows on both screens for a moment, then the status is back', async () => {
+  const path = roomPath();
+  const a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  const seat = await mySeat(a), bubble = [`#seat${seat}-scene .bubble-emoji`];
+  await pick(a, 'rest');
+  await statusIs(b, seat, '休息');
+  await a.click('#drink');
+  assert.ok(await a.isDisabled('#drink'));
+  for (const page of [a, b]) await until(page, 'a sip', ([at]) => document.querySelector(at).textContent === '🥤', bubble);
+  await statusIs(b, seat, '休息');
+  for (const page of [a, b]) await until(page, 'the status again', ([at]) => document.querySelector(at).textContent === '🛋️', bubble);
+  await until(a, 'another sip is possible', () => !document.getElementById('drink').disabled);
 });
 
 test('the clock shows only for a focus and its break, then the status comes back', async () => {

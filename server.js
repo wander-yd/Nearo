@@ -28,7 +28,7 @@ const sources = Object.entries({
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'people', 'pixels', 'view', 'room']
+  ...Object.fromEntries(['shapes', 'places', 'furniture', 'people', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat'].map(who => `${time}-${seat}-${who}`))])
@@ -62,7 +62,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing while no timer runs. Only the kind is ever
 // received or passed on; how long it has lasted stays in their own browser.
-const statuses = ['here', 'rest', 'eat', 'phone', 'laptop'];
+const statuses = ['here', 'rest', 'eat', 'cook', 'phone', 'laptop'];
 const cleanStatus = value => (statuses.includes(value) ? value : 'here');
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -362,6 +362,7 @@ function broadcast(room) {
       type: 'presence',
       version,
       seat: person.seat,
+      now, // both devices time shared moments by this clock
       friend: friend
         ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, status: cleanStatus(friend.status) }
         : null,
@@ -401,7 +402,7 @@ function join(ws, code, id, phone) {
     try { message = JSON.parse(bytes); } catch { return; }
     if (message && 'react' in message) {
       const kind = message.react;
-      if (kind !== 'wave' && kind !== 'heart') return;
+      if (!['wave', 'heart', 'drink'].includes(kind)) return;
       const now = Date.now();
       if (now - (person.reacted ?? 0) < 2000) return;
       person.reacted = now;

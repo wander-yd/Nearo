@@ -7,9 +7,9 @@ const strings = {
     removeConfirm: name => '从你的列表中移除「' + name + '」？对方不受影响。',
     nobody: '没人在', someone: '有人在线', roomName: '房间名字', roomN: n => '房间 ' + n,
     pip: '小窗', invite: '复制我的链接', roomAria: '双人房间', reactMenu: '和朋友互动',
-    wave: '挥手', heart: '送爱心', you: '你', friend: '朋友', myName: '你的名字',
+    wave: '挥手', heart: '送爱心', drink: '喝口水', you: '你', friend: '朋友', myName: '你的名字',
     youNamed: name => name + '（你）', namedHere: name => name + ' 在线',
-    statusAria: '你在做什么', statusHere: '在这里', statusRest: '休息', statusEat: '吃东西', statusPhone: '玩手机', statusLaptop: '用电脑',
+    statusAria: '你在做什么', statusHere: '在这里', statusRest: '休息', statusEat: '吃东西', statusCook: '煮饭', statusPhone: '玩手机', statusLaptop: '用电脑',
     minutes: n => n + ' 分钟', hours: (h, m) => h + ' 小时' + (m ? ' ' + m + ' 分钟' : ''),
     focus: '专注中', break: '休息中', phone: '离开了页面',
     youTag: '（你）', startEarly: '提早开始专注',
@@ -51,9 +51,9 @@ const strings = {
     removeConfirm: name => 'Remove "' + name + '" from your list? It won\'t affect the other person.',
     nobody: 'Nobody here', someone: 'Someone\'s here', roomName: 'Room name', roomN: n => 'Room ' + n,
     pip: 'Mini window', invite: 'Copy my link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
-    wave: 'Wave', heart: 'Send a heart', you: 'You', friend: 'Friend', myName: 'Your name',
+    wave: 'Wave', heart: 'Send a heart', drink: 'Take a sip', you: 'You', friend: 'Friend', myName: 'Your name',
     youNamed: name => name + ' (you)', namedHere: name => name + ' is here',
-    statusAria: 'What you are doing', statusHere: 'Here', statusRest: 'Resting', statusEat: 'Eating', statusPhone: 'On the phone', statusLaptop: 'On the laptop',
+    statusAria: 'What you are doing', statusHere: 'Here', statusRest: 'Resting', statusEat: 'Eating', statusCook: 'Cooking', statusPhone: 'On the phone', statusLaptop: 'On the laptop',
     minutes: n => n + ' min', hours: (h, m) => h + ' h' + (m ? ' ' + m + ' min' : ''),
     focus: 'Focusing', break: 'On a break', phone: 'Stepped away',
     youTag: '(you)', startEarly: 'Start focus now',
@@ -504,7 +504,7 @@ function stateFor(deadline, now) {
 }
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', phone: 'statusPhone', laptop: 'statusLaptop' };
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop' };
 const cleanStatus = value => (Object.hasOwn(statusLabels, value ?? '') ? value : 'here');
 
 function elapsed(ms) {
@@ -803,7 +803,8 @@ try {
   if (modes.includes(kept?.mode)) viewSettings.mode = kept.mode;
   for (const key of ['near', 'saving']) if (typeof kept?.[key] === 'boolean') viewSettings[key] = kept[key];
 } catch {}
-const room = createRoom(byId('scene'), viewSettings);
+let clockOff = 0; // how far the server's clock is ahead of this device's
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff });
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
   byId('saving').setAttribute('aria-pressed', String(viewSettings.saving));
@@ -831,7 +832,7 @@ byId('view').addEventListener('click', () => {
 showViewSettings();
 
 const bubbleFor = { focus: '📖', break: '☕', phone: '📱', away: '🚶' };
-const statusBubbles = { here: '🙂', rest: '🛋️', eat: '🍜', phone: '📱', laptop: '💻' };
+const statusBubbles = { here: '🙂', rest: '🛋️', eat: '🍜', cook: '🍲', phone: '📱', laptop: '💻' };
 
 // Cached up front: these nodes move into the floating window and back.
 const seats = [0, 1].map(index => ({
@@ -862,8 +863,10 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { here: 'sit', rest: 'rest', eat: 'eat', phone: 'phone', laptop: 'laptop' };
+const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop' };
 const shown = [null, null]; // per seat, for the room
+
+const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of their status
 
 function updateScene(lampOn) {
   const time = timeOfDay();
@@ -876,8 +879,8 @@ function updateSeat(index, name, state, status, time = '') {
   const idle = state === 'idle';
   const pose = idle && status === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : 'sit' };
-  setText(bubble, idle ? statusBubbles[status] : bubbleFor[state]);
+  shown[index] = { pose: idle ? poses[status] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status === 'here' };
+  setText(bubble, Date.now() < drinksUntil[index] ? '🥤' : idle ? statusBubbles[status] : bubbleFor[state]);
   setText(nameEl, name);
   setText(statusEl, t(idle ? statusLabels[status] : state));
   seats[index].sub.hidden = true;
@@ -963,6 +966,11 @@ function updateCooldown() {
 }
 
 function playReaction(index, kind) {
+  if (kind === 'drink') {
+    drinksUntil[index] = Date.now() + 4000;
+    room.drink(index);
+    return render();
+  }
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
@@ -1108,6 +1116,15 @@ try {
   if (Number.isSafeInteger(kept?.since)) myStatus = { kind: cleanStatus(kept.kind), since: Math.min(kept.since, Date.now()) };
 } catch {}
 
+// A sip is a moment, not a status: you keep doing what you were doing.
+const drink = byId('drink');
+drink.addEventListener('click', () => {
+  drink.disabled = true;
+  setTimeout(() => { drink.disabled = false; }, 4200);
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ react: 'drink' }));
+  playReaction(seat, 'drink');
+});
+
 statusRow.addEventListener('click', event => {
   const kind = event.target.closest('button')?.dataset.status;
   if (!kind) return;
@@ -1218,6 +1235,7 @@ function connect() {
     const message = JSON.parse(event.data);
     if (message.type === 'presence') {
       if (isNewVersion(message.version)) onNewVersion(message.version);
+      if (Number.isSafeInteger(message.now)) clockOff = message.now - Date.now();
       if ((message.seat === 0 || message.seat === 1) && message.seat !== seat) {
         seat = message.seat;
         if (!lookPanel.hidden) dress(true);

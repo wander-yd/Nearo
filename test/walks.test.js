@@ -1,0 +1,88 @@
+// Walking between places: plain numbers, so no browser is needed.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createWalker, strollAt, visits } from '../public/room/walks.js';
+import { spots, spotFor } from '../public/room/places.js';
+
+const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook'];
+// What stands on the floor: [left, top, right, bottom].
+const furniture = {
+  chair: [.35, 4.8, 2.5, 7.35], table: [4.5, 3.55, 6.9, 5.15], sofa: [3.95, .2, 8.45, 2.3], fire: [0, .8, 1.8, 4.4],
+  desk: [2.8, 8.6, 7.2, 9.9], stools: [3.45, 7.4, 6.55, 8.4], cabinet: [0, 7.5, 1.4, 9.95], shoes: [8.9, 4, 9.75, 5.7],
+};
+// Follows a walk and returns how long it takes. Fails if they jump or go through something.
+function follow(walker, from, name) {
+  let last = null, t = from;
+  for (; walker.busy() && t < from + 60_000; t += 40) {
+    const { where: { at: [x, h, y] } } = walker.now(t);
+    if (!walker.busy()) break;
+    if (last) assert.ok(Math.hypot(x - last[0], y - last[1]) < .3, name + ' jumps at ' + [x, y]);
+    last = [x, y];
+    if (h === 0) for (const [thing, [x0, y0, x1, y1]] of Object.entries(furniture)) assert.ok(x < x0 - .3 || x > x1 + .3 || y < y0 - .3 || y > y1 + .3, `${name} walks into the ${thing} at ${x.toFixed(2)}, ${y.toFixed(2)}`);
+  }
+  return t - from;
+}
+
+test('every change of status is a clear walk of a few seconds', () => {
+  for (const seat of [0, 1]) for (const a of poses) for (const b of poses) {
+    const walker = createWalker(seat);
+    walker.want(a, 0, false);
+    walker.want(b, 1000, true);
+    const name = `seat ${seat} ${a} to ${b}`;
+    assert.equal(walker.busy(), spotFor(seat, { pose: a }) !== spotFor(seat, { pose: b }), name);
+    assert.ok(follow(walker, 1000, name) < 5500, name + ' takes too long');
+    const { pose, where } = walker.now(60_000);
+    assert.equal(pose, b);
+    assert.deepEqual(where.at, spots[spotFor(seat, { pose: b })].at);
+  }
+});
+
+test('a visit goes there and back, and a new status interrupts it anywhere', () => {
+  for (const seat of [0, 1]) for (const name of Object.keys(visits)) {
+    const walker = createWalker(seat);
+    walker.want('sit', 0, false);
+    assert.ok(walker.visit(name, 0));
+    assert.ok(!walker.visit(name, 10), 'one at a time');
+    const seen = new Set();
+    for (let t = 0; walker.busy(); t += 100) seen.add(walker.now(t).pose);
+    assert.ok(seen.has(name) && seen.has('walk'), [...seen].join());
+    for (let stop = 100; stop < 12_000; stop += 700) {
+      walker.want('sit', 0, false); walker.settle();
+      walker.visit(name, 0);
+      const before = walker.now(stop).where.at;
+      if (!walker.busy()) break;
+      walker.want('focus', stop, true);
+      const after = walker.now(stop + 1).where.at;
+      assert.ok(Math.hypot(before[0] - after[0], before[2] - after[2]) < .1, 'no jump');
+      follow(walker, stop, `interrupted ${name} at ${stop}`);
+      assert.equal(walker.now(60_000).pose, 'focus');
+    }
+  }
+});
+
+test('from cooking to eating they carry a bowl', () => {
+  const walker = createWalker(1);
+  walker.want('cook', 0, false);
+  walker.want('eat', 0, true);
+  assert.equal(walker.now(700).pose, 'carry');
+});
+
+test('a sip passes, seated or standing', () => {
+  const walker = createWalker(0);
+  walker.want('focus', 0, false);
+  walker.drink(1000);
+  assert.equal(walker.now(2000).pose, 'drink');
+  assert.equal(walker.now(6000).pose, 'focus');
+  walker.want('cook', 7000, false);
+  walker.drink(7000);
+  assert.equal(walker.now(8000).pose, 'sip');
+});
+
+test('strolls are the same on both devices, about every five minutes, for both people', () => {
+  const list = Array.from({ length: 200 }, (_, i) => strollAt('/r/abc', i * 300_000 + 7));
+  assert.deepEqual(list[3], strollAt('/r/abc', 3 * 300_000 + 299_999));
+  assert.notDeepEqual(list, Array.from({ length: 200 }, (_, i) => strollAt('/r/abd', i * 300_000)));
+  for (const seat of [0, 1]) assert.ok(list.filter(stroll => stroll.seat === seat).length > 70);
+  for (const visit of Object.keys(visits)) assert.ok(list.filter(stroll => stroll.visit === visit).length > 25, visit);
+  list.forEach(({ start }, i) => assert.ok(start >= i * 300_000 && start < (i + 1) * 300_000 - 30_000));
+});

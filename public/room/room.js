@@ -1,22 +1,26 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
+import { createWalker, strollAt, DRINK } from './walks.js';
 import { camera, overHead, project, spotFor, spots, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
-const BEAT = 250; // fire and breathing
+const BEAT = 250, WALK = 125; // fire and breathing; someone walking
 const TOO_SLOW = 250; // milliseconds for one picture
 const QUARTER = TAU / 4;
 export const modes = ['step', 'smooth', 'four'];
 
 // settings: { mode, near, saving, dressing }. saving draws only when something changes.
 // dressing: the seat of the person choosing clothes, shown large in the middle; null for the whole room.
-export function createRoom(wrap, settings) {
+// name and clock: the room's own name and the time on the server, so both people see the same strolls.
+export function createRoom(wrap, settings, { name = '', clock = Date.now } = {}) {
+  const walkers = [0, 1].map(createWalker);
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let live = null, pictures = false; // neither: still loading
   let now = null; // what app.js last told us: { time, lampOn, seats }
   let angle = DIAGONAL, spin = 0, ease = null, drag = null, dragged = false;
+  let walking = false, strolled = 0;
   let frame = 0, timer = 0, last = 0, nextBeat = 0, beat = 0, shownAngle = null, changed = true, rough = false, slow = false, turnTimes = [];
 
   // The room can sit in the mini window, whose clock keeps running while this page is hidden.
@@ -29,6 +33,28 @@ export function createRoom(wrap, settings) {
   const stop = () => stepped() ? Math.round((angle - DIAGONAL) / STEP) * STEP + DIAGONAL : angle;
   const moving = () => Boolean(drag || ease) || Math.abs(spin) > .0004;
   const idles = () => live && !pictures && !settings.saving && !still.matches;
+
+  // ---- where everyone is at this moment
+  function act() {
+    const t = Date.now(), moves = idles();
+    if (moves) {
+      const time = clock(), { seat, visit, start } = strollAt(name, time);
+      if (time >= start && strolled !== start) {
+        strolled = start;
+        const other = now.seats[1 - seat];
+        if (time - start < 2000 && now.seats[seat].free && settings.dressing == null && !(visit === 'warm' && other.pose === 'cook')) walkers[seat].visit(visit, t, time - start);
+      }
+    }
+    walking = false;
+    now.seats.forEach((s, i) => {
+      if (s.cat) return void live.seat(i, { cat: true, asleep: s.asleep });
+      if (!moves || settings.dressing === i) walkers[i].settle();
+      const { pose, where, walks } = walkers[i].now(t);
+      if (walks && moves) walking = true;
+      live.seat(i, { look: s.look, pose }, where);
+    });
+    live.showPot(now.seats.some(s => s.pose === 'cook'));
+  }
 
   // ---- drawing
   const sheets = new Map();
@@ -70,7 +96,7 @@ export function createRoom(wrap, settings) {
     }
     const size = enlarge / dpr, looking = camera(a, near(), around());
     tops.forEach((top, i) => {
-      const [x, y] = project(looking, overHead(spotFor(i, pictures ? null : now.seats[i]), now.seats[i])); // stored pictures only show the usual spot;
+      const [x, y] = project(looking, overHead(pictures || now.seats[i].cat ? spots[spotFor(i)] : walkers[i].now(Date.now()).where, now.seats[i])); // stored pictures only show the usual spot
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
       top.style.setProperty('--pixel', size * looking.zoom + 'px');
     });
@@ -101,7 +127,8 @@ export function createRoom(wrap, settings) {
       if (Math.abs(spin) <= .0004) spin = 0;
     }
     const turning = moving(), a = stop(), beats = idles() && t >= nextBeat - 4;
-    if (beats) { nextBeat = t + BEAT; live.breathe(++beat); }
+    if (live && !pictures && (beats || changed)) act();
+    if (beats) { nextBeat = t + (walking ? WALK : BEAT); live.breathe(beat += walking ? .5 : 1); }
     else if (live && changed && !idles()) live.breathe(0); // rest with open eyes, not halfway through a blink
     if (turning && last) {
       turnTimes = [...turnTimes.slice(-39), t - last];
@@ -109,7 +136,7 @@ export function createRoom(wrap, settings) {
     }
     if (beats || changed || a !== shownAngle || (rough && !turning)) {
       rough = turning && slow; // a rough picture is drawn again in full once the turning stops
-      if (draw(a, changed)) { changed = false; shownAngle = a; }
+      if (draw(a, changed || walking)) { changed = false; shownAngle = a; }
     }
     last = turning ? t : 0;
     if (turning) wake();
@@ -162,7 +189,11 @@ export function createRoom(wrap, settings) {
   }
   function apply() { // tells the 3D room what app.js told us
     live.setLight(now.time, now.lampOn);
-    now.seats.forEach((s, i) => live.seat(i, s.cat ? { cat: true, asleep: s.asleep } : { look: s.look, pose: s.pose }));
+    now.seats.forEach((s, i) => {
+      if (s.cat) walkers[i].leaveRoom();
+      else walkers[i].want(s.pose, Date.now(), Boolean(wrap.dataset.drawn) && idles() && !hidden());
+    });
+    act();
   }
   async function begin() {
     try {
@@ -191,7 +222,8 @@ export function createRoom(wrap, settings) {
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', lampOn, seats: [{ look, pose } or { cat: true, asleep }] }
+    // state: { time: 'day' | 'evening' | 'night', lampOn, seats: [{ look, pose, free } or { cat: true, asleep }] }
+    // free: just here, so they may get up for a moment.
     show(state) {
       const next = JSON.stringify(state);
       if (next === key) return;
@@ -202,6 +234,13 @@ export function createRoom(wrap, settings) {
       if (first) begin();
       else if (live) { apply(); refresh(); } else if (pictures) refresh();
     },
+    // A few sips, then back to what they were doing.
+    drink(index) {
+      walkers[index].drink(Date.now());
+      refresh();
+      setTimeout(refresh, DRINK + 50);
+    },
+    visit(index, name) { if (idles() && walkers[index].visit(name, Date.now())) refresh(); },
     changeSettings(next) {
       Object.assign(settings, next);
       if ('dressing' in next) { // turn to see their face, and back afterwards

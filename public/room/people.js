@@ -41,8 +41,9 @@ const INNER = '#ddd2cb', UNDER = '#7b6698';
 const faded = index => (index === 0 ? '#5a5260' : '#' + new T.Color(hairColours[index][0]).lerp(new T.Color(SKIN), .28).getHexString());
 
 // slot is the seat (0 or 1). look: see looks.js.
-// pose: sit, focus, rest, eat, phone, laptop or drink. On their feet: stand, walk, carry, warm, cook, read or tune.
-export const onFeet = pose => ['stand', 'walk', 'carry', 'warm', 'cook', 'read', 'tune'].includes(pose);
+// pose: sit, stretch, focus, rest, eat, phone, laptop or drink. On their feet: walk, carry, warm, cook, sip, read or tune.
+// A walk and a drink run once from 0 to 1 in move(); the other poses breathe.
+export const onFeet = pose => ['walk', 'carry', 'warm', 'cook', 'sip', 'read', 'tune'].includes(pose);
 export function person(slot, look, pose, atDesk = false) {
   const [hair, highlight] = hairColours[look.hairColour], top = shirts[look.shirt];
   const [trim, pants, shoes, inEar] = matching[look.shirt] ?? [lighter(top, .22), '#4a628c', '#8a5238', '#e8a9a9'];
@@ -189,7 +190,7 @@ export function person(slot, look, pose, atDesk = false) {
   const held = group(body), prop = (geometry, colour, at, name, options) => shape(geometry, colour, at, { to: held, id: 'p' + slot + name, ...options });
   let spoon;
   if (atDesk) held.position.set(0, .2, .12); // on the desk instead of on their lap
-  if (pose === 'sit') reach(-.35, .12, -.75, -.75);
+  if (pose === 'sit' || pose === 'stretch') reach(-.35, .12, -.75, -.75);
   if (pose === 'rest') {
     reach(-.75, .22, -.75, -.75);
     const p = soft(-.5, -.16, -.4, 1, .32, .85, '#efb552', .12, { to: held, id: 'p' + slot + 'pillow' });
@@ -215,6 +216,10 @@ export function person(slot, look, pose, atDesk = false) {
     reach(-.55, .1, -1.35, -.75);
     prop(new T.BoxGeometry(.36, .58, .07), '#7fc4dc', [0, .6, .86], 'phone').rotation.x = -.35;
   }
+  const bowl = () => {
+    prop(new T.CylinderGeometry(.42, .24, .32, 9), '#c85a4a', [.05, .36, .78], 'bowl');
+    prop(new T.IcosahedronGeometry(.36, 1).scale(1, .5, 1), '#fff6e4', [.05, .5, .78], 'rice');
+  };
   if (pose === 'eat') {
     reach(-.55, .1, -.9, -.6);
     bowl();
@@ -222,11 +227,7 @@ export function person(slot, look, pose, atDesk = false) {
     spoon.rotation.z = .5;
   }
 
-  const bowl = () => {
-    prop(new T.CylinderGeometry(.42, .24, .32, 9), '#c85a4a', [.05, .36, .78], 'bowl');
-    prop(new T.IcosahedronGeometry(.36, 1).scale(1, .5, 1), '#fff6e4', [.05, .5, .78], 'rice');
-  };
-  if (pose === 'stand' || pose === 'walk') reach(0, .16, -.2, -.1);
+  if (pose === 'walk') reach(0, .16, -.2, -.1);
   if (pose === 'carry') { reach(-.55, .1, -.9, -.6); bowl(); }
   if (pose === 'warm') reach(-1.15, .1, -.35, -.2);
   if (pose === 'tune') { reach(0, .16, -.2, -.1); arms[1].upper.rotation.set(-1.3, 0, -.1); arms[1].lower.rotation.x = -.3; }
@@ -237,9 +238,11 @@ export function person(slot, look, pose, atDesk = false) {
       prop(new T.BoxGeometry(.38, .07, .52), '#fff6e4', [s * .2, .62, .77], 'page' + s).rotation.set(.6, 0, s * .22);
     }
   }
-  if (pose === 'drink') {
-    reach(-1.5, 0, -.7, -.6);
-    prop(new T.CylinderGeometry(.23, .19, .38, 8), slot ? '#c85a4a' : '#5f8fa8', [0, 1.2, 1.02], 'mug').rotation.x = -.5;
+  const drinking = pose === 'drink' || pose === 'sip';
+  let mug;
+  if (drinking) {
+    held.position.set(0, 0, 0);
+    mug = prop(new T.CylinderGeometry(.23, .19, .38, 8), slot ? '#c85a4a' : '#5f8fa8', [0, 1.2, 1.02], 'mug', { own: true });
   }
   let ladle;
   if (pose === 'cook') {
@@ -278,9 +281,17 @@ export function person(slot, look, pose, atDesk = false) {
       });
       body.position.y = .92 - Math.abs(step) * .1;
     }
+    if (drinking) { // two sips
+      const lift = Math.min(1, Math.abs(Math.sin(t * TURN)) * 1.5);
+      reach(-.7 - lift * .8, 0, -.9 + lift * .2, -.6);
+      mug.position.set(0, .5 + lift * .7, .9 + lift * .12);
+      mug.rotation.x = lift * -.5;
+      eyes.shut = lift > .9;
+    }
+    if (pose === 'stretch') { const up = Math.min(1, Math.max(0, b * 2 - .6)); reach(-.35 + up * .15, .12 + up * 2, -.75 + up * .7, -.75 + up * 1.05); }
     if (ladle) ladle.position.x = -.45 + Math.round(b * 2) * .06;
     for (const { ribbon, rest } of ribbons) ribbon.rotation.z = rest + Math.round(b * 2) * .05;
-    eyes.shut = pose === 'drink' || pose === 'rest' || pose === 'eat' || (t > .45 && t < .5);
+    if (!drinking) eyes.shut = pose === 'rest' || pose === 'eat' || (t > .45 && t < .5);
   }
   move(0);
   joinParts(root);
