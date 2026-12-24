@@ -143,6 +143,7 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
 .look-panel { display: flex; flex-wrap: wrap; gap: 12px 20px; justify-content: center; margin: -8px 0 16px; padding: 12px; border: 1px solid #49392e; border-radius: 14px; background: #25211d; }
 .look-panel[hidden] { display: none; }
 .look-row { display: flex; gap: 8px; align-items: center; }
+.look-row[hidden] { display: none; }
 #look-panel { display: grid; margin: 0; gap: 10px; }
 #look-panel[hidden] { display: none; }
 #look-panel .look-row { align-items: start; }

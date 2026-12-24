@@ -31,6 +31,8 @@ const strings = {
     welcomeHint: '把你的链接发给朋友，朋友打开后你们就会在同一个房间。也可以先自己专注。',
     myLook: '我的形象', lookAria: '选择你的形象', lookDone: '完成',
     lookSlot: '形象', slot0: '本人', slot1: 'Wander',
+    lookKept: '原来的', keptN: n => '这部设备 ' + n, keptRemove: '不用留了', keptConfirm: '不再保留这部设备原来的形象？删除后找不回来。',
+    keptTold: '这部设备原来的形象还留着，在「我的形象」里可以换回来。',
     lookPreset: '现成造型', black: '黑猫', white: '白猫', wander: 'Wander',
     lookHair: '发型', buzz: '寸头', short: '短发', long: '长发', messy: '蓬松',
     lookHairColour: '发色', hair0: '黑色头发', hair1: '深棕色头发', hair2: '棕色头发', hair3: '灰棕色头发', hair4: '金色头发', hair5: '紫色头发',
@@ -75,6 +77,8 @@ const strings = {
     welcomeHint: 'Send your link to a friend. When they open it, you two share a room. You can also start focusing on your own.',
     myLook: 'My look', lookAria: 'Choose your look', lookDone: 'Done',
     lookSlot: 'Look', slot0: 'Me', slot1: 'Wander',
+    lookKept: 'Earlier', keptN: n => 'This device ' + n, keptRemove: 'Don\'t keep', keptConfirm: 'Stop keeping this device\'s earlier looks? This can\'t be undone.',
+    keptTold: 'This device\'s earlier look is kept. Find it under My look.',
     lookPreset: 'Start from', black: 'Black cat', white: 'White cat', wander: 'Wander',
     lookHair: 'Hair', buzz: 'Buzz cut', short: 'Short', long: 'Long', messy: 'Messy',
     lookHairColour: 'Hair colour', hair0: 'Black hair', hair1: 'Dark brown hair', hair2: 'Brown hair', hair3: 'Grey-brown hair', hair4: 'Blond hair', hair5: 'Purple hair',
@@ -167,6 +171,8 @@ function nextName(rooms) {
 const tokenKey = 'body-doubling:token';
 let token = null;
 try { token = localStorage.getItem(tokenKey); } catch {}
+// Another tab of this browser made or joined an account.
+addEventListener('storage', event => { if (event.key === tokenKey) token = event.newValue; });
 const roomStoreKey = path => 'body-doubling:' + path;
 
 // The identity this browser uses in a room, created on first need.
@@ -278,6 +284,34 @@ function storedLook() {
   try { return cleanSaved(JSON.parse(localStorage.getItem(lookKey))); } catch { return null; }
 }
 
+// Looks this device had before it joined another account. They wait in the look
+// editor, only on this device, until the person removes them.
+const keptLooksKey = 'body-doubling:kept-looks';
+function keptLooks() {
+  let kept;
+  try { kept = JSON.parse(localStorage.getItem(keptLooksKey)); } catch {}
+  return { told: kept?.told === true, looks: (Array.isArray(kept?.looks) ? kept.looks : []).map(cleanLook).filter(Boolean) };
+}
+function saveKeptLooks(kept) {
+  try {
+    if (kept.looks.length) localStorage.setItem(keptLooksKey, JSON.stringify(kept));
+    else localStorage.removeItem(keptLooksKey);
+  } catch {}
+}
+const sameLook = (a, b) => JSON.stringify(cleanLook(a)) === JSON.stringify(cleanLook(b));
+// Ready-made looks are always one tap away, so they are not worth keeping.
+function keepLooks(saved) {
+  const { looks } = keptLooks();
+  for (const look of [cleanLook(saved), saved.other]) {
+    if (look && ![...Object.values(presets), ...looks].some(known => sameLook(known, look))) looks.push(look);
+  }
+  saveKeptLooks({ told: false, looks });
+}
+function forgetSyncedLooks() {
+  const saved = storedLook(), kept = keptLooks();
+  saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !sameLook(look, saved) && !sameLook(look, saved?.other)) });
+}
+
 function pushLook(look) {
   if (token && look) quietly(api('/api/me/look', { method: 'PUT', body: look }));
 }
@@ -287,6 +321,7 @@ function pushName(name) {
 }
 
 // Pull the account's rooms and name; the account wins for rooms it knows.
+// Returns true once this browser holds what the account has.
 async function syncAccount() {
   if (!token) return;
   let data;
@@ -335,12 +370,35 @@ async function syncAccount() {
   } else if (myName) {
     pushName(myName);
   }
+  return true;
 }
 
 let accountsOn = false;
 const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
   .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); })
   .catch(() => {});
+
+// Gives this browser an account of its own, with everything it has so far. Two
+// tabs opened together must not make one each, so they take turns.
+async function ensureAccount() {
+  await configReady;
+  if (token || !accountsOn) return;
+  const create = async () => {
+    try { token = localStorage.getItem(tokenKey); } catch {}
+    if (token) return;
+    const everything = () => ({ name: myName, rooms: loadRooms().map(roomPayload), self: selfId(), look: storedLook() });
+    const sent = everything();
+    const response = await api('/api/account', { method: 'POST', body: sent, auth: false });
+    if (!response.ok) throw new Error(response.status);
+    setToken((await response.json()).token);
+    // Whatever changed while the account was being made.
+    const now = everything(), changed = key => JSON.stringify(now[key]) !== JSON.stringify(sent[key]);
+    if (changed('name')) pushName(now.name);
+    if (changed('look')) pushLook(now.look);
+    if (changed('rooms')) for (const room of loadRooms()) pushRoom(room);
+  };
+  await (navigator.locks ? navigator.locks.request('nearo-account', create) : create());
+}
 
 function showOnly(view) {
   for (const id of ['room-view', 'rooms-view', 'pair-view', 'link-view']) document.getElementById(id).hidden = id !== view;
@@ -359,11 +417,13 @@ async function showPairClaim() {
     submit.disabled = true;
     status.textContent = t('linking');
     try {
-      const rooms = loadRooms().map(roomPayload);
-      const response = await api('/api/pair/claim', { method: 'POST', body: { code, rooms }, auth: false });
+      const rooms = loadRooms().map(roomPayload), before = storedLook();
+      const response = await api('/api/pair/claim', { method: 'POST', body: { code, rooms, self: selfId() } });
       if (response.ok) {
+        // Kept first: the account's look replaces this device's as soon as it syncs.
+        if (before) keepLooks(before);
         setToken((await response.json()).token);
-        await syncAccount();
+        if (await syncAccount()) forgetSyncedLooks();
         location.replace('/?list');
         return;
       }
@@ -417,12 +477,7 @@ function setupLinkDevice() {
     message.textContent = t('linking');
     expiry.textContent = '';
     try {
-      if (!token) {
-        const rooms = loadRooms().map(roomPayload);
-        const response = await api('/api/account', { method: 'POST', body: { name: myName, rooms, self: selfId(), look: storedLook() }, auth: false });
-        if (!response.ok) throw new Error(response.status);
-        setToken((await response.json()).token);
-      }
+      await ensureAccount();
       const response = await api('/api/pair', { method: 'POST' });
       if (response.status === 401) setToken(null);
       if (!response.ok) throw new Error(response.status);
@@ -539,12 +594,7 @@ if (/^\/f\/[a-f0-9]{16}$/.test(location.pathname)) {
   const say = key => { message.dataset.i18n = key; message.textContent = t(key); };
   say('opening');
   try {
-    const response = await fetch('/api/friend', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ self: selfId(), friend: location.pathname.slice(3) }),
-      signal: AbortSignal.timeout(8000),
-    });
+    const response = await api('/api/friend', { method: 'POST', body: { self: selfId(), friend: location.pathname.slice(3) } });
     if (!response.ok) throw new Error(response.status);
     const data = await response.json();
     if (data.code) location.replace('/r/' + data.code);
@@ -597,6 +647,7 @@ if (location.pathname === '/') {
 function showRoomList(rooms) {
   showOnly('rooms-view');
   setupLinkDevice();
+  if (rooms.length) ensureAccount().catch(() => {});
   const setTitle = () => { document.title = t('myRooms') + ' · ' + t('title'); };
   setTitle();
   const list = document.getElementById('room-list');
@@ -721,7 +772,8 @@ let lastFriendName = () => '';
   room.last = Date.now();
   saveRooms(rooms);
   roomIdentity(room.path);
-  pushRoom(room);
+  // Pushed again even when another tab made the account: its list may not have this room yet.
+  ensureAccount().then(() => pushRoom(room), () => {}); // without an account: next time, then
   try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
 
   const nameInput = document.getElementById('room-name');
@@ -1165,6 +1217,28 @@ const lookButtons = lookRows.flatMap(([part, label, choices]) => {
     return { button, part, value };
   });
 });
+// Looks this device had before joining the account. Tapping one swaps it with
+// the look being worn, so neither is lost.
+const keptRow = document.createElement('div');
+keptRow.className = 'look-row';
+keptRow.id = 'kept-looks';
+keptRow.setAttribute('role', 'group');
+keptRow.dataset.i18nLabel = 'lookKept';
+lookPanel.querySelector('.look-row').after(keptRow); // under the two looks
+function showKeptLooks() {
+  const { looks } = keptLooks();
+  keptRow.hidden = !looks.length;
+  const title = Object.assign(document.createElement('span'), { className: 'look-title', textContent: t('lookKept') });
+  const list = Object.assign(document.createElement('div'), { className: 'look-choices' });
+  list.append(...looks.map((look, i) => {
+    const button = Object.assign(document.createElement('button'), { className: 'subtle small', textContent: t('keptN', i + 1) });
+    button.dataset.kept = i;
+    return button;
+  }), Object.assign(document.createElement('button'), { className: 'subtle small', id: 'kept-remove', textContent: t('keptRemove') }));
+  keptRow.replaceChildren(title, list);
+}
+langListeners.push(showKeptLooks);
+showKeptLooks();
 applyStatic();
 
 const wearing = () => myLook ?? seatDefaults[seat].look;
@@ -1187,22 +1261,43 @@ function dress(open) {
 }
 byId('look').addEventListener('click', () => dress(lookPanel.hidden));
 byId('look-done').addEventListener('click', () => { dress(false); byId('look').focus(); });
+keptRow.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const kept = keptLooks();
+  if (button.id === 'kept-remove') {
+    if (!confirm(t('keptConfirm'))) return;
+    saveKeptLooks({ ...kept, looks: [] });
+    showKeptLooks();
+    return byId('look-done').focus();
+  }
+  const i = Number(button.dataset.kept), look = kept.looks[i];
+  if (!look) return;
+  kept.looks[i] = cleanLook(wearing());
+  saveKeptLooks(kept);
+  wear({ ...look, slot: savedLooks?.slot ?? 0, other: savedLooks?.other ?? null });
+});
 lookPanel.addEventListener('click', event => {
   const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
   if (!choice) return;
   const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
   const look = wearing();
-  if (part === 'slot') savedLooks = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
-  else if (part === 'preset') savedLooks = { ...presets[value], slot, other };
-  else if (part === 'extras') savedLooks = { ...look, extras: extras.filter(name => look.extras.includes(name) !== (name === value)), slot, other };
-  else savedLooks = { ...look, [part]: value, slot, other };
+  let next;
+  if (part === 'slot') next = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
+  else if (part === 'preset') next = { ...presets[value], slot, other };
+  else if (part === 'extras') next = { ...look, extras: extras.filter(name => look.extras.includes(name) !== (name === value)), slot, other };
+  else next = { ...look, [part]: value, slot, other };
+  wear(next);
+});
+function wear(next) {
+  savedLooks = next;
   myLook = cleanLook(savedLooks);
   try { localStorage.setItem(lookKey, JSON.stringify(savedLooks)); } catch {}
   pushLook(savedLooks);
   publish();
   render();
   showLookChoice();
-});
+}
 
 function connect() {
   const url = new URL(location.pathname, location.href);
@@ -1322,5 +1417,12 @@ langListeners.push(() => {
   render();
 });
 render();
+{
+  const kept = keptLooks();
+  if (kept.looks.length && !kept.told) {
+    showNotice('keptTold');
+    saveKeptLooks({ ...kept, told: true });
+  }
+}
 setInterval(render, 250);
 connect();
