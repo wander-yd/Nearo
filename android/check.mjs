@@ -194,9 +194,10 @@ try {
   try { shot('failed'); } catch {}
   try { console.log('page:', await page.run(`location.href + ' | ' + document.body.innerText.slice(0, 600)`)); } catch {}
   try { console.log(adb('logcat', '-d').split('\n').filter(line => /nearo|PackageInstaller|AndroidRuntime/i.test(line)).slice(-120).join('\n')); } catch {}
-  throw error;
+  process.exitCode = 1;
 } finally {
   page?.close();
-  await server.stop();
+  await Promise.race([server.stop(), sleep(5000)]);
   app.remove();
+  process.exit();
 }
