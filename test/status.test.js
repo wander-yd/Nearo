@@ -93,6 +93,37 @@ test('your own words and emoji reach the friend, the room list and your next vis
   await until(b, 'in the room list', () => document.querySelector('#room-list .presence')?.textContent === '小明 在线 · 画 <b>小屋</b>');
 });
 
+test('the bubble shows the words for a moment, then its icon, and stays off the things on the walls', async () => {
+  const a = await user();
+  await a.goto(server.url + roomPath());
+  await roomReady(a);
+  const seat = await mySeat(a), bubble = `#seat${seat}-scene .bubble`;
+  assert.equal(await a.isVisible(bubble), false, 'just being here needs none');
+  await pick(a, 'rest');
+  await a.waitForSelector(bubble + '-label:visible');
+  assert.equal(await a.textContent(bubble + '-label'), '休息');
+  await a.waitForSelector(bubble + '-label', { state: 'hidden' });
+  assert.ok(await a.isVisible(bubble + '-emoji'));
+
+  await openPanel(a, 'status');
+  await a.click('#status-tab-own');
+  await a.click('#own-new');
+  await a.fill('#own-words', 'qwerty'); // no emoji fits, so it gets 💬 and keeps its words
+  await a.press('#own-words', 'Enter');
+  await statusIs(a, seat, 'qwerty');
+  await a.waitForTimeout(5600);
+  assert.ok(await a.isVisible(bubble + '-words'));
+  assert.equal(await a.isVisible(bubble + '-emoji'), false);
+  await closePanel(a);
+  await a.waitForTimeout(700); // the room moves back down
+  const covered = await a.evaluate(at => {
+    const box = document.querySelector(at).getBoundingClientRect();
+    return [...document.querySelectorAll('[data-object]')].map(el => [el.dataset.object, el.getBoundingClientRect()])
+      .filter(([, el]) => el.width && box.left < el.right && box.right > el.left && box.top < el.bottom && box.bottom > el.top).map(([name]) => name);
+  }, bubble);
+  assert.deepEqual(covered, []);
+});
+
 test('own statuses are cleaned: 20 characters, one emoji, nothing else', () => {
   assert.deepEqual(cleanCustom({ words: ' a\nb ' + 'x'.repeat(40), emoji: 'hello 👩‍👩‍👧 🎨' }), { words: 'a b ' + 'x'.repeat(16), emoji: '👩‍👩‍👧' });
   assert.deepEqual(cleanCustom({ words: 'reading', emoji: 'no' }), { words: 'reading', emoji: '💬' });

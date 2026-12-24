@@ -193,7 +193,7 @@ test('a cat keeps you company while the friend is away, and follows your state',
   const b = await user();
   await b.goto(server.url + path);
   await until(a, 'cat leaves', i => !('pet' in document.getElementById('seat' + i + '-scene').dataset), 1 - seat);
-  assert.ok(await a.isVisible('#seat' + (1 - seat) + '-scene .bubble'));
+  assert.equal(await a.isVisible('#seat' + (1 - seat) + '-scene .bubble'), false, 'just being here needs no bubble');
   await b.close();
   await petOn(1 - seat, 'break');
 });

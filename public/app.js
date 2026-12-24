@@ -6,6 +6,7 @@ import { mountLookPanel, pets } from '/look-panel.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
 import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
+import { createBubbles } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
@@ -1183,7 +1184,7 @@ function hearTime(state, now) {
   else nextRound();
 }
 
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing });
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
   setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
@@ -1217,12 +1218,9 @@ const seats = [0, 1].map(index => ({
   status: byId('seat' + index + '-status'),
   left: byId('seat' + index + '-left'),
   hit: byId('seat' + index + '-scene').querySelector('.hit'),
-  tag: byId('seat' + index + '-scene').querySelector('.bubble-name'),
-  bubble: byId('seat' + index + '-scene').querySelector('.bubble-emoji'),
-  words: byId('seat' + index + '-scene').querySelector('.bubble-words'),
-  later: byId('seat' + index + '-scene').querySelector('.bubble-later'),
   sub: byId('seat' + index + '-sub'),
 }));
+const bubbles = createBubbles(stage, seats.map(({ scene }) => scene));
 // ---- The light, the weather and time of day outside, and the radio. Only on this device.
 const airKey = 'body-doubling:air';
 const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'], radio: radios };
@@ -1276,17 +1274,15 @@ function updateScene(lampOn) {
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
 // status matters only while idle: a running timer or break shows instead.
-function updateSeat(index, { name, tag, state, status, time = '', later = false }) {
-  const { scene, hit, name: nameEl, status: statusEl, left, bubble, words } = seats[index];
+function updateSeat(index, { name, state, status, time = '', later = false }) {
+  const { scene, hit, name: nameEl, status: statusEl, left } = seats[index];
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
   shown[index] = { pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? poses.rest : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
   const drinking = Date.now() < drinksUntil[index];
-  setText(bubble, drinking ? '🥤' : idle ? status.emoji : bubbleFor[state]);
-  setText(seats[index].tag, tag);
-  setText(words, idle && !drinking ? status.words : '');
-  seats[index].later.hidden = !later;
+  bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: bubbleFor[state], label: t(state), later }
+    : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.text, later }); // just being here needs no bubble
   const text = (idle ? status.text : t(state)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
   setText(statusEl, text);
@@ -1302,17 +1298,14 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
 // If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, hit, name, tag, status, left, bubble, words, later, sub, seat: card } = seats[index];
+  const { scene, hit, name, status, left, sub, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
   const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
   if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
   shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
   const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
-  setText(tag, offline);
-  setText(bubble, said ? plan.emoji : '');
-  setText(words, said ? plan.words : '');
-  later.hidden = true;
+  bubbles.say(index, said ? { emoji: plan.emoji, words: plan.words } : {});
   const petName = t(myPet() === 'cat' ? 'pet' : 'capybara');
   setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
@@ -1336,15 +1329,6 @@ function showAsk(friendHere, friendName) {
   setText(askPair, asks.length ? t('someoneWants') : '+ ' + invite);
   const { scene } = seats[1 - seat];
   if (askPair.parentNode !== scene) scene.append(askPair);
-}
-
-// Both in one corner of the room: lean the two name tags apart so neither is covered.
-function spreadTags() {
-  const [a, b] = seats.map(({ scene }) => ({ at: scene.getBoundingClientRect(), tag: scene.querySelector('.bubble') }));
-  const close = Math.abs(a.at.left - b.at.left) < (a.tag.offsetWidth + b.tag.offsetWidth) / 2 + 4
-    && Math.abs(a.at.top - b.at.top) < Math.max(a.tag.offsetHeight, b.tag.offsetHeight) + 4;
-  seats[0].scene.dataset.lean = !close ? '' : a.at.left <= b.at.left ? 'left' : 'right';
-  seats[1].scene.dataset.lean = !close ? '' : a.at.left <= b.at.left ? 'right' : 'left';
 }
 
 // In the room a new version waits while you focus or use the mini window.
@@ -1378,14 +1362,14 @@ function render() {
   // Only you see how long. Time spent in a focus and its break does not count.
   const since = Math.max(myStatus.since, overAt(turn));
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
-  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), tag: t('you'), state, status: mine, time: myTime });
+  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, time: myTime });
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' && !friend.up ? clock(friend.end - now) : '';
   const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
   const friendText = friendHere
-    ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
+    ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
   // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
   if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet(), asleep: false, plans: '', visiting: friendHere };
@@ -1412,8 +1396,8 @@ function render() {
   updateWavable(friendHere && friend.online);
   phase.hidden = !together.hidden;
   updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
-  spreadTags();
   photos.float(seats[1 - seat].scene, seats[seat].scene);
+  bubbles.place();
   if (openCard >= 0) placeCard();
 }
 
@@ -1468,7 +1452,7 @@ let openCard = -1;
 function placeCard() {
   const { seat: card, scene, hit } = seats[openCard], home = stage.getBoundingClientRect();
   const body = hit.getBoundingClientRect(), tag = scene.querySelector('.bubble').getBoundingClientRect();
-  const top = (tag.height ? tag.top : body.top) - home.top - card.offsetHeight - 8, half = card.offsetWidth / 2 + 8;
+  const top = (tag.height ? Math.min(tag.top, body.top) : body.top) - home.top - card.offsetHeight - 8, half = card.offsetWidth / 2 + 8;
   card.style.left = Math.max(half, Math.min(home.width - half, body.left + body.width / 2 - home.left)) + 'px';
   // No room above: go below, so the card never covers a face.
   card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 8)) + 'px';
