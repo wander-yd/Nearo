@@ -98,6 +98,19 @@ test('a page that opens starts with the timer from the desktop, unless something
   assert.ok(!page.heard.some(m => m.type === 'set'));
 });
 
+test('the length of the break and counting up reach the other device, and stay when an older program only picks a status', async () => {
+  const path = roomPath(), me = hex32(), minute = 60_000, now = Date.now();
+  const page = await enter(path, me), desk = await enter(path, me, true);
+  const turn = ({ end, up, rest }) => ({ end, up, rest });
+  const up = { end: now + 240 * minute, up: now, rest: 5 * minute }, long = { end: now + 50 * minute, up: 0, rest: 10 * minute };
+  page.say({ ...state('here'), ...up, ago: 0 });
+  assert.deepEqual(turn((await desk.wait('counting up', m => m.me?.up)).me), up);
+  desk.say({ ...state('here'), ...long });
+  assert.deepEqual(turn(await page.wait('50 and 10', m => m.type === 'set' && !m.up)), long);
+  desk.say(state('eat', long.end));
+  assert.deepEqual(turn(await page.wait('eating', m => m.type === 'set' && m.status === 'eat')), long);
+});
+
 test('a phone that locks during a focus still counts as away', async () => {
   const path = roomPath(), me = hex32();
   const friend = await enter(path, hex32()), desk = await enter(path, me, true), phone = await enter(path, me, false, true);

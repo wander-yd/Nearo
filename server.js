@@ -9,8 +9,8 @@ import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
+import { cleanTurn } from './public/turns.js';
 
-const duration = 25 * 60 * 1000;
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
 const linkPattern = /^\/f\/[a-f0-9]{16}$/;
@@ -33,6 +33,8 @@ const sources = Object.entries({
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
+  '/turns.js': ['turns.js', 'text/javascript'],
+  '/focus-panel.js': ['focus-panel.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
   '/album.js': ['album.js', 'text/javascript'],
   '/photos.js': ['photos.js', 'text/javascript'],
@@ -86,6 +88,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
+const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest });
 const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -102,7 +105,7 @@ function roomStatus(query) {
       if (id === self) continue;
       if (!devices(person).length && !(person.away && person.end > now)) continue;
       if (!found || (devices(person).length && !found.online)) {
-        found = { end: person.end, away: Boolean(person.away), online: devices(person).length > 0, name: person.name ?? '', ...statusOf(person) };
+        found = { ...turnOf(person), away: Boolean(person.away), online: devices(person).length > 0, name: person.name ?? '', ...statusOf(person) };
       }
     }
     result[code] = found;
@@ -638,13 +641,13 @@ function broadcast(room) {
       seat: person.seat,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: devices(friend).length > 0, name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: devices(friend).length > 0, name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
         : null,
       left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
     if (person.ws) send(person.ws, news);
     // The desktop shows what they chose on the page, so it also hears about themselves.
-    if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), end: person.end, name: person.name ?? '', look: person.look ?? null, later: person.later !== false, ...statusOf(person) } });
+    if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, ...statusOf(person) } });
   }
 }
 
@@ -721,7 +724,7 @@ function join(ws, code, id, phone, account, closed, desk) {
   ws.on('error', () => ws.terminate());
   ws.on('pong', () => { ws.alive = true; });
   // What was chosen on the desktop goes to the page, and a page that opens meanwhile starts with it.
-  const tellPage = () => { if (person.ws) send(person.ws, { type: 'set', end: person.end, ...statusOf(person) }); };
+  const tellPage = () => { if (person.ws) send(person.ws, { type: 'set', ...turnOf(person), ...statusOf(person) }); };
   let follows = !desk && Boolean(person.desk) && person.status !== undefined;
   ws.on('message', bytes => {
     if (person[place] !== ws) return;
@@ -739,11 +742,14 @@ function join(ws, code, id, phone, account, closed, desk) {
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
       return;
     }
-    const { end, away = false, name, look, status, custom, later, ago } = message ?? {};
-    if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
+    const { away = false, name, look, status, custom, later, ago } = message ?? {};
+    const turn = cleanTurn(message, Date.now());
+    if (!turn) return;
     if (typeof away !== 'boolean') return;
     if (desk) {
-      Object.assign(person, { end, status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
+      // A program from before the rhythms sends only the end, which may be of a turn that it did not start.
+      if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
+      Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
       person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
       if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(look) });
       tellPage();
@@ -757,7 +763,7 @@ function join(ws, code, id, phone, account, closed, desk) {
     const older = !(Number.isSafeInteger(ago) && ago >= 0) || Date.now() - ago < (person.changed ?? 0);
     if (follows && older) tellPage();
     else {
-      person.end = end;
+      Object.assign(person, turn);
       person.status = cleanStatus(status, custom);
       person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
       person.changed = Date.now();

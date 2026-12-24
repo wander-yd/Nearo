@@ -77,7 +77,7 @@ static void layOut(ID2D1RenderTarget *ink) {
     return;
   }
   bool both = matePresent && mate.online, ready = linked == ONLINE;
-  Timer mine = timerOf(me.end);
+  Timer mine = timerOf(me);
   back(telling() ? 188.f : 160.f);
   if (telling()) { pen.text(news, row(P, W - P, 22), 13, 0xf0b878, true, true); y += 28; }
 

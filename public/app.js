@@ -4,6 +4,8 @@ import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
 import { mountLookPanel, pets } from '/look-panel.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
+import { mountFocusPanel } from '/focus-panel.js';
+import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
@@ -107,7 +109,7 @@ function roomIdentity(path) {
   try { saved = JSON.parse(localStorage.getItem(roomStoreKey(path))); } catch {}
   if (/^[a-f0-9]{32}$/.test(saved?.id ?? '')) return saved.id;
   const id = hex(16);
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...saved, id, end: saved?.end ?? 0 })); } catch {}
   return id;
 }
 
@@ -115,7 +117,7 @@ function setRoomIdentity(path, id) {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(roomStoreKey(path))); } catch {}
   if (saved?.id === id) return;
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...saved, id, end: saved?.end ?? 0 })); } catch {}
 }
 
 // One private id per person. It never appears in a link: the server turns it
@@ -787,15 +789,6 @@ if (location.pathname === '/pair' || location.pathname === '/google') {
 }
 await syncAccount();
 
-const duration = 25 * 60_000;
-const breakLength = 5 * 60_000;
-
-function stateFor(deadline, now) {
-  if (!deadline) return 'idle';
-  if (deadline > now) return 'focus';
-  return now - deadline < breakLength ? 'break' : 'idle';
-}
-
 // ---- Statuses: what someone is doing while no timer runs.
 const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
@@ -821,6 +814,8 @@ function clock(ms) {
   return [Math.floor(seconds / 60), seconds % 60]
     .map(part => String(part).padStart(2, '0')).join(':');
 }
+
+const shortTime = moment => new Date(moment).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 function goToNewRoom() {
   location.href = '/r/' + hex(12);
@@ -995,7 +990,7 @@ function showRoomList(all) {
       view.presence.hidden = !status;
       let text = t('nobody'), remaining = '';
       if (other) {
-        const state = stateFor(other.end, now);
+        const state = stateOf(other, now);
         if (other.away && state === 'focus') text = t('phone');
         else {
           text = other.name ? t('namedHere', other.name) : t('someone');
@@ -1003,7 +998,7 @@ function showRoomList(all) {
           if (state !== 'idle') text += ' · ' + t(state);
           else if (status.kind !== 'here') text += ' · ' + status.text;
         }
-        if (state === 'focus') remaining = clock(other.end - now);
+        if (state === 'focus' && !other.up) remaining = clock(other.end - now);
       }
       view.item.classList.toggle('online', Boolean(other));
       setText(view.label, text);
@@ -1127,7 +1122,7 @@ const byId = id => document.getElementById(id) ?? stage.querySelector('#' + id);
 const timer = byId('timer');
 const wall = byId('wall');
 const phase = byId('phase'); // kept: byId cannot find it while the stage is in the mini window
-const start = byId('start');
+const start = byId('start'), more = byId('more'), undo = byId('undo');
 const notice = byId('notice');
 const join = byId('join');
 const together = byId('together');
@@ -1137,7 +1132,8 @@ const roomKey = 'body-doubling:' + location.pathname;
 let saved;
 try { saved = JSON.parse(localStorage.getItem(roomKey)); } catch {}
 const id = saved?.id ?? hex(16);
-let end = saved?.end ?? 0;
+let turn = cleanTurn(saved, Date.now()) ?? noTurn;
+let again = saved?.again === true; // after its break, the next round starts by itself
 let friend = null;
 let seat = 0;
 let ws;
@@ -1173,15 +1169,18 @@ function hearDoing(index, what, before) {
   else if (before === 'walk' && ['sit', 'rest', 'eat', 'phone', 'laptop'].includes(what)) sounds.action('sit');
 }
 // Rings when a focus or a break ran out by itself, not when someone ended it.
-let heard = { end, state: null };
+let heard = { end: turn.end, state: null };
 function hearTime(state, now) {
   const was = heard;
-  heard = { end, state };
+  heard = { end: turn.end, state };
   sounds.setFocus(state === 'focus');
-  alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? end : end + breakLength);
-  if (!was.state || was.state === state || was.end !== end) return;
-  const over = state === 'break' ? end : end + breakLength;
+  alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? turn.end : overAt(turn));
+  if (!was.state || was.state === state || was.end !== turn.end) return;
+  const over = state === 'break' ? turn.end : overAt(turn);
   if (now - over < 90_000) sounds.alert(state === 'break' ? 'end' : 'back'); // later than that, it is old news
+  else return;
+  if (state === 'break') stir(); // shows the buttons of the break
+  else nextRound();
 }
 
 const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing });
@@ -1282,7 +1281,7 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
+  shown[index] = { pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? poses.rest : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
   const drinking = Date.now() < drinksUntil[index];
   setText(bubble, drinking ? '🥤' : idle ? status.emoji : bubbleFor[state]);
   setText(seats[index].tag, tag);
@@ -1354,8 +1353,8 @@ onNewVersion = version => { waitingVersion = version; };
 
 function render() {
   const now = Date.now();
-  const state = stateFor(end, now);
-  hearTime(state, now);
+  hearTime(stateOf(turn, now), now);
+  const state = stateOf(turn, now); // a next round may just have begun
   noteDay();
   dayWheel.keepUp();
   if (waitingVersion) {
@@ -1366,23 +1365,24 @@ function render() {
   stage.dataset.state = state;
   timer.hidden = state === 'idle';
   wall.hidden = state !== 'idle';
-  if (state !== 'idle') setText(timer, clock(state === 'focus' ? end - now : end + breakLength - now));
+  if (state !== 'idle') setText(timer, turn.up ? clock(now - turn.up) : clock((state === 'focus' ? turn.end : overAt(turn)) - now));
   else setText(wall, new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
   pressStatus(state === 'idle');
   offerPhoto(state === 'idle' && myStatus.kind === 'out');
-  setText(phase, state === 'idle' ? '' : t(state));
-  setText(byId('start-label'), t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
+  setText(phase, state === 'idle' ? '' : state === 'focus' && !turn.up ? t('until', shortTime(turn.end)) : t(state));
+  setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
+  more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
   setText(byId('now-emoji'), mine.emoji);
   setText(byId('now-label'), mine.kind === 'custom' ? mine.words : mine.text);
   // Only you see how long. Time spent in a focus and its break does not count.
-  const since = Math.max(myStatus.since, end ? end + breakLength : 0);
+  const since = Math.max(myStatus.since, overAt(turn));
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
   const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), tag: t('you'), state, status: mine, time: myTime });
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
-  const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
+  const friendLeft = friendState === 'focus' && !friend.up ? clock(friend.end - now) : '';
   const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
   const friendText = friendHere
     ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
@@ -1402,12 +1402,13 @@ function render() {
   if (friend) nameFromFriend(cleanName(friend.name));
   applyLook(seat, openSheet === lookPanel && lookChoices.hoodless ? { ...wearing(), hood: false } : myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
-  const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
+  const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && !friend.up && friend.end - now > 1000;
   if (join.hidden && canJoin) stir(); // a chance to join is worth showing the buttons for
   join.hidden = !canJoin;
   if (canJoin) setText(byId('join-left'), friendLeft);
+  focusPanel.keepUp(canJoin ? { name: friendName || t('friend'), end: friend.end } : null);
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
-    && friend.end > now && Math.abs(friend.end - end) < 1000);
+    && friend.end > now && !friend.up && !turn.up && Math.abs(friend.end - turn.end) < 1000);
   updateWavable(friendHere && friend.online);
   phase.hidden = !together.hidden;
   updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
@@ -1551,21 +1552,21 @@ async function syncWakeLock(focusing) {
 }
 
 function isAway() {
-  return isPhone && document.hidden && end > Date.now();
+  return isPhone && document.hidden && turn.end > Date.now();
 }
 
 // Their waves wait until their focus ends, because they asked for that.
-const friendWaits = now => Boolean(friend?.later) && stateFor(friend.end, now) === 'focus';
+const friendWaits = now => Boolean(friend?.later) && stateOf(friend, now) === 'focus';
 
 function friendStateAt(now) {
-  const state = stateFor(friend?.end, now);
+  const state = stateOf(friend, now);
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
 let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
 function publish() {
-  try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
+  try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
 }
 
 // ---- Your own status. It stays until you change it, also after a reload.
@@ -1639,7 +1640,7 @@ function drawOwn() {
     ownRow.insertAdjacentHTML('beforeend', '<button id="own-new" class="tile-new"><span class="tile-picture" aria-hidden="true">+</span><span class="label"></span></button>');
     ownRow.lastChild.lastChild.textContent = t('statusNew');
   }
-  pressStatus(stateFor(end, Date.now()) === 'idle');
+  pressStatus(stateOf(turn, Date.now()) === 'idle');
 }
 function pressStatus(idle) {
   for (const button of byId('status-pick').querySelectorAll('[data-status]')) {
@@ -1692,7 +1693,7 @@ drink.addEventListener('click', () => {
 function pickStatus(kind, custom = myStatus.custom) {
   choseAt = Date.now();
   const now = Date.now(), unchanged = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
-  if (stateFor(end, now) === 'break') end = 0; // picking a status ends the break
+  if (stateOf(turn, now) === 'break') turn = noTurn; // picking a status ends the break
   if (!unchanged) myStatus = { kind, since: now, custom };
   try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
   publish();
@@ -1748,7 +1749,7 @@ const seen = kind => {
   const kept = Object.hasOwn(seenBy, kind) ? seenBy[kind] : null;
   return { room: kept?.room !== false, time: kept?.time !== false, later: kind === 'focus' && kept?.later !== false };
 };
-const seenKind = () => (stateFor(end, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
+const seenKind = () => (stateOf(turn, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
 const plain = { box: byId('plain'), me: byId('plain-me'), mine: byId('plain-mine'), friend: byId('plain-friend'), theirs: byId('plain-theirs') };
 const seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], reactButton = document.querySelector('[data-see=now]'), reactText = byId('see-react');
 
@@ -1807,10 +1808,10 @@ function giveHeld(state) {
 const day = createDay();
 const ownDay = 'custom:'; // a status you wrote yourself is kept with its emoji and words
 // The break after a focus is rest, too.
-const timerAt = time => ({ focus: 'focus', break: 'rest', idle: null })[stateFor(end, time)];
+const timerAt = time => ({ focus: 'focus', break: 'rest', idle: null })[stateOf(turn, time)];
 function noteDay() {
   const { kind, custom } = myStatus;
-  day.note({ timerAt, turns: end ? [end, end + breakLength] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
+  day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
 const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
@@ -1927,12 +1928,14 @@ function connect() {
       friend = message.friend;
       gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
-      if (came && stateFor(end, Date.now()) !== 'focus') sounds.alert('came');
+      if (came && stateOf(turn, Date.now()) !== 'focus') sounds.alert('came');
       render();
     } else if (message.type === 'set') {
       // Chosen on the desktop program. Times are kept, so this page counts on from there.
       const { status } = message, custom = cleanCustom(message.custom), unchanged = status === myStatus.kind && (status !== 'custom' || same(custom, myStatus.custom));
-      end = message.end;
+      const next = cleanTurn(message, Date.now()) ?? noTurn;
+      if (next.end !== turn.end) again = false;
+      turn = next;
       if (!unchanged) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
       try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
       publish();
@@ -1963,23 +1966,71 @@ function connect() {
   });
 }
 
-start.addEventListener('click', () => {
-  const now = Date.now();
-  end = end > now ? now : now + duration;
-  choseAt = now;
+// ---- Starting and stopping. The panel behind the button is in focus-panel.js.
+// The day is noted before each change, so the time until now keeps its kind (noted: it just was).
+let undone = null, undoTimer = 0; // the focus you just stopped, for a few seconds
+function setTurn(next, goOn = false, noted = false) {
+  if (!noted) noteDay();
+  if (!next.end) { // back to what you were doing, counted from now
+    myStatus.since = Date.now();
+    try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+  }
+  turn = next;
+  again = goOn;
+  choseAt = Date.now();
+  undone = null;
+  undo.hidden = true;
   closeCard(false);
   publish();
   render();
-  if (isPhone && end > now) showNotice('hint');
-});
-
-join.addEventListener('click', () => {
-  if (!friend || friend.end <= Date.now()) return;
-  end = friend.end;
+}
+function begin(rhythm, onHour) {
+  noteDay();
+  setTurn(turnFor(rhythm, Date.now(), onHour), Boolean(focusPanel.again()), true);
+  closeSheet();
+  if (isPhone) showNotice('hint');
+}
+function joinFriend() {
+  if (!friend || friend.up || friend.end <= Date.now()) return;
+  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest });
+  closeSheet();
+}
+// Called while a break runs out by itself: publish() here, render() is under way.
+function nextRound() {
+  const round = again && focusPanel.again();
+  if (!round) return;
+  turn = turnFor(round[0], Date.now(), round[1]);
   choseAt = Date.now();
   publish();
-  render();
+}
+function stopFocus() {
+  const now = Date.now();
+  // Counting up ends when you say so, and then comes the break. Stopping a set
+  // length early, or a count of under a minute, is a stop, which a slip can undo.
+  if (turn.up && now - turn.up >= 60_000) return setTurn({ end: now, up: 0, rest: restAfter(now - turn.up) });
+  const before = { turn, again };
+  setTurn(noTurn);
+  undone = before;
+  undo.hidden = false;
+  stir();
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { undo.hidden = true; undone = null; }, 8000);
+}
+const focusPanel = mountFocusPanel(byId('focus-panel'), {
+  t, time: shortTime, begin, join: joinFriend,
+  resized() { if (openSheet?.id === 'focus-panel') stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px'); },
 });
+langListeners.push(() => focusPanel.draw());
+start.addEventListener('click', () => {
+  const state = stateOf(turn, Date.now()), round = again && focusPanel.again();
+  if (state === 'focus') stopFocus();
+  else if (state === 'idle') { if (openSheet?.id === 'focus-panel') closeSheet(true); else showSheet('focus', start); }
+  else if (round) begin(...round);
+  else setTurn(noTurn);
+});
+more.addEventListener('click', () => setTurn({ ...turn, end: Date.now() + 5 * 60_000 }, again));
+byId('undo-stop').addEventListener('click', () => { if (undone) setTurn(undone.turn, undone.again); });
+join.addEventListener('click', joinFriend);
 
 // ---- Pairing: the panel in the menu, and moving to another home when it changes.
 const pairingBody = byId('pairing-body'), pairingStatus = byId('pairing-status'), inviteLink = byId('invite-link');
@@ -2079,7 +2130,7 @@ function moveHome() {
   if (atHome && wasPaired && !pairing.pair) noteFor(unpairing ? 'unpaired' : 'alone');
   const path = homePath();
   roomIdentity(path);
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...JSON.parse(localStorage.getItem(roomStoreKey(path))), end })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...JSON.parse(localStorage.getItem(roomStoreKey(path))), ...turn, again })); } catch {}
   location.replace(path);
 }
 async function pairingChanged() {
@@ -2223,8 +2274,9 @@ function showSheet(name, from) {
     showAlbum();
     photos.fillGrid();
   }
+  if (name === 'focus') focusPanel.open();
   if (name === 'menu') showFocused();
-  stage.classList.toggle('airing', name === 'view' || name === 'status');
+  stage.classList.toggle('airing', ['view', 'status', 'focus'].includes(name));
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
 }

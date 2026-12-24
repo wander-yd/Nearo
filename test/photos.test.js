@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { cleanJpeg } from '../jpeg.js';
-import { launch, newUser, openPanel, output, pickStatus, roomReady, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, output, pickStatus, roomReady, startFocus, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run photo tests';
@@ -245,8 +245,7 @@ test('what the camera wrote never leaves the device, and other files are refused
 
 test('a photo waits until the focus is over', { skip }, async () => {
   const { a, b: { page } } = await atHome('10.7.0.8');
-  await page.click('#start');
-  await until(page, 'the focus', () => document.querySelector('#stage').dataset.state === 'focus');
+  await startFocus(page);
   await a.send();
   await page.waitForTimeout(700);
   assert.equal(await page.isVisible('#photo-new'), false);

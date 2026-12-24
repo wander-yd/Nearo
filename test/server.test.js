@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { copyApp, launch, newUser, roomPath, roomReady, startServer, until } from './helpers.js';
+import { copyApp, launch, newUser, roomPath, roomReady, startFocus, startServer, until } from './helpers.js';
 
 let server, browser;
 
@@ -49,7 +49,7 @@ test('open pages pick up a deploy: idle rooms at once, focusing rooms after focu
     await focusing.goto(copy.url + roomPath());
     await list.goto(copy.url + '/?list');
     await roomReady(focusing);
-    await focusing.click('#start');
+    await startFocus(focusing);
     const version = page => page.$eval('meta[name=nearo-version]', meta => meta.content);
     const old = await version(idle);
     for (const page of [idle, focusing, list]) await page.evaluate(() => { window.marker = true; });

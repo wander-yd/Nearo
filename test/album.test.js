@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { cleanAlbum } from '../public/album.js';
-import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, startServer, until } from './helpers.js';
+import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, startFocus, startServer, until } from './helpers.js';
 
 let server, browser;
 const folder = 'https://drive.google.com/drive/folders/1AbC_secret-Folder';
@@ -103,7 +103,7 @@ test('the first tap asks for the link, the next one opens the folder', async () 
 test('the link is never sent to the server or the friend', async () => {
   const path = roomPath(), page = await user(path), friend = await user(path);
   await save(page, folder);
-  await page.click('#start');
+  await startFocus(page);
   await page.click('#start');
   await page.reload();
   await roomReady(page);

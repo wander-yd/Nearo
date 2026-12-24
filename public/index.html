@@ -112,6 +112,7 @@
       <div id="my-menu" hidden><button id="drink" class="subtle"><span aria-hidden="true">🥤</span> <span data-i18n="drink">喝口水</span></button><button class="subtle" data-open="status" data-i18n="changeStatus">换状态</button><button class="subtle" data-open="look" data-i18n="myLook">我的形象</button></div>
       <div class="room-tools"><button id="turn-left" aria-label="向左转" data-i18n-label="turnLeft"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button><button id="near" aria-pressed="false" aria-label="近看" data-i18n-label="near"><svg class="i" aria-hidden="true"><use href="#i-near"/></svg></button><button id="turn-right" aria-label="向右转" data-i18n-label="turnRight"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
       <div id="old-room" hidden><span data-i18n="oldRoomNow"></span><button id="go-home" class="primary" hidden data-i18n="goHome">回家</button></div>
+      <div id="undo" role="status" hidden><span data-i18n="stopped"></span><button id="undo-stop" data-i18n="undo"></button></div>
       <button id="join" hidden><span data-i18n="join">加入朋友的番茄钟</span><span id="join-left" class="left" translate="no"></span></button>
       <div class="bar">
         <section class="clock" aria-label="专注计时器" data-i18n-label="timerAria">
@@ -122,7 +123,8 @@
         </section>
         <button id="now" class="nav" data-open="status" aria-controls="status-panel" aria-expanded="false"><span id="now-emoji" aria-hidden="true"></span><span id="now-label" class="label"></span></button>
         <button id="sound" class="nav" data-open="sound" aria-controls="sound-panel" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-music"/></svg><span class="label" data-i18n="sound">声音</span></button><button id="view" class="nav" data-open="view" aria-controls="view-panel" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-window"/></svg><span class="label" data-i18n="view">画面</span></button><button id="pip" class="nav" hidden><svg class="i" aria-hidden="true"><use href="#i-mini"/></svg><span class="label" data-i18n="pip">小窗</span></button><button id="menu" class="nav" data-open="menu" aria-controls="menu-panel" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg><span class="label" data-i18n="menu">菜单</span></button>
-        <button id="start" class="primary"><svg class="i play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg><svg class="i stop" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg><span id="start-label" class="label">开始专注</span></button>
+        <button id="more" class="subtle" hidden><span class="short" aria-hidden="true">+5</span><span class="label" data-i18n="fiveMore"></span></button>
+        <button id="start" class="primary"><svg class="i play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg><svg class="i skip" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l9 7-9 7zM16.500 5h2v14h-2z"/></svg><svg class="i stop" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg><span id="start-label" class="label">开始专注</span></button>
       </div>
       <section id="photo-view" role="dialog" aria-modal="true" data-i18n-label="photo" hidden>
         <img id="photo-picture" alt="">
@@ -144,6 +146,21 @@
           <div class="sheet-head"><button type="button" id="own-back" class="round" data-i18n-label="back"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="statusMine"></h2><button type="button" id="own-remove" class="round" data-i18n-label="statusRemove"><svg class="i" aria-hidden="true"><use href="#i-bin"/></svg></button></div>
           <div class="own-line"><span id="own-face" class="tile-picture doing" aria-hidden="true"></span><input id="own-words" data-i18n-label="ownWords" data-i18n-placeholder="ownWords" maxlength="20" autocomplete="off" enterkeyhint="done"><button class="primary" data-i18n-label="use"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button></div>
           <div class="emojis" translate="no"><button type="button" data-emoji="☕">☕</button><button type="button" data-emoji="🎨">🎨</button><button type="button" data-emoji="🎮">🎮</button><button type="button" data-emoji="🎵">🎵</button><button type="button" data-emoji="🏃">🏃</button><button type="button" data-emoji="🛁">🛁</button><button type="button" data-emoji="🧹">🧹</button><button type="button" data-emoji="📚">📚</button><button type="button" data-emoji="💤">💤</button><button type="button" data-emoji="🥲">🥲</button><button type="button" data-emoji="🥰">🥰</button><button type="button" data-emoji="🔥">🔥</button></div>
+        </form>
+      </section>
+      <section id="focus-panel" class="sheet" tabindex="-1" data-i18n-label="dayFocus" hidden>
+        <div data-focus="choose">
+          <div class="sheet-head"><h2 data-i18n="dayFocus"></h2><button class="round" data-close data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+          <button data-focus="friend" hidden><span aria-hidden="true">📖</span><span data-focus="friend-name"></span><span data-focus="left"></span></button>
+          <div data-focus="tiles" class="tiles" role="group" data-i18n-label="dayFocus" translate="no"></div>
+          <div class="focus-switches"><button data-focus="onHour" role="switch"><span data-i18n="onHour"></span><span class="switch" aria-hidden="true"></span></button><button data-focus="next" role="switch"><span data-i18n="autoNext"></span><span class="switch" aria-hidden="true"></span></button></div>
+          <button data-focus="go" class="primary"></button>
+        </div>
+        <form data-focus="own" hidden>
+          <div class="sheet-head"><button type="button" data-focus="back" class="round" data-i18n-label="back"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="ownRhythm"></h2></div>
+          <div class="step"><span data-i18n="dayFocus"></span><button type="button" data-step="focus-less" data-i18n-label="focusLess">−</button><output name="focus"></output><button type="button" data-step="focus-more" data-i18n-label="focusMore">+</button></div>
+          <div class="step"><span data-i18n="statusRest"></span><button type="button" data-step="rest-less" data-i18n-label="restLess">−</button><output name="rest"></output><button type="button" data-step="rest-more" data-i18n-label="restMore">+</button></div>
+          <button class="primary" data-i18n="keepRhythm"></button>
         </form>
       </section>
       <section id="view-panel" class="sheet" tabindex="-1" aria-label="画面设置" data-i18n-label="viewAria" hidden>
