@@ -265,26 +265,26 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     shape(new T.BoxGeometry(.38, .62, .04), '#a6e3f4', [0, 0, -.04], { to: cell, id: 'p' + slot + 'screen', flat: true });
     shape(new T.BoxGeometry(.16, .16, .03), '#22304a', [slot ? -.1 : .1, .22, .07], { to: cell, id: 'detail' });
   }
-  const bowl = () => { // ramen: broth, noodles, half an egg, a fish cake, seaweed and spring onion
+  const bowl = () => { // ramen: broth, noodles, half an egg, seaweed and spring onion; more than that turns to noise at this size
     const dish = group(held, [0, .3, .78]);
+    dish.scale.set(.78, .86, .78);
     dish.rotation.x = .16; // people look down at it, so let them see what is in it
     const add = (geometry, colour, at, name, options) => shape(geometry, colour, at, { to: dish, id: 'p' + slot + name, ...options });
-    add(new T.CylinderGeometry(.6, .3, .42, 12), '#c8453a', [0, 0, 0], 'bowl');
+    add(new T.CylinderGeometry(.6, .32, .5, 12), '#c8453a', [0, -.04, 0], 'bowl');
     add(new T.CylinderGeometry(.61, .59, .09, 12), '#fff6e4', [0, .2, 0], 'rim');
     add(new T.CylinderGeometry(.52, .52, .06, 12), '#d98a3a', [0, .24, 0], 'broth', { flat: true });
     for (const [x, z, size] of [[-.12, .12, .24], [.14, .02, .2], [-.02, -.12, .26]]) add(new T.TorusGeometry(size, .055, 4, 10), '#ffe08a', [x, .29, z], 'noodle').rotation.x = Math.PI / 2;
-    add(new T.IcosahedronGeometry(.17, 2).scale(1, .5, 1.15), '#fffaf0', [.3, .32, .16], 'egg');
-    add(new T.IcosahedronGeometry(.09, 1).scale(1, .5, 1), '#f59a2e', [.3, .4, .17], 'yolk', { flat: true });
-    add(new T.CylinderGeometry(.15, .15, .06, 8), '#ffffff', [-.05, .34, .36], 'cake');
-    add(new T.BoxGeometry(.1, .04, .1), '#f07a9a', [-.05, .39, .36], '', { id: 'detail' });
+    add(new T.IcosahedronGeometry(.22, 2).scale(1, .5, 1), '#fffaf0', [.27, .34, .2], 'egg');
+    add(new T.IcosahedronGeometry(.12, 1).scale(1, .5, 1), '#f59a2e', [.27, .43, .21], 'yolk', { flat: true });
     add(new T.BoxGeometry(.3, .36, .05), '#2f5a44', [.36, .42, -.22], 'nori').rotation.set(-.2, -.4, -.15);
-    for (const [x, z] of [[-.3, .28], [.1, .3], [-.32, 0]]) add(new T.BoxGeometry(.08, .05, .08), '#7ab54a', [x, .33, z], '', { id: 'detail' });
+    for (const [x, z] of [[-.2, .32], [-.34, .1]]) add(new T.BoxGeometry(.12, .05, .12), '#7ab54a', [x, .33, z], '', { id: 'detail' });
   };
   let lifted, noodles; // the chopsticks, and what hangs from them
   if (pose === 'eat') {
     reach(-.55, .1, -.9, -.6);
     bowl();
     lifted = group(held);
+    lifted.scale.setScalar(.82);
     noodles = group(lifted);
     for (const x of [-.09, 0, .09]) shape(new T.CylinderGeometry(.05, .05, .62, 5), '#ffe08a', [x, -.02, x * .3], { to: noodles, id: 'p' + slot + 'noodle' });
     for (const z of [-.05, .07]) shape(new T.CylinderGeometry(.032, .032, 1.15, 5), '#8a3b2a', [-.3, .3, z], { to: lifted, id: 'p' + slot + 'stick' }).rotation.z = 1.25;
@@ -448,7 +448,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       noodles.position.y = (1 - noodles.scale.y) * .3;
       body.rotation.x = .06 + lift * .04;
       hx = -.1 + (chews ? tick % 2 * .05 : 0); hz = chews ? .08 : 0;
-      hand(0, [.52, .24, .72], .7); hand(1, [-.62, y + .36, .78], .9);
+      hand(0, [.42, .24, .74], .7); hand(1, [-.62, y + .36, .78], .9);
       if (lift > .5 || chews && time < 5) eyes.mood = 'happy';
     }
     if (pose === 'phone') { // sunk into the seat, scrolls, sometimes laughs
