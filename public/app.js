@@ -1265,6 +1265,18 @@ function hearTime(state, now) {
 }
 
 const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+// The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
+let floating = false;
+if (window.nearoFloat) {
+  nearoFloat.onmessage = event => {
+    floating = event.data === 'on';
+    byId('floating').hidden = !token && !floating;
+    byId('floating').setAttribute('aria-pressed', String(floating));
+    showViewSettings();
+  };
+  byId('floating').addEventListener('click', () => nearoFloat.postMessage(floating ? 'off' : 'on ' + token));
+  nearoFloat.postMessage('ask');
+}
 const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [part, viewSettings[part]]));
 const presetNow = () => Object.keys(graphicPresets).find(name => Object.entries(graphicPresets[name]).every(([part, choice]) => viewSettings[part] === choice)) ?? 'custom';
 function showViewSettings() {
@@ -1273,6 +1285,7 @@ function showViewSettings() {
   const preset = presetNow();
   for (const button of document.querySelectorAll('[data-preset]')) button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
   for (const part in graphics) for (const button of document.querySelectorAll(`#graphics-panel [data-${part}]`)) button.setAttribute('aria-pressed', String(button.dataset[part] === viewSettings[part]));
+  setText(byId('floating-value'), t(floating ? 'partOn' : 'partOff'));
   setText(byId('graphics-value'), t({ saving: 'graphicSaving', balanced: 'graphicBalanced', fine: 'graphicFine', custom: 'graphicCustom' }[preset]));
   stage.toggleAttribute('data-still', viewSettings.fire === 'off');
   nearButton.setAttribute('aria-pressed', String(viewSettings.near));

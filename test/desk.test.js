@@ -12,8 +12,8 @@ before(async () => { server = await startServer(); browser = await launch(); });
 after(async () => { for (const ws of open) ws.close(); await browser?.close(); await server?.stop(); });
 
 // A connection that keeps what it hears. wait() resolves with the newest message that fits.
-async function enter(path, id, desk = false, phone = false) {
-  const ws = new WebSocket(server.url.replace('http', 'ws') + path + '?id=' + id + (desk ? '&desk=1' : '') + (phone ? '&phone=1' : ''));
+async function enter(path, id, desk = false, phone = false, float = false) {
+  const ws = new WebSocket(server.url.replace('http', 'ws') + path + '?id=' + id + (desk ? '&desk=1' : '') + (phone ? '&phone=1' : '') + (float ? '&float=1' : ''));
   open.push(ws);
   const heard = [];
   ws.on('message', bytes => heard.push(JSON.parse(bytes)));
@@ -170,4 +170,54 @@ test('the mini window button calls up the desktop program where it is likely the
   await press();
   await until(page, 'its own window when nothing answers', () => asked === 2);
   await page.context().close();
+});
+
+test('the room floating on a phone stays beside the desktop program, and its owner does not leave when the screen goes off', async () => {
+  const path = roomPath(), me = hex32();
+  const friend = await enter(path, hex32()), desk = await enter(path, me, true);
+  friend.say(state('here', 0, { name: 'B' }));
+  let float = await enter(path, me, false, false, true);
+  assert.equal((await float.wait('hello', m => m.me)).me.known, false);
+  float.say(state('eat'));
+  await friend.wait('the status from the phone', m => m.friend?.status === 'eat');
+  await desk.wait('it on the desktop', m => m.me?.status === 'eat');
+  desk.say(state('laptop'));
+  await float.wait('the status from the desktop', m => m.me?.status === 'laptop');
+  assert.equal(desk.ws.code, undefined, 'the desktop stays connected');
+
+  desk.ws.close(); float.ws.close();
+  await sleep(200);
+  assert.equal(friend.heard.at(-1).friend.online, true, 'the screen is off');
+  friend.say({ react: 'heart' });
+  await sleep(100);
+  float = await enter(path, me, false, false, true);
+  await float.wait('the heart that was missed', m => m.type === 'react' && m.kind === 'heart');
+  float.ws.close(4000);
+  await friend.wait('switched off', m => m.type === 'presence' && m.left);
+  assert.equal(friend.heard.at(-1).friend, null);
+});
+
+test('the switch for the floating room is there only in an app that can do it', async () => {
+  const page = await newUser(browser);
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  assert.equal(await page.evaluate(() => document.getElementById('floating').hidden), true);
+  await page.context().close();
+
+  const inApp = await newUser(browser);
+  await inApp.addInitScript(() => { // as the Android app does it
+    localStorage.setItem('body-doubling:token', 'a-token');
+    window.said = [];
+    window.nearoFloat = { postMessage(text) { said.push(text); setTimeout(() => this.onmessage({ data: text.startsWith('on') ? 'on' : 'off' })); } };
+  });
+  await inApp.goto(server.url + roomPath());
+  await inApp.waitForFunction(() => !document.getElementById('floating').hidden);
+  const pressed = () => inApp.evaluate(() => document.getElementById('floating').getAttribute('aria-pressed') + ' ' + document.getElementById('floating-value').textContent);
+  assert.equal(await pressed(), 'false 关');
+  for (const now of ['true 开', 'false 关']) {
+    await inApp.evaluate(() => document.getElementById('floating').click());
+    await until(inApp, now, now => document.getElementById('floating').getAttribute('aria-pressed') + ' ' + document.getElementById('floating-value').textContent === now, now);
+  }
+  assert.deepEqual(await inApp.evaluate(() => said), ['ask', 'on a-token', 'off']);
+  await inApp.context().close();
 });

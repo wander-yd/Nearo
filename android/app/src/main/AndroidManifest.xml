@@ -7,6 +7,10 @@
   <!-- The app updates itself from the site (Update.java). -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+  <!-- The room over other apps (FloatService.java), once it is switched on in Nearo's settings. -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
   <application
     android:label="Nearo"
@@ -38,5 +42,12 @@
     <receiver android:name=".TimerEnd" android:exported="false" />
     <receiver android:name=".Rests" android:exported="false" />
     <receiver android:name=".Update" android:exported="false" />
+    <!-- In a process of its own: its web view then costs nothing while it is off, and can fail without taking Nearo down. -->
+    <service android:name=".FloatService" android:process=":float" android:exported="false" android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Shows the room in a small window over other apps" />
+    </service>
+    <receiver android:name=".Floating" android:exported="false">
+      <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+    </receiver>
   </application>
 </manifest>

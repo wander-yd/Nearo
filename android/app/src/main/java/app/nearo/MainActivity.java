@@ -9,6 +9,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -45,9 +46,10 @@ public class MainActivity extends Activity {
   private FrameLayout root;
   private WebView web;
   private Music music;
+  private Floating floating;
   private LinearLayout cover;
   private TextView message;
-  private Button retry;
+  private Button retry, update;
   private Uri site;
   private SharedPreferences prefs;
   private boolean failed;
@@ -77,8 +79,8 @@ public class MainActivity extends Activity {
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
     // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
-    // from 4 on, pausing other music apps.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/4");
+    // from 4 on, pausing other music apps; from 5 on, the room over other apps.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/5");
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
     // Fingerprint sign-in; the site vouches for this app in assetlinks.json.
@@ -86,6 +88,7 @@ public class MainActivity extends Activity {
       WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
     }
     music = new Music(this, web, getString(R.string.site));
+    floating = new Floating(this, web, getString(R.string.site));
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());
     root.addView(web);
@@ -122,6 +125,29 @@ public class MainActivity extends Activity {
     message.setText(R.string.opening);
     retry.setVisibility(View.GONE);
     cover.setVisibility(View.VISIBLE);
+  }
+
+  /** On phones that install nothing by themselves: a button in the corner while a new version waits. */
+  private void showUpdate() {
+    if (isDestroyed()) return;
+    boolean waits = Update.needsTap(this);
+    if (update == null && waits) {
+      float dp = getResources().getDisplayMetrics().density;
+      update = new Button(this);
+      update.setText(R.string.update);
+      update.setAllCaps(false);
+      update.setTextColor(0xFF2B2118);
+      GradientDrawable paper = new GradientDrawable();
+      paper.setColor(0xFFEBC38D);
+      paper.setCornerRadius(24 * dp);
+      update.setBackground(paper);
+      update.setPadding((int) (18 * dp), 0, (int) (18 * dp), 0);
+      update.setOnClickListener(view -> startActivity(Update.installer()));
+      FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(-2, (int) (48 * dp), Gravity.TOP | Gravity.END);
+      corner.topMargin = corner.rightMargin = (int) (12 * dp);
+      root.addView(update, corner);
+    }
+    if (update != null) update.setVisibility(waits ? View.VISIBLE : View.GONE);
   }
 
   private boolean isNearo(Uri uri) {
@@ -276,9 +302,9 @@ public class MainActivity extends Activity {
     super.onStart();
     visible = true;
     TimerEnd.cancel(this);
-    Update.check(this);
-    Intent question = Update.takeQuestion();
-    if (question != null) startActivity(question);
+    floating.inside();
+    showUpdate();
+    Update.check(this, this::showUpdate);
   }
 
   // Off screen or locked: the phone rings for a running timer, and with none
@@ -287,6 +313,7 @@ public class MainActivity extends Activity {
     super.onStop();
     visible = false;
     Log.i("Nearo", "Off screen");
+    if (picking == null) floating.outside(); // not over the camera or the music picker
     if (web == null || web.getUrl() == null || !isNearo(Uri.parse(web.getUrl()))) return;
     web.evaluateJavascript(TIMER_END, value -> {
       Log.i("Nearo", "Timer ends at " + value);
