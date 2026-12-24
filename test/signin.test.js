@@ -253,7 +253,7 @@ test('Google: cancelling, a link from someone else and a wrong identity sign nob
 });
 
 test('the Android app offers only the code until it can do more', { skip }, async () => {
-  for (const [agent, passkey] of [['NearoApp', false], ['NearoApp/2', true]]) {
+  for (const [agent, passkey] of [['NearoApp', false], ['NearoApp/2', false], ['NearoApp/3', true]]) {
     const page = await device({ userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/140.0 Mobile ' + agent });
     await page.goto(server.url + '/pair');
     await page.waitForLoadState('networkidle');

@@ -97,7 +97,7 @@ Try-It 'saver' "look=floor`r`nsaver=1" 20
 Write-Host "RESULT saver: $(Friend 'seen' | ConvertTo-Json -Compress) pictures $((Get-ChildItem $home_\pictures | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
 [void](Friend 'say?status=rest&shirt=2'); Start-Sleep 15; $p.Refresh()
 Write-Host "RESULT saver after a change: $((Get-ChildItem $home_\pictures).Count) pictures, $((Use).mb) MB"
-[void](Friend 'say?react=heart'); Start-Sleep 1; Picture 'changed'
+[void](Friend 'say?react=heart'); Start-Sleep 1; Picture 'changed'; Start-Sleep 1; Picture 'later'
 On-Card 150 90; Picture 'savercard'; Write-Host "RESULT saver with the card: $((Use).mb) MB"
 [void][Win]::SetCursorPos(5, 5); Start-Sleep 2; $p.Refresh(); Write-Host "RESULT saver after the card: $((Use).mb) MB"
 [void](Friend 'leave'); Start-Sleep 14; On-Card 150 90; Picture 'left'

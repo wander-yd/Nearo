@@ -3,6 +3,7 @@ import { createDay, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
+import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, statuses } from '/status.js';
@@ -168,16 +169,17 @@ let saveNumber = 0;
 
 async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } = {}) {
   const headers = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const raw = body instanceof Blob; // a photo
+  if (body !== undefined) headers['Content-Type'] = raw ? body.type : 'application/json';
   if (auth && token) headers.Authorization = 'Bearer ' + token;
   if (method === 'PUT' || method === 'DELETE') headers['X-Save'] = pageId + '.' + ++saveNumber;
   return fetch(path, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined || raw ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
-    // Saves to the account must survive the page closing right after a change.
-    keepalive: method !== 'GET',
+    // Saves to the account must survive the page closing right after a change. Only small ones can.
+    keepalive: method !== 'GET' && !raw,
   });
 }
 
@@ -1355,7 +1357,7 @@ function render() {
   noteDay();
   dayWheel.keepUp();
   if (waitingVersion) {
-    if (state !== 'focus' && !pipWindow && !openSheet && !sounds.ringing()) return reloadFor(waitingVersion);
+    if (state !== 'focus' && !pipWindow && !openSheet && !photos.isOpen() && !sounds.ringing()) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
   // The timer shows only during a focus and its break; otherwise you are just together.
@@ -1365,6 +1367,7 @@ function render() {
   if (state !== 'idle') setText(timer, clock(state === 'focus' ? end - now : end + breakLength - now));
   else setText(wall, new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
   pressStatus(state === 'idle');
+  offerPhoto(state === 'idle' && myStatus.kind === 'out');
   setText(phase, state === 'idle' ? '' : t(state));
   setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
@@ -1405,6 +1408,7 @@ function render() {
   phase.hidden = !together.hidden;
   updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
   spreadTags();
+  photos.float(seats[1 - seat].scene, seats[seat].scene);
   if (openCard >= 0) placeCard();
 }
 
@@ -1976,6 +1980,7 @@ function connect() {
   // The token shows the server who this is: a home only opens for the two who live there.
   ws = token ? new WebSocket(url, ['nearo', token]) : new WebSocket(url);
   ws.addEventListener('open', () => {
+    photos.load();
     retry = 1000;
     met = false;
     publish();
@@ -2007,6 +2012,8 @@ function connect() {
       render();
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
+    } else if (message.type === 'photos') {
+      photos.load();
     } else if (message.type === 'react') {
       const { kind, mine } = message;
       if (mine) playReaction(seat, kind); // sent from the desktop program
@@ -2156,6 +2163,7 @@ async function pairingChanged() {
     if (pairing.pair) noteFor('paired');
     return moveHome();
   }
+  photos.load();
   const asked = pairing.asks.length > (before?.asks.length ?? 0);
   if (moved && pairing.pair) notify(t('pairedNow', partnerName()), 8000);
   drawPairing();
@@ -2284,7 +2292,10 @@ function showSheet(name, from) {
   if (openSheet === lookPanel) dress(true);
   if (openSheet === dayPanel) dayWheel.draw();
   if (openSheet.id === 'status-panel') openStatus();
-  if (name === 'album') showAlbum();
+  if (name === 'album') {
+    showAlbum();
+    photos.fillGrid();
+  }
   if (name === 'menu') showFocused();
   stage.classList.toggle('airing', name === 'view' || name === 'status');
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
@@ -2300,16 +2311,51 @@ function closeSheet(refocus) {
   if (refocus) opener?.focus({ preventScroll: true });
 }
 
+// ---- Photos for the other one. Only at home, with someone to send them to.
+const sharing = () => Boolean(atHome && token && pairing?.pair);
+const photos = createPhotos({
+  stage, api, t, notify, paired: sharing,
+  friend: () => cleanName(friend?.name) || partnerName(),
+  waits: () => seenKind() === 'focus' && seen('focus').later,
+  now: () => Date.now() + clockOff,
+  came: () => { notify(t('photoCame', cleanName(friend?.name) || partnerName())); sounds.alert('wave'); },
+  reacted: kind => playReaction(1 - seat, kind),
+  changed: () => { showAlbumDoor(); if (started) render(); },
+});
+let started = false; // the room draws only once all of this file has run
+// The picture on the wall leads to today's photos, or straight to the album without anyone to share with.
+function showAlbumDoor() {
+  const link = album();
+  if (link && !sharing()) byId('album').href = link;
+  else byId('album').removeAttribute('href');
+}
+const takers = [...stage.querySelectorAll('[data-take]')], outPhoto = byId('photo-out');
+for (const button of takers) button.addEventListener('click', () => byId('photo-camera').click());
+// The small camera is always in the status panel; heading out also asks for one.
+function offerPhoto(out) {
+  const can = sharing() && cameraFits;
+  for (const button of takers) {
+    const hidden = !can || (button === outPhoto ? !out : out);
+    if (button.hidden === hidden) continue;
+    button.hidden = hidden;
+    if (openSheet?.id === 'status-panel') stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
+  }
+  byId('photo-any').parentNode.hidden = !can;
+}
+
 // ---- The album: a tap on the picture on the wall opens it, or asks for its link first.
 const albumLink = byId('album-link'), albumMessage = byId('album-message');
 function showAlbum() {
   const link = album();
-  for (const el of [byId('album'), byId('album-open')]) {
-    if (link) el.href = link;
+  // With someone to share photos with, the picture on the wall opens today's photos first.
+  for (const [el, on] of [[byId('album'), !sharing()], [byId('album-open'), true]]) {
+    if (link && on) el.href = link;
     else el.removeAttribute('href');
   }
   byId('album-open').hidden = !link;
   byId('album-remove').hidden = !link;
+  byId('album-change').hidden = !link || !sharing();
+  editAlbum(!link || !sharing());
   albumLink.value = link;
   setText(albumMessage, '');
 }
@@ -2322,6 +2368,11 @@ byId('album-form').addEventListener('submit', event => {
   closeSheet(true);
   showNotice('albumSaved');
 });
+function editAlbum(on) {
+  byId('album-edit').hidden = !on;
+  byId('album-change').setAttribute('aria-expanded', String(on));
+}
+byId('album-change').addEventListener('click', () => editAlbum(byId('album-edit').hidden));
 byId('album-remove').addEventListener('click', () => {
   keepAlbum('');
   showAlbum();
@@ -2335,13 +2386,13 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('button[data-object]')) return; // things on the walls answer at once, but a link that leaves Nearo waits
+  if (!asleep || event.target.closest('button[data-object], #photo-new, #photo-view')) return; // things on the walls answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);
 stage.addEventListener('click', event => {
   const { target } = event;
-  if (!target.isConnected || target.closest('.sheet button, .sheet input, .sheet label') && !target.closest('[data-close], [data-open]')) return;
+  if (!target.isConnected || target.closest('#photo-view') || target.closest('.sheet button, .sheet input, .sheet label') && !target.closest('[data-close], [data-open]')) return;
   if (target.closest('[data-close]')) return closeSheet(true);
   const button = target.closest('[data-open]');
   if (button) return openSheet === byId(button.dataset.open + '-panel') ? closeSheet(true) : showSheet(button.dataset.open, button);
@@ -2368,6 +2419,7 @@ document.addEventListener('visibilitychange', () => {
 });
 document.title = t('title');
 langListeners.push(() => {
+  photos.draw();
   showViewSettings();
   document.title = t('title');
   if (pipWindow) {
@@ -2376,7 +2428,8 @@ langListeners.push(() => {
   }
   render();
 });
-render();
+started = true;
+photos.draw();
 stir();
 {
   const kept = keptLooks();

@@ -100,6 +100,17 @@ export function setup() {
       created_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (from_account, to_link)
     );
+    -- Photos two paired people show each other for a day. Only read while that pairing lasts.
+    CREATE TABLE IF NOT EXISTS photos (
+      id uuid PRIMARY KEY,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      pairing_id uuid NOT NULL REFERENCES pairings(id) ON DELETE CASCADE,
+      data bytea NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      seen_at timestamptz,
+      heart boolean NOT NULL DEFAULT false,
+      wave boolean NOT NULL DEFAULT false
+    );
     -- The room a person has to themselves while not paired.
     ALTER TABLE accounts ADD COLUMN IF NOT EXISTS home text;
     CREATE INDEX IF NOT EXISTS pairings_room ON pairings (room);
@@ -310,7 +321,8 @@ export async function refuseAsk(accountId, from) {
 // Ends the pairing for both at once. Returns { room, people }, or null when there was none.
 export function unpair(accountId) {
   return pairingStep(async run => {
-    const { rows } = await run('UPDATE pairings SET ended_at = now() WHERE ended_at IS NULL AND (a = $1 OR b = $1) RETURNING a, b, room', [accountId]);
+    const { rows } = await run('UPDATE pairings SET ended_at = now() WHERE ended_at IS NULL AND (a = $1 OR b = $1) RETURNING id, a, b, room', [accountId]);
+    if (rows[0]) await run('DELETE FROM photos WHERE pairing_id = $1', [rows[0].id]);
     return rows[0] ? { room: rows[0].room, people: [rows[0].a, rows[0].b] } : null;
   });
 }
@@ -324,10 +336,64 @@ function movePairing(from, to) {
         AND (a = $2 OR b = $2 OR EXISTS (SELECT 1 FROM pairings p WHERE p.ended_at IS NULL AND (p.a = $2 OR p.b = $2)))
     `, [from, to]);
     await run('UPDATE pairings SET a = CASE WHEN a = $1 THEN $2::uuid ELSE a END, b = CASE WHEN b = $1 THEN $2::uuid ELSE b END WHERE a = $1 OR b = $1', [from, to]);
+    await run('UPDATE photos SET account_id = $2 WHERE account_id = $1', [from, to]);
+    await run('DELETE FROM photos USING pairings p WHERE p.id = photos.pairing_id AND p.ended_at IS NOT NULL');
     await run('UPDATE invites SET account_id = $2 WHERE account_id = $1', [from, to]);
     await run('INSERT INTO pair_asks (from_account, to_link, created_at) SELECT $2::uuid, to_link, created_at FROM pair_asks WHERE from_account = $1 ON CONFLICT DO NOTHING', [from, to]);
     await run('DELETE FROM pair_asks WHERE from_account = $1', [from]);
   });
+}
+
+// ---- Photos: seen by the two who are paired, for a day, then deleted.
+const photoLife = "interval '24 hours'";
+export const maxPhotos = 20; // per person at a time
+// $1 is the asking account. Joins every read to a pairing that still stands.
+const sharedPhotos = `photos f JOIN pairings p ON p.id = f.pairing_id AND p.ended_at IS NULL AND (p.a = $1 OR p.b = $1)
+  AND f.created_at > now() - ${photoLife}`;
+
+export async function dropOldPhotos() {
+  await query(`DELETE FROM photos WHERE created_at <= now() - ${photoLife}`);
+}
+
+// Returns 'ok', 'alone' or 'full'. The page makes the id, so sending the same photo again adds nothing.
+export async function addPhoto(accountId, id, data) {
+  await dropOldPhotos();
+  const { rows } = await query(`
+    WITH pair AS (${activePair}),
+      known AS (SELECT count(*) FILTER (WHERE id = $2) AS same, count(*) AS all FROM photos WHERE account_id = $1),
+      added AS (
+        INSERT INTO photos (id, account_id, pairing_id, data)
+        SELECT $2, $1, pair.id, $3 FROM pair, known WHERE known.all < $4 ON CONFLICT DO NOTHING RETURNING id
+      )
+    SELECT EXISTS (SELECT 1 FROM pair) AS paired, (SELECT same FROM known) > 0 OR EXISTS (SELECT 1 FROM added) AS there
+  `, [accountId, id, data, maxPhotos]);
+  return !rows[0].paired ? 'alone' : rows[0].there ? 'ok' : 'full';
+}
+
+export async function photos(accountId) {
+  const { rows } = await query(`
+    SELECT f.id, f.account_id = $1 AS mine, f.created_at, f.seen_at IS NOT NULL AS seen, f.heart, f.wave
+    FROM ${sharedPhotos} ORDER BY f.created_at DESC
+  `, [accountId]);
+  return rows.map(({ created_at: at, ...row }) => ({ ...row, at: at.getTime() }));
+}
+
+export async function photo(accountId, id) {
+  const { rows } = await query(`SELECT f.data FROM ${sharedPhotos} WHERE f.id = $2`, [accountId, id]);
+  return rows[0]?.data ?? null;
+}
+
+// Only the one it was sent to can see or answer it. True when it was there.
+export async function answerPhoto(accountId, id, { heart = false, wave = false }) {
+  const { rowCount } = await query(`
+    UPDATE photos SET seen_at = COALESCE(seen_at, now()), heart = heart OR $3, wave = wave OR $4
+    WHERE id = $2 AND account_id <> $1 AND id IN (SELECT f.id FROM ${sharedPhotos})
+  `, [accountId, id, heart, wave]);
+  return rowCount > 0;
+}
+
+export async function removePhoto(accountId, id) {
+  await query('DELETE FROM photos WHERE id = $2 AND account_id = $1', [accountId, id]);
 }
 
 // self is the creating device's private person id; every linked device takes it,
