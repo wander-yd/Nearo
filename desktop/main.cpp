@@ -28,7 +28,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 4 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 5 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -80,6 +80,8 @@ static void readSettings() {
 // ---- where the window is. The page says how many room pixels it needs; at 100% each is two screen pixels.
 static int roomWidth = 232, roomHeight = 226;
 static int columns = 0, rows = 0;
+static double heads[4]; // just above both heads, in room pixels from the left and the top
+static std::vector<double> sheetHeads; // the same for every side of the stored picture
 static wstring mask; // '1' where something is drawn
 
 static int emptyBelow(int height) { // clear rows under the picture, so its feet stand on the taskbar
@@ -199,18 +201,26 @@ static bool readPicture(const wstring &path) {
     || FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder))
     || FAILED(decoder->GetFrame(0, &frame)) || FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA, frame.Get(), &pixels))
     || FAILED(pixels->GetSize(&w, &h))) return false;
+  std::string bytes = readFile(path); // the page adds where the heads are after the picture's end
+  size_t from = bytes.rfind("heads ");
+  sheetHeads.clear();
+  if (from != std::string::npos) for (const char *at = bytes.c_str() + from + 5; *at; ) { char *end; double n = strtod(at, &end); if (end == at) break; sheetHeads.push_back(n); at = end; }
   std::vector<BYTE> next((size_t)w * h * 4);
   if (FAILED(pixels->CopyPixels(nullptr, w * 4, (UINT)next.size(), next.data()))) return false;
   sheet.swap(next);
   sheetWidth = (int)w; sheetHeight = (int)h;
   return true;
 }
-static const BYTE *side() { // the first pixel of the side being looked at
+static int sideNow() { // which side is being looked at
   int n = (int)std::lround((angle - 3.14159265358979 / 4) / (3.14159265358979 / 20)) % (ACROSS * DOWN);
-  if (n < 0) n += ACROSS * DOWN;
+  return n < 0 ? n + ACROSS * DOWN : n;
+}
+static const BYTE *side() { // its first pixel
+  int n = sideNow();
   return sheet.data() + ((size_t)(n / ACROSS) * roomHeight * sheetWidth + (size_t)(n % ACROSS) * roomWidth) * 4;
 }
 static void findDrawn() {
+  if (sheetHeads.size() == (size_t)ACROSS * DOWN * 4) std::copy_n(sheetHeads.begin() + sideNow() * 4, 4, heads); else heads[0] = heads[2] = -1;
   const BYTE *from = side();
   columns = roomWidth; rows = roomHeight;
   mask.assign((size_t)columns * rows, L'0');
@@ -257,7 +267,8 @@ static void hear(const wstring &text) {
     if (swscanf_s(text.c_str(), L"mask %d %d", &w, &h) != 2 || text.size() - bits != (size_t)w * h) return;
     columns = w; rows = h; mask = text.substr(bits);
     if (!placed && GetCapture() != window) place();
-  } else if (text.rfind(L"picture ", 0) == 0) storePicture(text);
+  } else if (text.rfind(L"heads ", 0) == 0) swscanf_s(text.c_str(), L"heads %lf %lf %lf %lf", heads, heads + 1, heads + 2, heads + 3);
+  else if (text.rfind(L"picture ", 0) == 0) storePicture(text);
   else if (text == L"ready") say(L"scene " + sceneShown); // it may have changed while the page started
 }
 
@@ -379,13 +390,34 @@ static RECT roomDrawn() {
   if (rows && first != wstring::npos) r.top += (LONG)(first / columns) * (r.bottom - r.top) / rows;
   return r;
 }
+static bool headOf(int who, POINT &at) {
+  RECT r;
+  GetWindowRect(window, &r);
+  double k = double(r.right - r.left) / roomWidth;
+  if (!rows || heads[who * 2] <= 0) return false; // the room isn't drawn yet
+  at = { r.left + (LONG)std::lround(heads[who * 2] * k), r.top + (LONG)std::lround(heads[who * 2 + 1] * k) };
+  return true;
+}
+static bool onMate(POINT at) { // is the friend, or the animal in their place, there
+  POINT head;
+  RECT r;
+  GetWindowRect(window, &r);
+  double k = double(r.right - r.left) / roomWidth * (look == L"duo" ? 1.6 : 1);
+  return headOf(1 - seat, head) && std::abs(at.x - head.x) < 15 * k && at.y >= head.y && at.y < head.y + 46 * k;
+}
 static void refresh();
 static void play(int who, const wchar_t *kind) { if (!plain) say(L"react " + std::to_wstring(who) + L" " + kind); }
 static bool stopped = false; // the focus was ended by hand
 static void press(int id) {
   long long now = nowMs();
   if (id == SIGN_IN) askForCode();
-  else if (id == HOME_PAGE) ShellExecuteW(nullptr, L"open", server.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+  else if (id == PICK_STATUS || id == PICK_TIME || id == TAP_MATE) {
+    auto what = id == PICK_STATUS ? STATUSES : id == PICK_TIME ? TIMES : MATE;
+    opened = opened == what ? CLOSED : what;
+  } else if (id >= SHORT_FOCUS && id <= MORE_TIME) {
+    focusFor = id == SHORT_FOCUS ? 25 : id == LONG_FOCUS ? 50 : id == OPEN_FOCUS ? 0 : !focusFor ? 25 : std::clamp(focusFor + (id == LESS_TIME ? -5 : 5), 5, 120);
+    keep(L"focus", focusFor);
+  } else if (id == HOME_PAGE) ShellExecuteW(nullptr, L"open", server.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
   else if (id == WAVE || id == HEART) {
     if (GetTickCount64() - wavedAt < 3000) return;
     const wchar_t *kind = id == WAVE ? L"wave" : L"heart";
@@ -396,13 +428,15 @@ static void press(int id) {
   } else if (id == TIMER) { // as on the page: only a focus without a set length has a break when you stop it
     stopped = timerOf(me) == FOCUSING;
     bool counted = stopped && me.up && now - me.up >= 60000;
-    me.rest = counted ? restAfter(now - me.up) : BREAK;
-    me.end = counted ? now : stopped ? 0 : now + FOCUS;
-    me.up = 0;
+    me.rest = counted ? restAfter(now - me.up) : focusFor > 30 ? 2 * BREAK : BREAK;
+    me.end = counted ? now : stopped ? 0 : now + (focusFor ? focusFor : 240) * 60000LL; // counting up stops by itself after four hours
+    me.up = stopped || focusFor ? 0 : now;
+    opened = CLOSED;
     sendMine();
   }
   else if (id >= OWN_STATUS) {
     if (timerOf(me) == RESTING) me.end = 0; // picking a status ends the break
+    opened = CLOSED;
     me.status = id == OWN_STATUS ? L"custom" : statuses[id - STATUS_1].kind;
     sendMine();
   }
@@ -455,15 +489,17 @@ static bool drawnAt(POINT screen) {
 static void watchCard() { // opens after a moment on the room, closes a moment after leaving both
   static ULONGLONG cameAt = 0, leftAt_ = 0;
   POINT at;
-  RECT r;
+  RECT r, over;
   ULONGLONG now = GetTickCount64();
   GetCursorPos(&at);
   GetWindowRect(card, &r);
-  bool on = !hidden && !menuOpen && GetCapture() != window && ((!passing() && drawnAt(at) && WindowFromPoint(at) == window) || (cardShown && hovering && PtInRect(&r, at)));
+  GetWindowRect(bubble, &over);
+  bool on = !hidden && !menuOpen && GetCapture() != window && ((!passing() && drawnAt(at) && WindowFromPoint(at) == window) || (cardShown && hovering && (PtInRect(&r, at) || (bubbleShown && PtInRect(&over, at)))));
   if (on) { leftAt_ = 0; if (!cameAt) cameAt = now; } else { cameAt = 0; if (!leftAt_) leftAt_ = now; }
   bool before = hovering;
   if (on && now - cameAt > 250) hovering = true;
   if (!on && (now - leftAt_ > 600 || menuOpen || GetCapture() == window)) hovering = false;
+  if (!hovering) opened = CLOSED;
   bool show_ = !hidden && !menuOpen && (hovering || telling());
   if (show_ && cardShown && before != hovering) drawCard();
   showCard(show_);
@@ -645,7 +681,13 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         ReleaseCapture();
         POINT at;
         GetCursorPos(&at);
-        if (!locked && (at.x != pressed.x || at.y != pressed.y)) rememberPlace();
+        bool moved = at.x != pressed.x || at.y != pressed.y;
+        if (!locked && moved) rememberPlace();
+        if (!moved && onMate(at) && (bothHere() || !saidWhen().empty())) {
+          hovering = true;
+          press(TAP_MATE);
+          showCard(true);
+        } else if (!moved && opened != CLOSED) { opened = CLOSED; drawCard(); }
       }
       return 0;
     case WM_MOUSEWHEEL: {
@@ -778,6 +820,8 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   GetPrivateProfileStringW(L"nearo", L"server", server.c_str(), other, 200, settingsFile.c_str()); // for trying it with another server
   server = other;
   readMine();
+  focusFor = readNumber(L"focus", focusFor);
+  if (focusFor && (focusFor < 5 || focusFor > 120)) focusFor = 25;
 
   WNDCLASSW kind = {};
   kind.lpfnWndProc = handle;
@@ -795,6 +839,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   RegisterClassW(&quiet); RegisterClassW(&over); RegisterClassW(&form); RegisterClassW(&sheet_);
   ears = CreateWindowExW(0, L"NearoNews", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, self, nullptr);
   card = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"NearoCard", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
+  bubble = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"NearoCard", L"bubble", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
   panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"NearoPanel", L"Nearo", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
   wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   tokenNow = readToken();

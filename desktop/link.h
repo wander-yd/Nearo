@@ -13,7 +13,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 using winrt::Windows::Data::Json::JsonValueType;
 
-static const long long FOCUS = 25 * 60000, BREAK = 5 * 60000;
+static const long long BREAK = 5 * 60000;
 static wstring server = L"https://nearo-app.onrender.com";
 
 static std::string utf8(const wstring &text) {

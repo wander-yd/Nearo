@@ -2,10 +2,11 @@
 // and the connection to Nearo; it talks to this page in short text messages:
 //   in:  "turn <angle>", "scene <json>", "react <seat> <wave|heart|drink|surprised>", "opacity <0 to 1>"
 //   out: "size <width> <height>" in room pixels, "mask <columns> <rows> <bits>" where something is drawn,
-//        "picture <key> <base64>" for power saving, "ready"
+//        "heads <x> <y> <x> <y>" just above both heads in room pixels, "picture <key> <base64>" for power saving
+//        (a PNG with the heads of all its sides written behind it), "ready"
 // A scene: { time, lampOn, seats: [{ look, pose, free, mood } or { pet: true, asleep, plans }] }. A look is null
 // until someone picks one.
-import { DIAGONAL, FULL, STEP, seats as usual, spots } from '/room/places.js';
+import { camera, DIAGONAL, FULL, overHead, project, seats as usual, spotFor, spots, STEP } from '/room/places.js';
 import { cleanLook } from '/looks.js';
 
 const { look, saver, key } = desk, duo = look === 'duo';
@@ -65,6 +66,17 @@ function mask() {
   for (let i = 3; i < data.length; i += 4) bits += data[i] > 40 ? 1 : 0;
   if (bits !== lastMask) tell(`mask ${w} ${h} ${lastMask = bits}`);
 }
+// Where the bubble goes. The room moves two empty elements along with the heads.
+let lastHeads = '';
+function tellHeads() {
+  if (document.hidden) return;
+  const at = [0, 1].flatMap(i => {
+    const box = document.getElementById(`seat${i}-scene`).getBoundingClientRect();
+    return [box.left / innerWidth * FULL.width, box.top / innerHeight * FULL.height];
+  }).map(Math.round).join(' ');
+  if (at !== lastHeads) tell('heads ' + (lastHeads = at));
+}
+
 let maskTimer = 0;
 const maskSoon = () => { clearTimeout(maskTimer); maskTimer = setTimeout(mask, 250); };
 
@@ -81,11 +93,14 @@ async function drawAllSides() {
   s.seats.forEach((who, i) => { view.seat(i, who.pose === 'read' ? { ...who, stands: false } : who); view.showOutdoor(i, !duo && who.plans !== 'out'); });
   view.showPot(!duo && s.seats.some(who => who.pose === 'cook'));
   view.breathe(0);
+  const heads = [];
   for (let n = 0; n < ANGLES; n++) {
     view.draw({ angle: DIAGONAL + n * STEP, near: false, width: w, height: h });
     ink.drawImage(view.canvas, n % ACROSS * w, Math.floor(n / ACROSS) * h);
+    const from = camera(DIAGONAL + n * STEP);
+    s.seats.forEach((who, i) => { const [x, y] = project(from, overHead(spots[spotFor(i, who)], who)); heads.push(Math.round(w / 2 + x), Math.round(h / 2 - y)); });
   }
-  tell(`picture ${key} ${all.toDataURL('image/png').split(',')[1]}`);
+  tell(`picture ${key} ${btoa(atob(all.toDataURL('image/png').split(',')[1]) + 'heads ' + heads.join(' '))}`);
 }
 
 // ---- messages from the program
@@ -117,6 +132,7 @@ if (saver) {
   setInterval(() => room.show(scene()), 60000);
   addEventListener('resize', maskSoon);
   setInterval(mask, 5000);
+  setInterval(tellHeads, 400);
   setTimeout(mask, 1500);
   maskSoon();
 }

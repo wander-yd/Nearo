@@ -50,12 +50,12 @@ function Try-It($name, $settings, $seconds) {
 function Under($x, $y) { [void][Win]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; [Win]::WindowFromPoint((New-Object System.Drawing.Point $x, $y)) -eq $script:h }
 function Click { [Win]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 80; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 700 }
 function Room { $script:h = [Win]::FindWindow('NearoDesk', 'Nearo'); $r = New-Object Win+Rect; [void][Win]::GetWindowRect($script:h, [ref]$r); $script:r = $r; $script:midX = [int](($r.L + $r.R) / 2); $script:low = $r.T + [int](($r.B - $r.T) * .75) }
-# Opens the card and goes to a place on it, given as on a screen at 100%.
-function On-Card($x, $y) {
-  Room; [void](Under $midX $low); Start-Sleep -Milliseconds 700
-  $c = New-Object Win+Rect; [void][Win]::GetWindowRect([Win]::FindWindow('NearoCard', ''), [ref]$c)
-  [void][Win]::SetCursorPos($midX, $r.T + 40); [void][Win]::SetCursorPos($c.L + $x, $c.T + $y); Start-Sleep -Milliseconds 300
-}
+# Opens the strip and goes to a place on it: x from its middle, or from its right end when 'end' is given, y up from its lower edge.
+function Card { $c = New-Object Win+Rect; [void][Win]::GetWindowRect([Win]::FindWindow('NearoCard', ''), [ref]$c); $c }
+function Hover { Room; [void](Under $midX $low); Start-Sleep -Milliseconds 700; $c = Card; [void][Win]::SetCursorPos($midX, $c.B - 28) }
+function On-Card($x, $y, $from) { $c = Card; $to = if ($from -eq 'end') { $c.R - $x } elseif ($from -eq 'start') { $c.L + $x } else { [int](($c.L + $c.R) / 2) + $x }; [void][Win]::SetCursorPos($to, $c.B - $y); Start-Sleep -Milliseconds 250 }
+function Bubble { $u = [Win]::FindWindow('NearoCard', 'bubble'); $c = New-Object Win+Rect; [void][Win]::GetWindowRect($u, [ref]$c); $script:u = $c; [Win]::IsWindowVisible($u) }
+function On-Bubble($x, $y) { [void][Win]::SetCursorPos($u.L + $x, $u.T + $y); Start-Sleep -Milliseconds 250 }
 # The panel of the right click, and a place on it.
 function RightClick { [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1 }
 function Panel { $script:ph = [Win]::FindWindow('NearoPanel', 'Nearo'); $q = New-Object Win+Rect; [void][Win]::GetWindowRect($ph, [ref]$q); $script:q = $q; [Win]::IsWindowVisible($ph) }
@@ -69,17 +69,23 @@ Try-It 'signin' "look=floor" 14
 Write-Host "RESULT signed in: $(Friend 'seen' | ConvertTo-Json -Compress)"
 Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $home_\account -Pattern (Friend 'token').token -SimpleMatch -Quiet))"
 [void](Friend 'say?status=eat'); Start-Sleep 1
-On-Card 150 90; On-Card 150 90; Picture 'card'
+Hover; Start-Sleep 1; Picture 'card'
 
-# ---- choosing on the card. The nine places of the third row are 244/8 wide.
-On-Card (12 + 30.5 * 5 + 15) 84; Click; Start-Sleep 1
+# ---- choosing on the strip: the status, how long, the focus, and the friend
+On-Card 30 28 start; Click; Picture 'statuses'; On-Card -27 87; Click; Start-Sleep 1
 Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress)"
-On-Card 60 124; Click; Start-Sleep 1
-Write-Host "RESULT focus started: $(Friend 'seen' | ConvertTo-Json -Compress)"
-On-Card 200 26; Click; [void](Friend 'say?react=wave'); Start-Sleep 1
+On-Card 103 28 end; Click; Picture 'times'; On-Card 0 121; Click; On-Card -67 81; Click; Start-Sleep 1; Picture 'fortyfive'
+Write-Host "RESULT 50 less 5 minutes: $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^focus=' }))"
+On-Card 63 28 end; Click; Start-Sleep 1; $seen = Friend 'seen'
+Write-Host "RESULT focus started: $([Math]::Round(($seen.end - [DateTimeOffset]::Now.ToUnixTimeMilliseconds()) / 60000, 1)) minutes, break $($seen.rest / 60000), $($seen | ConvertTo-Json -Compress)"
+Hover; Write-Host "RESULT bubble over the friend: $(Bubble) at $($u.L),$($u.T)"; On-Bubble 16 12; Click; [void](Bubble); Picture 'friend'
+On-Bubble 63 24; Click; [void](Friend 'say?react=wave'); Start-Sleep 1
 Write-Host "RESULT heart or wave sent: $(Friend 'heard' | ConvertTo-Json -Compress)"
 Picture 'focus'
-On-Card 60 124; Click; [void][Win]::SetCursorPos(5, 5); Start-Sleep 2; Picture 'held' # what waited during the focus
+Hover; On-Card 63 28 end; Click; Start-Sleep 1; Write-Host "RESULT stopped: $(Friend 'seen' | ConvertTo-Json -Compress)"
+[void][Win]::SetCursorPos(5, 5); Start-Sleep 2; Picture 'held' # what waited during the focus
+Hover; On-Card 103 28 end; Click; On-Card 60 121; Click; On-Card 63 28 end; Click; Start-Sleep 3; Picture 'countup'
+Write-Host "RESULT counting up: $(Friend 'seen' | ConvertTo-Json -Compress)"; On-Card 63 28 end; Click
 
 # ---- clicks, dragging, turning, the menu
 Room
@@ -121,14 +127,15 @@ Write-Host "RESULT saver: $(Friend 'seen' | ConvertTo-Json -Compress) pictures $
 [void](Friend 'say?status=rest&shirt=2'); Start-Sleep 15; $p.Refresh()
 Write-Host "RESULT saver after a change: $((Get-ChildItem $home_\pictures).Count) pictures, $((Use).mb) MB"
 [void](Friend 'say?react=heart'); Start-Sleep 1; Picture 'changed'; Start-Sleep 1; Picture 'later'
-On-Card 150 90; Picture 'savercard'; Write-Host "RESULT saver with the card: $((Use).mb) MB"
+Hover; Start-Sleep 1; Write-Host "RESULT saver bubble: $(Bubble) at $($u.L),$($u.T)"; On-Bubble 16 12; Click; Picture 'savercard'; Write-Host "RESULT saver with the card: $((Use).mb) MB"
 [void][Win]::SetCursorPos(5, 5); Start-Sleep 2; $p.Refresh(); Write-Host "RESULT saver after the card: $((Use).mb) MB"
-[void](Friend 'leave'); Start-Sleep 14; On-Card 150 90; Picture 'left'
+[void](Friend 'leave'); Start-Sleep 14; Hover; Start-Sleep 1; [void](Bubble); On-Bubble 16 12; Click; Picture 'left'
 [void](Friend 'restart'); Start-Sleep 14; [void](Friend 'say?status=here'); Start-Sleep 1
 Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json -Compress)"
 $old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
 Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
+Hover; Start-Sleep 1; Picture 'duocard'
 Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
 Stop-Process $p; Start-Sleep 1
 
