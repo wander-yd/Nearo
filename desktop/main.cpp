@@ -452,7 +452,11 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       }
       return 0;
     case WM_MOUSEWHEEL: {
-      int steps = GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1;
+      static int rolled = 0; // a touchpad sends many small parts of one step
+      rolled += GET_WHEEL_DELTA_WPARAM(w);
+      int steps = rolled / WHEEL_DELTA;
+      rolled %= WHEEL_DELTA;
+      if (!steps) return 0;
       if (GET_KEYSTATE_WPARAM(w) & MK_CONTROL) setSize(size + steps * 10);
       else if (GetAsyncKeyState(VK_MENU) < 0) setOpacity(opacity + steps * 10);
       else turn(steps * 3.14159265358979 / 20); // one step of the room: 9 degrees
