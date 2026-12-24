@@ -28,6 +28,8 @@ export const kinds = {
 };
 const usual = { fire: .7, rain: .35, crickets: .35 }; // how loud until someone moves the bar
 export const songs = ['lofi-b', 'song-chill', 'song-moody'];
+// A song of your own is kept as 'own:' and its id in my-songs.js.
+export const isOwn = song => typeof song === 'string' && song.startsWith('own:');
 // Things to notice, and small things people do in the room.
 const alerts = { end: 'end-bowl', back: 'back-bowl', wave: 'wave-wood', heart: 'heart-box', came: 'kit-props-shop-bell' };
 // Several files take turns.
@@ -52,14 +54,15 @@ export function cleanSounds(kept) {
     volume: Object.fromEntries(parts.map(part => [part, [kept?.volume?.[part], kept?.volume].find(share) ?? .7])), // it was one number for both
     alerts: kept?.alerts === true,
     actions: kept?.actions === true,
-    song: songs.includes(kept?.song) ? kept.song : null,
+    song: songs.includes(kept?.song) || isOwn(kept?.song) ? kept.song : null,
     calm: cleanMix(kept?.calm) ?? { on: [], level: {}, file: {} },
     focus: cleanMix(kept?.focus), // null: the same as calm, until something is changed during a focus
   };
 }
 
-// changed: called whenever the panel should be drawn again.
-export function createSounds(changed = () => {}) {
+// changed: called whenever the panel should be drawn again. mine: your own music, see my-songs.js.
+// failed: called when a song of your own cannot be played.
+export function createSounds(changed = () => {}, mine = { list: () => [], ready: Promise.resolve() }, failed = () => {}) {
   let set, focusing = false, turn = 0;
   try { set = JSON.parse(localStorage.getItem(key)); } catch {}
   set = cleanSounds(set);
@@ -165,10 +168,67 @@ export function createSounds(changed = () => {}) {
     return sound;
   }
 
+  // Plays a song of your own, straight from its file: as a loop like the others it would take up to 100 MB.
+  let left = null; // where it was paused: { song, at }
+  function stream(song, ended) {
+    wake().catch(() => {});
+    const audio = new Audio(), gain = context.createGain(), url = {};
+    let over = false;
+    const finish = () => {
+      over = true;
+      live.delete(sound);
+      removeEventListener('pointerup', again, true);
+      rest();
+    };
+    const close = () => { audio.pause(); audio.removeAttribute('src'); URL.revokeObjectURL(url.now); };
+    const fail = () => { if (!over) { finish(); close(); ended(true); } };
+    // Before the first tap on the page a browser plays nothing: then that tap starts it.
+    const again = () => audio.play().catch(error => { if (error.name !== 'NotAllowedError') fail(); });
+    const sound = {
+      file: song,
+      level: value => gain.gain.setTargetAtTime(value, context.currentTime, .1),
+      stop() {
+        if (over) return;
+        finish();
+        left = { song, at: audio.currentTime };
+        gain.gain.setTargetAtTime(0, context.currentTime, .12);
+        setTimeout(close, 700);
+      },
+    };
+    live.add(sound);
+    context.createMediaElementSource(audio).connect(gain);
+    gain.connect(volumes.music);
+    addEventListener('pointerup', again, true);
+    audio.addEventListener('playing', () => removeEventListener('pointerup', again, true), { once: true });
+    audio.addEventListener('error', fail);
+    audio.addEventListener('ended', () => { if (!over) { finish(); close(); left = null; ended(false); } });
+    mine.ready.then(() => mine.file(song.slice(4))).then(file => {
+      if (over) return;
+      audio.src = url.now = URL.createObjectURL(file);
+      if (left?.song === song) audio.currentTime = left.at;
+      return again();
+    }).catch(fail);
+    return sound;
+  }
+
   // ---- The background: one bed per kind, and one for the song.
+  let misses = 0; // songs of your own in a row that could not be played
   function lay(name, file, level) {
     const bed = { file, level };
     beds.set(name, bed);
+    if (isOwn(file)) {
+      bed.sound = stream(file, wrong => {
+        if (beds.get(name) !== bed) return;
+        beds.delete(name);
+        const all = mine.list().map(song => 'own:' + song.id), next = all[(all.indexOf(file) + 1) % all.length];
+        misses = wrong ? misses + 1 : 0;
+        if (wrong) failed();
+        if (misses < Math.min(all.length, 5)) set.song = next; // the next one of your own, round and round
+        else { misses = 0; playing.music = false; }
+        update();
+      });
+      return;
+    }
     bed.sound = play(file, {
       part: name === 'song' ? 'music' : 'room',
       level,
@@ -235,9 +295,16 @@ export function createSounds(changed = () => {}) {
       play(SWITCH, { part: 'music' });
       update();
     },
+    // A song of your own was taken away.
+    forget(gone) {
+      if (!isOwn(set.song) || !gone(set.song.slice(4))) return;
+      set.song = null;
+      playing.music = false;
+      update();
+    },
     skip(step) {
-      const at = songs.indexOf(set.song);
-      set.song = songs[at < 0 ? (step > 0 ? 0 : songs.length - 1) : (at + step + songs.length) % songs.length];
+      const all = [...songs, ...mine.list().map(song => 'own:' + song.id)], at = all.indexOf(set.song);
+      set.song = all[at < 0 ? (step > 0 ? 0 : all.length - 1) : (at + step + all.length) % all.length];
       playing.music = true;
       update();
     },

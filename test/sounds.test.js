@@ -127,6 +127,83 @@ test('the music and the room have their own pause and volume', async () => {
   assert.deepEqual(page.errors, []);
 });
 
+// A second of a quiet tone.
+function tone(name, seconds = 1) {
+  const rate = 8000, body = Buffer.alloc(rate * seconds * 2), head = Buffer.alloc(44);
+  for (let i = 0; i < rate * seconds; i++) body.writeInt16LE(Math.round(2000 * Math.sin(i / 4)), i * 2);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + body.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(body.length, 40);
+  return { name, mimeType: 'audio/wav', buffer: Buffer.concat([head, body]) };
+}
+
+test('your own music plays one song after the other, stays after a reload and is never sent', async () => {
+  const page = await enter(), sent = [];
+  page.on('request', request => { if (request.method() !== 'GET') sent.push(request.url()); });
+  page.on('websocket', ws => ws.on('framesent', frame => sent.push(String(frame.payload))));
+  await openPanel(page, 'sound');
+  await page.click('#sound-tab-songs');
+  const names = () => page.locator('.my-list [data-own]').allTextContents(), add = async files => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.click('[data-add=Files]');
+    await (await chooser).setFiles(files);
+  };
+  await add([tone('Two_moons <b>.wav', 60), tone('01 First.wav'), { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+  await until(page, 'both songs', () => document.querySelectorAll('.my-list [data-own]').length === 2);
+  assert.deepEqual(await names(), ['01 First', 'Two moons <b>'], 'in order, without the text file');
+  await add([tone('01 First.wav')]);
+  await page.click('.my-list [data-own] >> nth=0');
+  await until(page, 'the next song', () => document.querySelector('[data-part=music] b').textContent === 'Two moons <b>');
+  assert.deepEqual(await page.$$eval('.my-list [data-own]', rows => rows.map(row => row.getAttribute('aria-pressed'))), ['false', 'true'], 'the same file is not added twice');
+  await page.screenshot({ path: join(output, 'sound-mine.png') });
+  await page.reload();
+  await roomReady(page);
+  await openPanel(page, 'sound');
+  await page.click('#sound-tab-songs');
+  await until(page, 'the songs again', () => document.querySelectorAll('.my-list [data-own]').length === 2);
+  assert.equal(await page.textContent('[data-part=music] b'), 'Two moons <b>');
+  await page.click('.my-list [data-away] >> nth=1');
+  await until(page, 'only one left', () => document.querySelectorAll('.my-list [data-own]').length === 1);
+  assert.equal(await page.textContent('[data-part=music] b'), strings.zh.soundSongs, 'what was playing is gone too');
+  await add([{ name: 'broken.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('not music') }]);
+  await page.click('.my-list [data-own] >> text=broken');
+  await until(page, 'the next song that works', () => document.querySelector('[data-part=music] b').textContent === '01 First');
+  assert.ok(!sent.some(text => /First|moons/.test(text)));
+  assert.deepEqual(page.errors, []);
+});
+
+test('a folder of music shows a song that is added later', async () => {
+  const page = await enter();
+  // The browser's own store stands in for a folder on the computer: its window cannot be opened here.
+  const put = (name, bytes) => page.evaluate(async ([name, bytes]) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('Lofi', { create: true }), steps = name.split('/'), last = steps.pop();
+    let place = folder;
+    for (const step of steps) place = await place.getDirectoryHandle(step, { create: true });
+    const file = await (await place.getFileHandle(last, { create: true })).createWritable();
+    await file.write(new Uint8Array(bytes));
+    await file.close();
+    window.showDirectoryPicker = async () => folder;
+  }, [name, [...tone('', 5).buffer]]);
+  await put('b.wav');
+  await put('more/a.wav');
+  await put('cover.jpg');
+  await openPanel(page, 'sound');
+  await page.click('#sound-tab-songs');
+  await page.click('[data-add=Folder]');
+  await until(page, 'the folder', () => document.querySelectorAll('.my-list [data-own]').length === 2);
+  assert.deepEqual(await page.locator('.my-list span').allTextContents(), ['Lofi', 'a', 'b']);
+  await page.click('.my-list [data-own] >> nth=0');
+  await until(page, 'it plays', () => document.querySelector('.my-list [data-own]').getAttribute('aria-pressed') === 'true');
+  await put('c.wav');
+  await page.reload();
+  await roomReady(page);
+  await until(page, 'the new song', () => document.querySelectorAll('.my-list [data-own]').length === 3);
+  await openPanel(page, 'sound');
+  await page.click('#sound-tab-songs');
+  await page.click('.my-list [data-away]');
+  await until(page, 'no folder', () => !document.querySelector('.my-list [data-own]'));
+  assert.deepEqual(page.errors, []);
+});
+
 test('the panel is names and switches, and the credits are in the settings', async () => {
   const page = await enter();
   await openPanel(page, 'sound');

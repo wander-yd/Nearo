@@ -322,6 +322,22 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sound-pick svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .sound-pick:focus-within { outline: 3px solid #ffda99; border-radius: 10px; }
 .sound-pick select { position: absolute; inset: 0; width: 100%; min-height: 44px; font-size: 1rem; color: #f5e8d5; background: #40352b; opacity: 0; cursor: pointer; }
+/* Your own music: rows with a name, and two buttons to add more. */
+.my-songs { grid-column: 1 / -1; display: grid; gap: 8px; min-width: 0; }
+.my-songs[hidden], .my-list:empty { display: none; }
+.my-list { max-height: 248px; overflow-y: auto; overscroll-behavior: contain; background: #3a3027; border-radius: 18px; }
+.my-list > div { display: flex; align-items: center; }
+.my-list > div + div { border-top: 1px solid #4b3e32; }
+.sheet .my-list > div > * { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; background: none; color: inherit; border-radius: 0; font-size: .95rem; text-align: start; outline-offset: -3px; }
+.my-list > div > :first-child { flex: 1; min-width: 0; }
+#sounds .my-list [aria-pressed=true] { background: none; color: #ebc28b; font-weight: 700; }
+.my-list > div > div { color: #c9b8a7; }
+.my-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.my-list, .my-add) svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.my-add { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.sheet .my-add button { display: grid; place-items: center; min-height: 48px; background: none; border: 2px dashed #6d5544; border-radius: 14px; color: #ebc28b; }
+.sheet .my-add button[hidden] { display: none; }
+.my-add svg { width: 24px; height: 24px; }
 .sheet:has(> #sounds) { padding-bottom: 0; }
 .sound-player { position: sticky; bottom: 0; display: grid; gap: 8px 24px; margin: 6px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #251b15; box-shadow: 0 -6px 16px #0006; }
 .sound-player [data-part] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }

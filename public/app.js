@@ -10,6 +10,7 @@ import { createBubbles } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
+import { createMySongs } from '/my-songs.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -1156,8 +1157,10 @@ let clockOff = 0; // how far the server's clock is ahead of this device's
 
 // ---- Sounds. Everyone hears only what they turned on themselves.
 let soundPanel = null;
-const sounds = createSounds(() => soundPanel?.draw());
-soundPanel = mountSoundPanel(byId('sounds'), sounds, t);
+const mySongs = createMySongs(() => soundPanel?.draw());
+const songFailed = () => notify(t('soundFailed'));
+const sounds = createSounds(() => soundPanel?.draw(), mySongs, songFailed);
+soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, t, songFailed);
 applyStatic();
 soundPanel.draw();
 langListeners.push(soundPanel.draw);

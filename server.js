@@ -43,6 +43,7 @@ const sources = Object.entries({
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
   '/sounds.js': ['sounds.js', 'text/javascript'],
   '/sound-panel.js': ['sound-panel.js', 'text/javascript'],
+  '/my-songs.js': ['my-songs.js', 'text/javascript'],
   '/look-panel.js': ['look-panel.js', 'text/javascript'],
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))

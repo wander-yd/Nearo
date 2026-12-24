@@ -1,7 +1,8 @@
 // The sound panel: a round button and a volume bar for each sound of the room,
 // a cassette for each song, and a small player that stays in reach below them:
 // one row for the music and one for the room, each with its own pause and volume.
-import { kinds, songs } from './sounds.js';
+import { kinds, isOwn, songs } from './sounds.js';
+import { canPick, canPickFolder } from './my-songs.js';
 
 // Line drawings on a 24 by 24 grid.
 const icons = {
@@ -40,6 +41,8 @@ const player = { play: 'M6 3l15 9-15 9z', pause: 'M5 4h5v16H5zM14 4h5v16h-5z', b
 
 const parts = { music: ['soundSongs', '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>'], room: ['soundRoom', icons.rain] }; // name and icon of each row
 
+const folderIcon = '<path d="M3 19V5h6l2 3h10v11z"/>';
+
 const drawing = inside => `<svg viewBox="0 0 24 24" aria-hidden="true">${inside}</svg>`;
 const reel = x => `<g class="reel"><circle cx="${x}" cy="31" r="7" fill="#f5e8d5"/><path d="M${x} 25v12M${x - 6} 31h12" stroke="#251b15" stroke-width="2"/></g>`;
 const cassette = ([shell, label]) => `<svg viewBox="0 0 96 62" aria-hidden="true"><rect x="1" y="1" width="94" height="60" rx="6" fill="${shell}" stroke="#6d5544" stroke-width="2"/><rect x="9" y="7" width="78" height="38" rx="3" fill="${label}"/><path d="M14 13h68" stroke="${shell}" stroke-width="3"/><rect x="20" y="20" width="56" height="22" rx="11" fill="#251b15"/>${reel(33)}${reel(63)}<path d="M24 61l4-10h40l4 10" fill="#251b15"/></svg>`;
@@ -48,10 +51,11 @@ const capital = word => word[0].toUpperCase() + word.slice(1);
 export const kindText = kind => 'sound' + capital(kind);
 export const fileText = file => 'sound' + file.split('-').map(capital).join('');
 
-// Puts the panel into `box`. sounds: createSounds(). t: the text for a key.
+// Puts the panel into `box`. sounds: createSounds(). mine: createMySongs(). t: the text for a key.
+// failed: called when a song or a folder could not be added.
 // Texts carry data-i18n, so the page's own translation fills them in; draw()
 // writes what depends on the choices and is called after each change. show() turns to a tab, 'room' or 'songs'.
-export function mountSoundPanel(box, sounds, t) {
+export function mountSoundPanel(box, sounds, mine, t, failed) {
   // A sound with several versions: its name opens the list of them.
   const name = kind => {
     const text = `<span data-i18n="${kindText(kind)}" aria-hidden="true"></span>`;
@@ -64,18 +68,52 @@ export function mountSoundPanel(box, sounds, t) {
     <div id="sound-room" role="tabpanel" aria-labelledby="sound-tab-room">
       <div class="sound-tiles">${Object.keys(kinds).map(kind => `<div class="sound-tile" data-kind="${kind}"><button class="sound-round" data-i18n-label="${kindText(kind)}">${drawing(icons[kind])}</button><input type="range" min=".05" max="1" step=".05">${name(kind)}</div>`).join('')}</div>
     </div>
-    <div id="sound-songs" class="sound-tiles" role="tabpanel" aria-labelledby="sound-tab-songs" hidden>${songs.map(song => `<div class="sound-tile" data-song="${song}"><button class="sound-tape" data-i18n-label="${fileText(song)}">${cassette(cassettes[song])}</button><span data-i18n="${fileText(song)}" aria-hidden="true"></span></div>`).join('')}</div>
+    <div id="sound-songs" class="sound-tiles" role="tabpanel" aria-labelledby="sound-tab-songs" hidden>${songs.map(song => `<div class="sound-tile" data-song="${song}"><button class="sound-tape" data-i18n-label="${fileText(song)}">${cassette(cassettes[song])}</button><span data-i18n="${fileText(song)}" aria-hidden="true"></span></div>`).join('')}
+      <div class="my-songs"${canPick ? '' : ' hidden'}><div class="my-list"></div><div class="my-add"><button data-add="Files" data-i18n-label="soundAddFiles">${drawing(`<path d="M8 18V6l7-1.500"/><circle cx="5.500" cy="18" r="2.500"/><path d="M17 11v8M13 15h8"/>`)}</button><button data-add="Folder" data-i18n-label="soundAddFolder"${canPickFolder ? '' : ' hidden'}>${drawing(folderIcon + '<path d="M12 10.500v6M9 13.500h6"/>')}</button></div></div>
+    </div>
     <div class="card">${allow('alerts', '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>', 'soundAlerts')}${allow('actions', '<path d="M5 8h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2.500 2.500 0 0 1 0 5h-2M9 5V3M12.500 5V3"/>', 'soundActions')}</div>
     <div class="sound-player">${Object.entries(parts).map(([part, [, icon]]) => `<div data-part="${part}"><button class="sound-round" data-do="pause"></button><div><div class="sound-now">${drawing(icon)}<b></b></div><input type="range" min="0" max="1" step=".01"></div>${part === 'music' ? skips : ''}</div>`).join('')}</div>`;
   const find = what => box.querySelector(what), all = what => [...box.querySelectorAll(what)];
   const tiles = all('[data-kind].sound-tile').map(tile => ({ kind: tile.dataset.kind, tile, button: tile.querySelector('button'), bar: tile.querySelector('input') }));
   const tapes = all('[data-song]').map(tile => ({ song: tile.dataset.song, tile, button: tile.querySelector('button') }));
   const rows = all('[data-part]').map(row => ({ part: row.dataset.part, pause: row.querySelector('button'), title: row.querySelector('b'), bar: row.querySelector('input') }));
-  let tab = 'room';
+  const myList = find('.my-list');
+  let tab = 'room', drawn = null;
 
+  // The names come from files, so they are only ever set as text.
+  function drawMine() {
+    const list = mine.list(), what = JSON.stringify([list.map(song => [song.id, song.name]), mine.folder(), t('sound')]);
+    if (what === drawn) return;
+    drawn = what;
+    const icon = inside => { const box = document.createElement('span'); box.innerHTML = drawing(inside); return box.firstChild; };
+    // away: the row has a cross.
+    const row = (what, song, inside, away) => {
+      const line = document.createElement('div'), pick = document.createElement(what === 'folder' ? 'div' : 'button'), name = document.createElement('span');
+      name.textContent = song.name;
+      pick.append(icon(inside), name);
+      if (what !== 'folder') pick.dataset.own = song.id;
+      line.append(pick);
+      if (away) {
+        const cross = document.createElement('button');
+        cross.append(icon('<path d="M6 6l12 12M18 6L6 18"/>'));
+        cross.dataset.away = song.id;
+        cross.setAttribute('aria-label', t('soundRemove', song.name));
+        line.append(cross);
+      }
+      return line;
+    };
+    const folder = mine.folder();
+    myList.replaceChildren(
+      ...list.filter(song => !song.path).map(song => row('song', song, parts.music[1], true)),
+      ...folder === null ? [] : [row('folder', { id: 'folder/', name: folder }, folderIcon, true)],
+      ...list.filter(song => song.path).map(song => row('song', song, parts.music[1], false)));
+  }
+
+  const songText = song => (isOwn(song) ? mine.list().find(({ id }) => id === song.slice(4))?.name : song && t(fileText(song))) || null;
   const press = (button, on) => { if (button.getAttribute('aria-pressed') !== String(on)) button.setAttribute('aria-pressed', on); };
   const fill = (bar, value) => { bar.value = value; bar.style.setProperty('--full', value * 100 + '%'); };
   function draw() {
+    drawMine();
     const now = sounds.state(), on = Object.keys(kinds).filter(kind => now.kinds[kind].on);
     for (const { kind, tile, button, bar } of tiles) {
       const sounding = now.playing.room && now.kinds[kind].on;
@@ -90,12 +128,13 @@ export function mountSoundPanel(box, sounds, t) {
       tile.classList.toggle('on', sounding);
       press(button, sounding);
     }
+    for (const button of all('[data-own]')) press(button, now.playing.music && now.song === 'own:' + button.dataset.own);
     for (const button of all('[data-allow]')) button.setAttribute('aria-checked', String(now[button.dataset.allow]));
     for (const { part, pause, title, bar } of rows) {
       const name = t(parts[part][0]);
       pause.innerHTML = drawing(`<path d="${now.playing[part] ? player.pause : player.play}"/>`);
       pause.setAttribute('aria-label', t(now.playing[part] ? 'soundPause' : 'soundPlay', name));
-      title.textContent = part === 'music' ? now.song ? t(fileText(now.song)) : name : on.map(kind => t(kindText(kind))).join(t('soundComma')) || name;
+      title.textContent = part === 'music' ? songText(now.song) ?? name : on.map(kind => t(kindText(kind))).join(t('soundComma')) || name;
       fill(bar, now.volume[part]);
       bar.setAttribute('aria-label', t('soundLevel', name));
     }
@@ -108,8 +147,11 @@ export function mountSoundPanel(box, sounds, t) {
   box.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
-    const { kind, song, part } = button.parentNode.dataset, { allow, do: what } = button.dataset;
-    if (kind) sounds.toggle(kind);
+    const { kind, song, part } = button.parentNode.dataset, { allow, do: what, own, away, add } = button.dataset;
+    if (own) sounds.pickSong('own:' + own);
+    else if (away) mine.remove(away).then(() => sounds.forget(id => (away === 'folder/' ? id.startsWith(away) : id === away)), failed);
+    else if (add) mine['add' + add]().catch(failed);
+    else if (kind) sounds.toggle(kind);
     else if (song) sounds.pickSong(song);
     else if (allow) sounds.allow(allow);
     else if (what === 'pause') sounds.pause(part);
