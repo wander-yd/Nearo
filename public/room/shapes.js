@@ -55,11 +55,26 @@ export function moved(from, to, { turn = 0, size = [1, 1, 1] } = {}, build) {
   holder = null;
 }
 
+// Colours that can change later. dyed() gives a name to use as a shape's colour; dye() repaints everything
+// that has it, also after the shapes were joined.
+const dyes = new Map();
+export function dyed(name, colour) {
+  dyes.set(name, { colour, places: [] });
+  return name;
+}
+export function dye(name, colour) {
+  const c = new T.Color(colour);
+  for (const { attribute, from, count } of dyes.get(name).places) {
+    for (let i = from; i < from + count; i++) attribute.setXYZ(i, c.r, c.g, c.b);
+    attribute.needsUpdate = true;
+  }
+}
+
 // Options: id (object name), to (parent), flat (casts no shadow), own (moves by itself, so it is never merged).
 export function shape(geometry, colour, at, { id = 'n' + next, to = holder ?? scene, flat = false, own = false, keepNormals = false } = {}) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry;
   if (!keepNormals) g.computeVertexNormals();
-  const n = g.attributes.position.count, c = new T.Color(colour), number = numberFor(id);
+  const n = g.attributes.position.count, c = new T.Color(dyes.get(colour)?.colour ?? colour), number = numberFor(id);
   const colours = new Float32Array(n * 3), tags = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
     colours.set([c.r, c.g, c.b], i * 3);
@@ -71,6 +86,7 @@ export function shape(geometry, colour, at, { id = 'n' + next, to = holder ?? sc
   mesh.castShadow = !flat;
   mesh.receiveShadow = true;
   mesh.userData.own = own;
+  mesh.userData.dye = dyes.get(colour);
   if (at) mesh.position.set(...at);
   to.add(mesh);
   return mesh;
@@ -107,16 +123,17 @@ function join(meshes, to, matrixOf) {
     if (!list.length) continue;
     const joined = new T.BufferGeometry();
     for (const [name, size] of [['position', 3], ['normal', 3], ['aCol', 3], ['aTag', 2]]) {
-      const all = new Float32Array(list.reduce((sum, mesh) => sum + mesh.geometry.attributes.position.count * size, 0));
+      const all = new Float32Array(list.reduce((sum, mesh) => sum + mesh.geometry.attributes.position.count * size, 0)), attribute = new T.BufferAttribute(all, size);
       let at = 0;
       for (const mesh of list) {
         const values = mesh.geometry.attributes[name].clone();
         if (name === 'position') values.applyMatrix4(matrixOf(mesh));
         if (name === 'normal') values.applyNormalMatrix(new T.Matrix3().getNormalMatrix(matrixOf(mesh)));
         all.set(values.array, at);
+        if (name === 'aCol') mesh.userData.dye?.places.push({ attribute, from: at / size, count: values.count });
         at += values.array.length;
       }
-      joined.setAttribute(name, new T.BufferAttribute(all, size));
+      joined.setAttribute(name, attribute);
     }
     for (const mesh of list) { mesh.parent.remove(mesh); mesh.geometry.dispose(); }
     const mesh = new T.Mesh(joined, material);
@@ -133,6 +150,13 @@ export function joinStill(root) {
   root.traverse(o => { if (o.isMesh && !o.userData.own) all.push(o); });
   join(all, root, mesh => mesh.matrixWorld);
 }
+
+// A box with round corners: pillows, bodies, bread.
+export const brick = (x, y, z, square = .62) => {
+  const g = new T.IcosahedronGeometry(1, 3), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...[p.getX(i) , p.getY(i), p.getZ(i)].map((v, k) => Math.sign(v) * Math.abs(v) ** square * [x, y, z][k]));
+  return g;
+};
 
 // A person or cat keeps its joints: only the meshes on the same joint are joined.
 export function joinParts(root) {

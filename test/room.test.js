@@ -1,7 +1,7 @@
 // Two people in a room: looks reach the friend, and rooms take the friend's name.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, mySeat, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startFocus, startServer, toBreak, until, pickLook } from './helpers.js';
+import { closePanel, launch, mySeat, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startFocus, startServer, toBreak, until, pickLook } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -19,6 +19,35 @@ before(async () => {
 after(async () => {
   await browser?.close();
   await server?.stop();
+});
+
+test('the home is furnished for both, and not during a focus', async () => {
+  const room = server.url + roomPath();
+  const a = await user(), b = await user();
+  await a.goto(room);
+  await b.goto(room);
+  await friendHere(a);
+  await friendHere(b);
+  const chosen = page => page.evaluate(() => [...document.querySelectorAll('#decor-panel [aria-pressed=true]')].map(({ dataset }) => dataset.set ?? dataset.sofa ?? dataset.rug ?? dataset.wall).join(' '));
+  const becomes = (page, choice) => until(page, choice, choice => [...document.querySelectorAll('#decor-panel [aria-pressed=true]')].map(({ dataset }) => dataset.set ?? dataset.sofa ?? dataset.rug ?? dataset.wall).join(' ') === choice, choice);
+  assert.equal(await chosen(a), 'cabin purple red sage');
+  await openPanel(a, 'decor');
+  await a.click('[data-set=blue]');
+  await becomes(b, 'blue cream blue blue');
+  await openPanel(b, 'decor');
+  await b.click('[data-sofa=green]');
+  await becomes(a, 'green blue blue');
+  assert.equal(await a.textContent('#decor-value'), '混搭');
+  await a.click('[data-set=christmas]');
+  await becomes(b, 'christmas purple red sage');
+
+  await closePanel(b);
+  await startFocus(b);
+  await until(a, 'the choices to rest', () => document.querySelector('[data-set=blue]').disabled);
+  assert.equal(await a.textContent('#decor-note'), '专注结束后可以换');
+  await a.reload();
+  await friendHere(a);
+  assert.equal(await chosen(a), 'christmas purple red sage', 'kept while someone is there');
 });
 
 test('a picked look shows on both screens and survives a reload', async () => {

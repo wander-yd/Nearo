@@ -62,7 +62,7 @@ const awayFromClock = async () => {
 const parts = {
   'every status, and every way of moving': async add => {
     const { presets } = await import('/looks.js'), { visits } = await import('/room/walks.js');
-    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop']) add(name + ' ' + pose, { look, pose });
+    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out']) add(name + ' ' + pose, { look, pose });
     for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
   },
   'every look': async add => {
@@ -95,6 +95,11 @@ const parts = {
     view.seat(0, null); view.seat(1, null);
     for (const radio of ['boombox', 'wooden']) { view.showRadio(radio); seen['radio ' + radio] = shot(); }
     view.showRadio('tapes');
+    const { parts, usual, sets } = await import('/decor.js');
+    for (const [part, choices] of Object.entries(parts)) for (const choice of choices.slice(1)) { view.showDecor({ ...usual, [part]: choice }); seen[part + ' ' + choice] = shot(); }
+    view.showDecor(sets.blue); seen['everything blue'] = shot();
+    view.showDecor(usual);
+    if (shot() !== seen.empty) seen['the usual decor again'] = seen.empty; // fails below: it should look as at first
     view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
     for (const time of ['night', 'evening', 'day']) for (const weather of ['rain', 'snow']) for (const beat of [1, 2]) { // falling outside the window
@@ -152,7 +157,7 @@ test('seen straight on, the room has clean sides', { timeout: 60_000 }, async ()
 });
 
 test('two people never share a spot', () => {
-  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop'];
+  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out'];
   for (const a of poses) for (const b of poses) assert.notEqual(spotFor(0, { pose: a }), spotFor(1, { pose: b }), a + ' and ' + b);
 });
 

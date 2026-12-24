@@ -1,6 +1,6 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
-import { flicker, front, light, outdoor, pot, radioModels } from './furniture.js';
+import { flicker, front, furnish, light, outdoor, pot, radioModels } from './furniture.js';
 import { person, onFeet } from './people.js';
 import { animals } from './animals.js';
 export { setClock } from './clock.js';
@@ -74,6 +74,14 @@ export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
 
 // The radio on the cabinet, one of `radios` in places.js.
 export const showRadio = chosen => { for (const [name, model] of Object.entries(radioModels)) model.visible = name === chosen; };
+
+// The sofa, the rug, the walls and the season: see ../decor.js.
+let furnished = '';
+export function showDecor(decor) {
+  if (JSON.stringify(decor) === furnished) return;
+  furnished = JSON.stringify(decor);
+  furnish(decor);
+}
 
 // The fire, and the rain and snow in the window: one step for each beat.
 export function burn(beat) {
@@ -217,14 +225,15 @@ export function portrait(who) {
 // A small picture of someone in this look doing one thing, by day. The seats and the light
 // have to be set again afterwards.
 export function tile(look, name) {
-  const { pose, mood, around, from } = tiles[name], spot = spotFor(0, { pose });
-  setLight('day', true);
+  const { pose, mood, gesture, from, time = 'day', middle: [x, height, y] = [0, 1.85, 0] } = tiles[name], spot = spotFor(0, { pose });
+  setLight(time, true);
   setWeather('clear');
   showPot(pose === 'cook');
   seat(1, null);
-  seat(0, { look, pose, mood, stands: spots[spot].standing ?? false });
-  sitting[0].who?.move(); // open eyes, not halfway through a blink
-  draw({ angle: from ?? faceOf(spot), around: around ?? [spots[spot].at[0], 1.85, spots[spot].at[2]], ...TILE });
+  showOutdoor(0, pose !== 'out');
+  seat(0, { look, pose, mood, gesture, stands: spots[spot].standing ?? false });
+  sitting[0].who?.move({ s: pose === 'eat' ? 1 : 0 }); // open eyes, not halfway through a blink; noodles up
+  draw({ angle: from ?? faceOf(spot), around: [spots[spot].at[0] + x, height, spots[spot].at[2] + y], ...TILE });
   const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), ink = copy.getContext('2d');
   ink.imageSmoothingEnabled = false;
   ink.drawImage(canvas, 0, 0, copy.width, copy.height);

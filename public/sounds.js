@@ -26,8 +26,20 @@ export const kinds = {
   pen: ['kit-writing-pencil-write'], keys: ['kit-keyboard-typing-steady-long'],
   white: ['white-soft'], pink: ['pink-layers'], brown: ['brown-deep'],
 };
+// The kinds by where they belong, in the order of the panel.
+export const places = {
+  weather: ['rain', 'heavy', 'storm', 'breeze', 'gale'], nature: ['birds', 'night', 'crickets', 'cicada', 'frog', 'crow'],
+  waters: ['ocean', 'stream', 'drip', 'water'], home: ['fire', 'chime', 'clock', 'vinyl', 'cat', 'pen', 'keys'],
+  town: ['train', 'traffic', 'city', 'space'], noise: ['white', 'pink', 'brown'],
+};
+// Mixes to start from. They can be taken away like the ones someone keeps.
+const starters = [['fire', 'rain'], ['night', 'crickets', 'stream'], ['ocean', 'breeze']].map(on => ({ on, level: {}, file: {} }));
+const MOST_MIXES = 12;
+export const orders = ['all', 'mix', 'one']; // of your own music: one after the other, in any order, the same one again
 const usual = { fire: .7, rain: .35, crickets: .35 }; // how loud until someone moves the bar
 export const songs = ['lofi-b', 'song-chill', 'song-moody'];
+// A song of your own is kept as 'own:' and its id in my-songs.js.
+export const isOwn = song => typeof song === 'string' && song.startsWith('own:');
 // Things to notice, and small things people do in the room.
 const alerts = { end: 'end-bowl', back: 'back-bowl', wave: 'wave-wood', heart: 'heart-box', came: 'kit-props-shop-bell' };
 // Several files take turns.
@@ -52,14 +64,17 @@ export function cleanSounds(kept) {
     volume: Object.fromEntries(parts.map(part => [part, [kept?.volume?.[part], kept?.volume].find(share) ?? .7])), // it was one number for both
     alerts: kept?.alerts === true,
     actions: kept?.actions === true,
-    song: songs.includes(kept?.song) ? kept.song : null,
+    song: songs.includes(kept?.song) || isOwn(kept?.song) ? kept.song : null,
+    order: orders.includes(kept?.order) ? kept.order : 'all',
+    mixes: (Array.isArray(kept?.mixes) ? kept.mixes : starters).map(cleanMix).filter(mix => mix?.on.length).slice(0, MOST_MIXES),
     calm: cleanMix(kept?.calm) ?? { on: [], level: {}, file: {} },
     focus: cleanMix(kept?.focus), // null: the same as calm, until something is changed during a focus
   };
 }
 
-// changed: called whenever the panel should be drawn again.
-export function createSounds(changed = () => {}) {
+// changed: called whenever the panel should be drawn again. mine: your own music, see my-songs.js.
+// failed: called when a song of your own cannot be played.
+export function createSounds(changed = () => {}, mine = { list: () => [], ready: Promise.resolve() }, failed = () => {}) {
   let set, focusing = false, turn = 0;
   try { set = JSON.parse(localStorage.getItem(key)); } catch {}
   set = cleanSounds(set);
@@ -82,6 +97,21 @@ export function createSounds(changed = () => {}) {
   const ownMix = () => (focusing ? set.focus ??= structuredClone(set.calm) : set.calm);
   const levelOf = kind => mix().level[kind] ?? usual[kind] ?? .45;
   const fileOf = kind => mix().file[kind] ?? kinds[kind][0];
+  // The mix that plays now, with only what can be heard in it.
+  const heard = () => {
+    const on = Object.keys(kinds).filter(kind => mix().on.includes(kind));
+    return { on, level: Object.fromEntries(on.map(kind => [kind, levelOf(kind)])), file: Object.fromEntries(on.map(kind => [kind, fileOf(kind)])) };
+  };
+  // Two mixes are the same with the same sounds in them, however loud.
+  const sameMix = ({ on }) => on.length === mix().on.length && on.every(kind => mix().on.includes(kind));
+  // The songs that follow each other: Nearo's, the ones you picked, or your folder.
+  const own = folder => mine.list().filter(song => Boolean(song.path) === folder).map(song => 'own:' + song.id);
+  const album = song => (isOwn(song) ? own(song.startsWith('own:folder/')) : songs);
+  function after(song, step) {
+    const all = album(song), at = all.indexOf(song);
+    if (isOwn(song) && set.order === 'mix' && all.length > 1) return all.filter(other => other !== song)[Math.floor(Math.random() * (all.length - 1))];
+    return all[at < 0 ? 0 : (at + step + all.length) % all.length] ?? null;
+  }
 
   // ---- The player.
   let context = null, sleep = 0;
@@ -165,10 +195,67 @@ export function createSounds(changed = () => {}) {
     return sound;
   }
 
+  // Plays a song of your own, straight from its file: as a loop like the others it would take up to 100 MB.
+  let left = null; // where it was paused: { song, at }
+  function stream(song, ended) {
+    wake().catch(() => {});
+    const audio = new Audio(), gain = context.createGain(), url = {};
+    let over = false;
+    const finish = () => {
+      over = true;
+      live.delete(sound);
+      removeEventListener('pointerup', again, true);
+      rest();
+    };
+    const close = () => { audio.pause(); audio.removeAttribute('src'); URL.revokeObjectURL(url.now); };
+    const fail = () => { if (!over) { finish(); close(); ended(true); } };
+    // Before the first tap on the page a browser plays nothing: then that tap starts it.
+    const again = () => audio.play().catch(error => { if (error.name !== 'NotAllowedError') fail(); });
+    const sound = {
+      file: song,
+      level: value => gain.gain.setTargetAtTime(value, context.currentTime, .1),
+      stop() {
+        if (over) return;
+        finish();
+        left = { song, at: audio.currentTime };
+        gain.gain.setTargetAtTime(0, context.currentTime, .12);
+        setTimeout(close, 700);
+      },
+    };
+    live.add(sound);
+    context.createMediaElementSource(audio).connect(gain);
+    gain.connect(volumes.music);
+    addEventListener('pointerup', again, true);
+    audio.addEventListener('playing', () => removeEventListener('pointerup', again, true), { once: true });
+    audio.addEventListener('error', fail);
+    audio.addEventListener('ended', () => { if (!over) { finish(); close(); left = null; ended(false); } });
+    mine.ready.then(() => mine.file(song.slice(4))).then(file => {
+      if (over) return;
+      audio.src = url.now = URL.createObjectURL(file);
+      if (left?.song === song) audio.currentTime = left.at;
+      return again();
+    }).catch(fail);
+    return sound;
+  }
+
   // ---- The background: one bed per kind, and one for the song.
+  let misses = 0; // songs of your own in a row that could not be played
   function lay(name, file, level) {
     const bed = { file, level };
     beds.set(name, bed);
+    if (isOwn(file)) {
+      bed.sound = stream(file, wrong => {
+        if (beds.get(name) !== bed) return;
+        beds.delete(name);
+        const all = album(file);
+        misses = wrong ? misses + 1 : 0;
+        if (wrong) failed();
+        if (misses < Math.min(all.length, 5)) set.song = !wrong && set.order === 'one' ? file : after(file, 1);
+        else { misses = 0; playing.music = false; }
+        update();
+      });
+      return;
+    }
     bed.sound = play(file, {
       part: name === 'song' ? 'music' : 'room',
       level,
@@ -208,17 +295,15 @@ export function createSounds(changed = () => {}) {
   return {
     // What the panel shows.
     state: () => ({
-      playing: { ...playing }, focusing, song: set.song, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
+      playing: { ...playing }, focusing, song: set.song, order: set.order, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
+      mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
     toggle(kind) {
-      const on = mix().on.includes(kind);
-      if (on && !playing.room) playing.room = true; // it was only paused
-      else {
-        const own = ownMix();
-        own.on = on ? own.on.filter(name => name !== kind) : [...own.on, kind];
-        playing.room = own.on.length > 0;
-      }
+      const bed = ownMix(), on = bed.on.includes(kind);
+      bed.on = on ? bed.on.filter(name => name !== kind) : [...bed.on, kind];
+      if (!on) playing.room = true;
+      else if (!bed.on.length) playing.room = false;
       update();
     },
     // change: { level } or { file }. Changing something also turns it on.
@@ -235,9 +320,37 @@ export function createSounds(changed = () => {}) {
       play(SWITCH, { part: 'music' });
       update();
     },
+    // Keeps the mix of now, or takes it away when it is already kept.
+    keepMix() {
+      const at = set.mixes.findIndex(sameMix);
+      if (at >= 0) set.mixes.splice(at, 1);
+      else if (mix().on.length) set.mixes = [heard(), ...set.mixes].slice(0, MOST_MIXES);
+      update();
+    },
+    // Plays a kept mix, or pauses the one that plays.
+    pickMix(at) {
+      const picked = set.mixes[at];
+      if (sameMix(picked)) playing.room = !playing.room;
+      else {
+        Object.assign(ownMix(), structuredClone(picked));
+        playing.room = true;
+      }
+      update();
+    },
+    nextOrder() {
+      set.order = orders[(orders.indexOf(set.order) + 1) % orders.length];
+      keep();
+      changed();
+    },
+    // A song of your own was taken away.
+    forget(gone) {
+      if (!isOwn(set.song) || !gone(set.song.slice(4))) return;
+      set.song = null;
+      playing.music = false;
+      update();
+    },
     skip(step) {
-      const at = songs.indexOf(set.song);
-      set.song = songs[at < 0 ? (step > 0 ? 0 : songs.length - 1) : (at + step + songs.length) % songs.length];
+      set.song = set.song ? after(set.song, step) : songs.at(step > 0 ? 0 : -1);
       playing.music = true;
       update();
     },
