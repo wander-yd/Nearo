@@ -7,11 +7,13 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
 }
 '@ -ReferencedAssemblies System.Drawing, System.Drawing.Primitives
+[void][Win]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0) # animations on, as on an ordinary computer; servers have them off
 $exe = Resolve-Path "$PSScriptRoot/out/Nearo.exe"
 $home_ = "$env:LOCALAPPDATA\NearoDesk"; New-Item -ItemType Directory -Force $home_ | Out-Null
 (New-Object -ComObject Shell.Application).MinimizeAll()
@@ -35,14 +37,14 @@ function Try-It($name, $settings, $seconds) {
   $script:p = Start-Process $exe -PassThru; Start-Sleep $seconds
   $a = Use; Start-Sleep 5; $script:p.Refresh(); $b = Use
   Write-Host "RESULT $name memory $($b.mb) MB (program itself $($b.own)) cpu $([Math]::Round(($b.cpu - $a.cpu) / 5 * 100)) percent of one core"
-  $h = [Win]::FindWindow('NearoDesk', $null); $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
+  $h = [Win]::FindWindow('NearoDesk', 'Nearo'); $r = New-Object Win+Rect; [void][Win]::GetWindowRect($h, [ref]$r)
   Write-Host "RESULT $name window $($r.L),$($r.T) to $($r.R),$($r.B)"
   Picture $name
   $script:r = $r; $script:h = $h
 }
 function Under($x, $y) { [void][Win]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; [Win]::WindowFromPoint((New-Object System.Drawing.Point $x, $y)) -eq $script:h }
 
-Try-It 'live' "look=floor" 25
+Try-It 'live' "look=floor`r`nstate=free" 20
 $midX = [int](($r.L + $r.R) / 2)
 $low = $r.T + [int](($r.B - $r.T) * .75)
 Write-Host "RESULT catches the mouse on the room: $(Under $midX $low), in the empty corner: $(Under ($r.L + 6) ($r.T + 6))"
@@ -55,7 +57,14 @@ Write-Host "RESULT dragged by $($n.L - $r.L),$($n.T - $r.T) (asked for -200,-100
 Picture 'menu'
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
 Stop-Process $p; Start-Sleep 2
-Try-It 'saver' "look=floor`r`nsaver=1`r`nstate=rest`r`nopacity=60" 30
-Stop-Process $p; Start-Sleep 2
-Try-It 'duo' "look=duo`r`nstate=mixed" 20
+Try-It 'saver' "look=floor`r`nsaver=1`r`nstate=rest`r`nopacity=60" 18 # draws its pictures first
+Write-Host "RESULT pictures: $((Get-ChildItem $home_\pictures | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
+$midX = [int](($r.L + $r.R) / 2); $low = $r.T + [int](($r.B - $r.T) * .75)
+Write-Host "RESULT saver catches the mouse on the room: $(Under $midX $low), in the empty corner: $(Under ($r.L + 6) ($r.T + 6))"
+[void](Under $midX $low); [Win]::mouse_event(0x800, 0, 0, 360, 0); [Win]::mouse_event(0x800, 0, 0, 120, 0); [Win]::mouse_event(0x800, 0, 0, 120, 0); Start-Sleep 1
+Picture 'turned'
+Stop-Process $p; Start-Sleep 1
+Try-It 'again' "look=floor`r`nsaver=1`r`nstate=rest" 5 # pictures are there: never opens the web part
+Stop-Process $p; Start-Sleep 1
+Try-It 'duo' "look=duo`r`nstate=mixed" 14
 Stop-Process $p

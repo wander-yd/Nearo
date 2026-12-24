@@ -2,7 +2,7 @@
 // menu and the mouse; it talks to this page in short text messages:
 //   in:  "turn <angle>", "state <name>", "opacity <0 to 1>"
 //   out: "size <width> <height>" in room pixels, "mask <columns> <rows> <bits>" where something is drawn,
-//        "ready", "saved" (pictures are stored: open the page again without 3D)
+//        "picture <look> <state> <time> <base64>" for power saving, "ready"
 import { DIAGONAL, FULL, STEP, spots } from '/room/places.js';
 import { presets } from '/looks.js';
 
@@ -63,62 +63,38 @@ function mask() {
 }
 let maskTimer = 0;
 const maskSoon = () => { clearTimeout(maskTimer); maskTimer = setTimeout(mask, 250); };
-setInterval(mask, 5000);
 
-// ---- power saving: 40 stored pictures, one per angle, and no 3D at all.
-// They are drawn once for each look, state and time of day, kept on this computer, and drawn again when the people or the room change.
-const ANGLES = 40, stop = angle => ((Math.round((angle - DIAGONAL) / STEP) % ANGLES) + ANGLES) % ANGLES;
-const nameOf = s => `/kept/${desk.version}/${look}-${state}-${s.time}.webp`;
-let sheet = null, angle = desk.angle;
-async function store(s) {
+// ---- power saving: draws the room once from all 40 sides and hands the sheet to the program,
+// which keeps it and then closes this page.
+async function drawAllSides() {
+  const s = scene(), ANGLES = 40, ACROSS = 8;
   view = await import('/room/view.js');
-  const { spotFor } = await import('/room/places.js');
   await arrange();
   if (!view.start()) throw new Error('no 3D: ' + view.report);
-  const { width: w, height: h } = FULL, all = document.createElement('canvas');
-  all.width = w * 8; all.height = h * 5;
+  const { width: w, height: h } = FULL, all = document.createElement('canvas'), ink = all.getContext('2d');
+  all.width = w * ACROSS; all.height = h * ANGLES / ACROSS;
   view.setLight(s.time, s.lampOn); view.setClock(s.clock);
   s.seats.forEach((who, i) => { view.seat(i, who); view.showOutdoor(i, look !== 'duo'); });
   view.showPot(false);
   view.breathe(0);
   for (let n = 0; n < ANGLES; n++) {
     view.draw({ angle: DIAGONAL + n * STEP, near: false, width: w, height: h });
-    all.getContext('2d').drawImage(view.canvas, n % 8 * w, Math.floor(n / 8) * h);
+    ink.drawImage(view.canvas, n % ACROSS * w, Math.floor(n / ACROSS) * h);
   }
-  const picture = await new Promise(done => all.toBlob(done, 'image/png'));
-  await (await caches.open('pictures')).put(nameOf(s), new Response(picture));
-}
-async function showSaver() {
-  const s = scene(), kept = await (await caches.open('pictures')).match(nameOf(s));
-  if (!kept) { await store(s); return tell('saved'); }
-  await arrange();
-  sheet = { time: s.time, image: await createImageBitmap(await kept.blob()) };
-  drawSaver();
-}
-function drawSaver() {
-  if (!sheet) return;
-  const { width: w, height: h } = FULL, enlarge = Math.min(innerWidth * devicePixelRatio / w, innerHeight * devicePixelRatio / h), whole = Math.ceil(enlarge - .01), n = stop(angle), ink = canvas.getContext('2d');
-  canvas.width = w * whole; canvas.height = h * whole;
-  canvas.style.width = w * enlarge / devicePixelRatio + 'px'; canvas.style.height = h * enlarge / devicePixelRatio + 'px';
-  ink.imageSmoothingEnabled = false;
-  ink.drawImage(sheet.image, n % 8 * w, Math.floor(n / 8) * h, w, h, 0, 0, canvas.width, canvas.height);
-  wrap.dataset.kind = 'saver';
-  maskSoon();
+  tell(`picture ${look} ${state} ${s.time} ${all.toDataURL('image/png').split(',')[1]}`);
 }
 
 // ---- messages from the program
 async function hear(text) {
+  if (!room) return;
   const [what, value] = text.split(' ');
   if (what === 'opacity') document.documentElement.style.opacity = value;
   if (what === 'turn') {
-    angle = saver ? angle + Number(value) : room.turn(Number(value));
-    localStorage.setItem('angle-' + look, angle);
-    if (saver) drawSaver();
+    room.turn(Number(value));
     maskSoon();
   }
   if (what === 'state' && states[value]) {
     state = value;
-    if (saver) return showSaver();
     await arrange();
     room.show(scene());
     if (state === 'free' && look !== 'duo') setTimeout(() => room.visit(0, 'sip'), 6000);
@@ -129,9 +105,7 @@ window.hear = hear;
 window.chrome?.webview?.addEventListener('message', event => hear(event.data));
 
 if (saver) {
-  await showSaver();
-  addEventListener('resize', drawSaver);
-  setInterval(() => { if (sheet && sheet.time !== scene().time) showSaver(); }, 60000);
+  await drawAllSides();
 } else {
   const { createRoom } = await import('/room/room.js');
   room = createRoom(wrap, { mode: 'step', near: false, saving: false, dressing: null }, { name: 'desk' });
@@ -139,7 +113,8 @@ if (saver) {
   room.show(scene());
   setInterval(() => room.show(scene()), 60000);
   addEventListener('resize', maskSoon);
+  setInterval(mask, 5000);
+  setTimeout(mask, 1500);
+  maskSoon();
 }
-maskSoon();
-setTimeout(mask, 1500);
 tell('ready');

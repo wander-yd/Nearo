@@ -1,6 +1,8 @@
 // Nearo on the desktop: the room in a window without a frame or background, on top of the others.
 // The room itself is a web page (page/) shown by Windows' own WebView2. This program owns the
 // window, the mouse and the menu. The messages between the two are listed in page/desk.js.
+// Power saving: the page draws the room once from every side, then the web part is closed and
+// this program shows those pictures by itself.
 #define UNICODE
 #define _UNICODE
 #define NOMINMAX
@@ -11,6 +13,8 @@
 #include <shlwapi.h>
 #include <psapi.h>
 #include <dcomp.h>
+#include <wincodec.h>
+#include <wincrypt.h>
 #include <wrl.h>
 #include <algorithm>
 #include <cmath>
@@ -32,11 +36,13 @@ static ComPtr<IDCompositionVisual> visual;
 static ComPtr<ICoreWebView2Environment> environment;
 static ComPtr<ICoreWebView2Controller> controller;
 static ComPtr<ICoreWebView2> web;
+static bool plain = false; // the window shows a stored picture, without the web part
 
 // ---- settings, kept in %LOCALAPPDATA%\NearoDesk\settings.ini
 static wstring folder, settingsFile;
 static wstring look = L"floor", state = L"focus";
 static int saver = 0, size = 100, opacity = 100, locked = 0, through = 0, hideFull = 1;
+static double angle = 0; // which side of the room is seen, kept for each look
 static int placed = 0, right = 0, bottom = 0; // where they dragged it: its bottom right corner
 
 static int readNumber(const wchar_t *key, int otherwise) { return (int)GetPrivateProfileIntW(L"nearo", key, otherwise, settingsFile.c_str()); }
@@ -47,6 +53,10 @@ static wstring readText(const wchar_t *key, const wstring &otherwise) {
 }
 static void keep(const wchar_t *key, const wstring &value) { WritePrivateProfileStringW(L"nearo", key, value.c_str(), settingsFile.c_str()); }
 static void keep(const wchar_t *key, int value) { keep(key, std::to_wstring(value)); }
+static void readAngle() {
+  wstring text = readText((L"angle-" + look).c_str(), L"");
+  angle = text.empty() ? 3.14159265358979 / (look == L"duo" ? 2 : 4) : _wtof(text.c_str());
+}
 static void readSettings() {
   look = readText(L"look", look);
   state = readText(L"state", state);
@@ -59,6 +69,7 @@ static void readSettings() {
   placed = readNumber(L"placed", 0);
   right = readNumber(L"right", 0);
   bottom = readNumber(L"bottom", 0);
+  readAngle();
 }
 
 // ---- where the window is. The page says how many room pixels it needs; at 100% each is two screen pixels.
@@ -72,6 +83,7 @@ static int emptyBelow(int height) { // clear rows under the picture, so its feet
   while (last > 0 && mask.find(L'1', (size_t)last * columns) >= (size_t)(last + 1) * columns) last--;
   return (rows - 1 - last) * height / rows;
 }
+static void paint();
 static void place() {
   double k = 2.0 * size / 100 * std::max(1.0, std::round(GetDpiForWindow(window) / 96.0 - .01));
   int w = (int)std::lround(roomWidth * k), h = (int)std::lround(roomHeight * k), x, y;
@@ -88,6 +100,7 @@ static void place() {
   }
   SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
   if (controller) controller->put_Bounds({ 0, 0, w, h });
+  if (plain) paint();
 }
 static void rememberPlace() {
   RECT r;
@@ -100,9 +113,97 @@ static void rememberPlace() {
 static void say(const wstring &text) { if (web) web->PostWebMessageAsString(text.c_str()); }
 static void open() {
   wstring url = wstring(SITE) + L"/index.html?look=" + look + L"&state=" + state + L"&saver=" + std::to_wstring(saver)
-    + L"&opacity=" + std::to_wstring(opacity / 100.0) + L"&v=" + VERSION;
+    + L"&angle=" + std::to_wstring(angle) + L"&opacity=" + std::to_wstring(opacity / 100.0) + L"&v=" + VERSION;
   if (web) web->Navigate(url.c_str());
 }
+
+// ---- power saving: 40 pictures of the room on one sheet, 8 across, one for every 9 degrees
+static const int ACROSS = 8, DOWN = 5;
+static std::vector<BYTE> sheet; // blue, green, red, how solid
+static int sheetWidth = 0, sheetHeight = 0;
+static wstring shownTime;
+static void show();
+
+static wstring timeOfDay() {
+  SYSTEMTIME now;
+  GetLocalTime(&now);
+  return now.wHour >= 7 && now.wHour < 17 ? L"day" : now.wHour >= 17 && now.wHour < 19 ? L"evening" : L"night";
+}
+static wstring pictureFile(const wstring &time) { return folder + L"\\pictures\\" + VERSION + L"-" + look + L"-" + state + L"-" + time + L".png"; }
+static void storePicture(const wstring &text) { // "picture <look> <state> <time> <the file as base64>"
+  wchar_t itsLook[16], itsState[16], time[16];
+  if (swscanf_s(text.c_str(), L"picture %15s %15s %15s", itsLook, 16, itsState, 16, time, 16) != 3) return;
+  if (look != itsLook || state != itsState || !saver) return; // they chose something else meanwhile
+  const wchar_t *data = text.c_str() + text.rfind(L' ') + 1;
+  DWORD length = 0, written = 0;
+  if (!CryptStringToBinaryW(data, 0, CRYPT_STRING_BASE64, nullptr, &length, nullptr, nullptr)) return;
+  std::vector<BYTE> bytes(length);
+  CryptStringToBinaryW(data, 0, CRYPT_STRING_BASE64, bytes.data(), &length, nullptr, nullptr);
+  CreateDirectoryW((folder + L"\\pictures").c_str(), nullptr);
+  HANDLE file = CreateFileW(pictureFile(time).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return;
+  BOOL whole = WriteFile(file, bytes.data(), length, &written, nullptr) && written == length;
+  CloseHandle(file);
+  if (whole) PostMessageW(window, WM_APP + 1, 0, 0); // not from inside the page's own call
+  else DeleteFileW(pictureFile(time).c_str());
+}
+static bool readPicture(const wstring &path) {
+  ComPtr<IWICImagingFactory> factory;
+  ComPtr<IWICBitmapDecoder> decoder;
+  ComPtr<IWICBitmapFrameDecode> frame;
+  ComPtr<IWICBitmapSource> pixels;
+  UINT w = 0, h = 0;
+  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))
+    || FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder))
+    || FAILED(decoder->GetFrame(0, &frame)) || FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA, frame.Get(), &pixels))
+    || FAILED(pixels->GetSize(&w, &h))) return false;
+  std::vector<BYTE> next((size_t)w * h * 4);
+  if (FAILED(pixels->CopyPixels(nullptr, w * 4, (UINT)next.size(), next.data()))) return false;
+  sheet.swap(next);
+  sheetWidth = (int)w; sheetHeight = (int)h;
+  return true;
+}
+static const BYTE *side() { // the first pixel of the side being looked at
+  int n = (int)std::lround((angle - 3.14159265358979 / 4) / (3.14159265358979 / 20)) % (ACROSS * DOWN);
+  if (n < 0) n += ACROSS * DOWN;
+  return sheet.data() + ((size_t)(n / ACROSS) * roomHeight * sheetWidth + (size_t)(n % ACROSS) * roomWidth) * 4;
+}
+static void findDrawn() {
+  const BYTE *from = side();
+  columns = roomWidth; rows = roomHeight;
+  mask.assign((size_t)columns * rows, L'0');
+  for (int y = 0; y < rows; y++) for (int x = 0; x < columns; x++) if (from[((size_t)y * sheetWidth + x) * 4 + 3] > 40) mask[(size_t)y * columns + x] = L'1';
+}
+static void paint() {
+  RECT r;
+  GetWindowRect(window, &r);
+  int w = r.right - r.left, h = r.bottom - r.top;
+  BITMAPINFO info = {};
+  info.bmiHeader = { sizeof info.bmiHeader, w, -h, 1, 32, BI_RGB };
+  void *bits = nullptr;
+  HDC screen = GetDC(nullptr), memory = CreateCompatibleDC(screen);
+  HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+  if (bitmap) {
+    const DWORD *from = (const DWORD *)side();
+    DWORD *to = (DWORD *)bits;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) *to++ = from[(size_t)(y * roomHeight / h) * sheetWidth + x * roomWidth / w];
+    HGDIOBJ before = SelectObject(memory, bitmap);
+    SIZE all = { w, h };
+    POINT zero = {};
+    BLENDFUNCTION blend = { AC_SRC_OVER, 0, (BYTE)(opacity * 255 / 100), AC_SRC_ALPHA };
+    UpdateLayeredWindow(window, screen, nullptr, &all, memory, &zero, 0, &blend, ULW_ALPHA);
+    SelectObject(memory, before);
+    DeleteObject(bitmap);
+  }
+  DeleteDC(memory);
+  ReleaseDC(nullptr, screen);
+}
+static void turn(double by) {
+  angle += by;
+  keep((L"angle-" + look).c_str(), std::to_wstring(angle));
+  if (plain) { findDrawn(); paint(); } else say(L"turn " + std::to_wstring(by));
+}
+
 static void hear(const wstring &text) {
   if (text.rfind(L"size ", 0) == 0) {
     if (swscanf_s(text.c_str(), L"size %d %d", &roomWidth, &roomHeight) == 2) place();
@@ -112,7 +213,7 @@ static void hear(const wstring &text) {
     if (swscanf_s(text.c_str(), L"mask %d %d", &w, &h) != 2 || text.size() - bits != (size_t)w * h) return;
     columns = w; rows = h; mask = text.substr(bits);
     if (!placed && GetCapture() != window) place();
-  } else if (text == L"saved") open(); // the pictures are stored: start again without 3D
+  } else if (text.rfind(L"picture ", 0) == 0) storePicture(text);
 }
 
 static HRESULT answer(ICoreWebView2WebResourceRequestedEventArgs *args) {
@@ -235,15 +336,15 @@ static void setSize(int value) { size = std::clamp(value, 30, 400); keep(L"size"
 static void setOpacity(int value) {
   opacity = std::clamp(value, 20, 100);
   keep(L"opacity", opacity);
-  say(L"opacity " + std::to_wstring(opacity / 100.0));
+  if (plain) paint(); else say(L"opacity " + std::to_wstring(opacity / 100.0));
 }
 static void choose(int id) {
-  if (id >= LOOK && id < LOOK + 3) { look = looks[id - LOOK].value; keep(L"look", look); rows = 0; open(); countAgain(); }
-  else if (id >= STATE && id < STATE + 5) { state = states[id - STATE].value; keep(L"state", state); say(L"state " + state); }
+  if (id >= LOOK && id < LOOK + 3) { look = looks[id - LOOK].value; keep(L"look", look); rows = 0; readAngle(); show(); countAgain(); }
+  else if (id >= STATE && id < STATE + 5) { state = states[id - STATE].value; keep(L"state", state); if (saver) show(); else say(L"state " + state); }
   else if (id >= SCALE && id < SCALE + 7) setSize(sizes[id - SCALE]);
   else if (id >= OPACITY && id < OPACITY + 8) setOpacity(opacities[id - OPACITY]);
   else switch (id) {
-    case LIVE: case SAVER: if (saver != (id == SAVER)) { saver = id == SAVER; keep(L"saver", saver); open(); countAgain(); } break;
+    case LIVE: case SAVER: if (saver != (id == SAVER)) { saver = id == SAVER; keep(L"saver", saver); show(); countAgain(); } break;
     case LOCK: locked = !locked; keep(L"locked", locked); break;
     case THROUGH: through = !through; keep(L"through", through); break;
     case HIDE_FULL: hideFull = !hideFull; keep(L"hideFull", hideFull); break;
@@ -317,6 +418,7 @@ static void watchFullScreen() {
   if (controller) controller->put_IsVisible(!hidden);
 }
 
+static bool swapping = false; // one window makes way for the other kind
 static NOTIFYICONDATAW tray = { sizeof tray };
 static UINT taskbarMade;
 static POINT pressed;
@@ -337,7 +439,7 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       if (GetCapture() == hwnd) {
         POINT at;
         GetCursorPos(&at);
-        if (locked) { if (at.x != turnedFrom) { say(L"turn " + std::to_wstring((at.x - turnedFrom) * .0085)); turnedFrom = at.x; } }
+        if (locked) { if (at.x != turnedFrom) { turn((at.x - turnedFrom) * .0085); turnedFrom = at.x; } }
         else SetWindowPos(hwnd, nullptr, pressedAt.left + at.x - pressed.x, pressedAt.top + at.y - pressed.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
       }
       return 0;
@@ -353,26 +455,80 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       int steps = GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1;
       if (GET_KEYSTATE_WPARAM(w) & MK_CONTROL) setSize(size + steps * 10);
       else if (GetAsyncKeyState(VK_MENU) < 0) setOpacity(opacity + steps * 10);
-      else say(L"turn " + std::to_wstring(steps * 3.14159265358979 / 20)); // one step of the room: 9 degrees
+      else turn(steps * 3.14159265358979 / 20); // one step of the room: 9 degrees
       return 0;
     }
     case WM_RBUTTONUP: showMenu(); return 0;
     case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) showMenu(); return 0;
     case WM_TIMER:
       if (w == 1) watchMouse();
-      if (w == 2) watchFullScreen();
+      if (w == 2) { watchFullScreen(); if (plain && shownTime != timeOfDay()) show(); }
       if (w == 3) { KillTimer(hwnd, 3); sinceTime = usedTime(); since = GetTickCount64(); }
       return 0;
     case WM_MOVE: if (controller) controller->NotifyParentWindowPositionChanged(); return 0;
     case WM_DISPLAYCHANGE: case WM_DPICHANGED: place(); return 0;
     case WM_SETTINGCHANGE: if (w == SPI_SETWORKAREA) place(); return 0;
+    case WM_APP + 1: show(); return 0;
     case WM_DESTROY:
+      if (swapping) return 0;
       Shell_NotifyIconW(NIM_DELETE, &tray);
       if (controller) controller->Close();
       PostQuitMessage(0);
       return 0;
   }
   return DefWindowProcW(hwnd, message, w, l);
+}
+
+// ---- the two kinds of window: one for the web part, one that only shows a stored picture
+static void makeWindow(bool forPicture) {
+  HWND old = window;
+  if (old) {
+    Shell_NotifyIconW(NIM_DELETE, &tray);
+    if (controller) controller->Close();
+    web.Reset(); controller.Reset(); environment.Reset(); visual.Reset(); target.Reset(); composition.Reset();
+  }
+  plain = forPicture;
+  hidden = false;
+  window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT | (plain ? 0 : WS_EX_NOREDIRECTIONBITMAP),
+    L"NearoDesk", L"Nearo", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  if (old) { swapping = true; DestroyWindow(old); swapping = false; }
+  tray.hWnd = window;
+  Shell_NotifyIconW(NIM_ADD, &tray);
+  SetTimer(window, 1, 60, nullptr);
+  SetTimer(window, 2, 1000, nullptr);
+  countAgain();
+}
+static void startWeb() {
+  makeWindow(false);
+  SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
+  HRESULT result = DCompositionCreateDevice2(nullptr, IID_PPV_ARGS(&composition));
+  if (SUCCEEDED(result)) result = composition->CreateTargetForHwnd(window, TRUE, &target);
+  if (SUCCEEDED(result)) result = composition->CreateVisual(&visual);
+  if (FAILED(result)) return fail(L"這台電腦不能顯示沒有框的畫面。", result);
+  target->SetRoot(visual.Get());
+  place();
+  ShowWindow(window, SW_SHOWNOACTIVATE);
+  result = CreateCoreWebView2EnvironmentWithOptions(nullptr, (folder + L"\\web").c_str(), nullptr,
+    Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([](HRESULT result, ICoreWebView2Environment *made) -> HRESULT {
+      if (FAILED(result)) { fail(L"打不開 Windows 內建的網頁引擎（WebView2）。", result); return result; }
+      environment = made;
+      ComPtr<ICoreWebView2Environment3> third;
+      environment.As(&third);
+      return third->CreateCoreWebView2CompositionController(window, Callback<ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler>(begin).Get());
+    }).Get());
+  if (FAILED(result)) fail(L"找不到 Windows 內建的網頁引擎（WebView2）。", result);
+}
+static void show() {
+  wstring time = timeOfDay();
+  if (saver && readPicture(pictureFile(time))) {
+    shownTime = time;
+    roomWidth = sheetWidth / ACROSS; roomHeight = sheetHeight / DOWN;
+    findDrawn();
+    if (!plain || !window) makeWindow(true);
+    place();
+    if (!hidden) ShowWindow(window, SW_SHOWNOACTIVATE);
+  } else if (window && !plain) open(); // nothing to do yet if the web part is still starting: it opens the page itself
+  else startWeb(); // in power saving, only until the page has drawn its pictures
 }
 
 int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
@@ -394,38 +550,12 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
   kind.hCursor = LoadCursorW(nullptr, IDC_HAND);
   kind.lpszClassName = L"NearoDesk";
   RegisterClassW(&kind);
-  window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP,
-    kind.lpszClassName, L"Nearo", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
-  SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
-
-  HRESULT result = DCompositionCreateDevice2(nullptr, IID_PPV_ARGS(&composition));
-  if (SUCCEEDED(result)) result = composition->CreateTargetForHwnd(window, TRUE, &target);
-  if (SUCCEEDED(result)) result = composition->CreateVisual(&visual);
-  if (FAILED(result)) { fail(L"這台電腦不能顯示沒有框的畫面。", result); return 1; }
-  target->SetRoot(visual.Get());
-
-  tray.hWnd = window;
   tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
   tray.uCallbackMessage = WM_APP;
   tray.hIcon = (HICON)LoadImageW(self, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
   wcscpy_s(tray.szTip, L"Nearo");
-  Shell_NotifyIconW(NIM_ADD, &tray);
   taskbarMade = RegisterWindowMessageW(L"TaskbarCreated");
-
-  place();
-  ShowWindow(window, SW_SHOWNOACTIVATE);
-  result = CreateCoreWebView2EnvironmentWithOptions(nullptr, (folder + L"\\web").c_str(), nullptr,
-    Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([](HRESULT result, ICoreWebView2Environment *made) -> HRESULT {
-      if (FAILED(result)) { fail(L"打不開 Windows 內建的網頁引擎（WebView2）。", result); return result; }
-      environment = made;
-      ComPtr<ICoreWebView2Environment3> third;
-      environment.As(&third);
-      return third->CreateCoreWebView2CompositionController(window, Callback<ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler>(begin).Get());
-    }).Get());
-  if (FAILED(result)) { fail(L"找不到 Windows 內建的網頁引擎（WebView2）。", result); return 1; }
-
-  SetTimer(window, 1, 60, nullptr);
-  SetTimer(window, 2, 1000, nullptr);
+  show();
   countAgain();
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }

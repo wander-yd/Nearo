@@ -11,7 +11,7 @@ i { position: absolute; pointer-events: none; }
 const asked = new URLSearchParams(location.search);
 window.desk = { look: asked.get('look') || 'floor', state: asked.get('state') || 'focus', saver: asked.get('saver') === '1', version: asked.get('v') || '1' };
 document.documentElement.style.opacity = asked.get('opacity') || 1;
-desk.angle = Number(localStorage.getItem('angle-' + desk.look)) || (desk.look === 'duo' ? Math.PI / 2 : Math.PI / 4);
+desk.angle = Number(asked.get('angle')) || (desk.look === 'duo' ? Math.PI / 2 : Math.PI / 4);
 window.roomForce = 'live';
 </script>
 <script type="module" src="/desk.js"></script></html>
