@@ -51,7 +51,7 @@ const sources = Object.entries({
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'people', 'animals', 'pixels', 'view', 'walks', 'room']
+  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // The café is drawn by the same code from its own folder, so that the files in it find the café's furniture and seats.
   ...Object.fromEntries(['shapes', 'clock', 'motion', 'people', 'animals', 'pixels', 'view'].map(name => ['/cafe/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
@@ -775,7 +775,7 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
     try { message = JSON.parse(bytes); } catch { return; }
     if (message && 'react' in message) {
       const kind = message.react;
-      if (!['wave', 'heart', 'drink'].includes(kind)) return;
+      if (!['wave', 'heart', 'drink', 'warm', 'toast'].includes(kind)) return;
       const now = Date.now();
       if (now - (person.reacted ?? 0) < 2000) return;
       person.reacted = now;

@@ -62,8 +62,8 @@ const INNER = '#ddd2cb', UNDER = '#7b6698';
 const faded = index => (index === 0 ? '#5a5260' : '#' + new T.Color(hairColours[index][0]).lerp(new T.Color(SKIN), .28).getHexString());
 
 // slot is the seat (0 or 1). look: see looks.js.
-// pose: sit, stretch, focus, rest, eat, phone, laptop, sleep or drink. On their feet: walk, carry, warm, cook, sip, read, tune or out.
-export const onFeet = pose => ['walk', 'carry', 'warm', 'cook', 'sip', 'read', 'tune', 'out'].includes(pose);
+// pose: sit, stretch, focus, rest, eat, phone, laptop, sleep or drink. On their feet: walk, carry (a bowl), bring (a mug), warm, cook, sip, read, tune, out, pet or toast; toast also works in a seat.
+export const onFeet = pose => ['walk', 'carry', 'bring', 'warm', 'cook', 'sip', 'read', 'tune', 'out', 'pet', 'toast'].includes(pose);
 // gesture: wave or heart, on top of any pose. mood: happy, surprised or sleepy; none is the usual face.
 export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose), gesture = '', mood = '' } = {}) {
   if (pose === 'sleep') look = { ...look, hood: false, extras: look.extras.filter(extra => !['headphones', 'ribbons'].includes(extra)) }; // under the nightcap and the blanket
@@ -318,7 +318,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     part(new T.BoxGeometry(.5, .09, .09), '#4b4458', [0, 1.7, 0], 'grip', bag);
   }
 
-  if (pose === 'walk') reach(0, .16, -.2, -.1);
+  if (pose === 'walk' || pose === 'bring' || pose === 'pet') reach(0, .16, -.2, -.1);
   if (pose === 'carry') { reach(-.55, .1, -.9, -.6); bowl(); }
   if (pose === 'warm') reach(-1.15, .1, -.35, -.2);
   if (pose === 'tune') { reach(0, .16, -.2, -.1); arms[1].upper.rotation.set(-1.3, 0, -.1); arms[1].lower.rotation.x = -.3; }
@@ -330,8 +330,9 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     }
   }
   const drinking = pose === 'drink' || pose === 'sip';
+  const clinks = pose === 'toast' || pose === 'bring';
   let mug;
-  if (drinking) {
+  if (drinking || clinks) {
     held.position.set(0, 0, 0);
     mug = prop(new T.CylinderGeometry(.23, .19, .38, 8), slot ? '#c85a4a' : '#5f8fa8', [0, 1.2, 1.02], 'mug', { own: true });
   }
@@ -344,6 +345,12 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     shape(new T.CylinderGeometry(.045, .045, 1, 5), '#c79a6a', [0, 0, 0], { to: ladle, id: 'p' + slot + 'ladle' }).rotation.x = -.8;
   }
 
+  let spark; // where two mugs meet
+  if (pose === 'toast' && !slot) {
+    spark = group(root);
+    for (let i = 0; i < 6; i++) shape(new T.BoxGeometry(.1, .1, .1), i % 2 ? '#fff6e4' : '#ffd95e', [Math.cos(i * TURN / 6) * .3, .42 + Math.sin(i * TURN / 6) * .2, Math.sin(i * TURN / 6) * .3], { to: spark, id: 'p' + slot + 'spark', flat: true });
+    spark.visible = false;
+  }
   let love;
   if (gesture === 'heart') {
     if (['phone', 'drink', 'sip', 'read'].includes(pose)) held.visible = false;
@@ -363,11 +370,17 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     hand(i, point.toArray(), out);
   };
 
+  // A point seen from `root`, as the leaning body sees it.
+  const inBody = at => {
+    hips.updateMatrix(); body.updateMatrix();
+    return point.set(...at).applyMatrix4(leaned.multiplyMatrices(hips.matrix, body.matrix).invert()).toArray();
+  };
+
   // s: seconds. tick: goes up by one with every picture, for typing and chewing. few: only breathing and what they are busy with.
   // phase: how far through a step or a drink; rise: from 0 sitting to 1 standing. glance: which way the other one is.
-  // together: both are resting on the sofa. from: joints to come from, see view.js.
+  // meet: the point [x, y, z] from `root` where a hand or a mug goes. together: both are resting on the sofa. from: joints to come from, see view.js.
   // Gives back 2 while something moves quickly, 1 when this moment should be seen, else 0.
-  function move({ s = 0, tick = 0, few = false, phase = 0, rise = null, glance = 0, together = false } = {}) {
+  function move({ s = 0, tick = 0, few = false, phase = 0, rise = null, glance = 0, together = false, meet = null } = {}) {
     const inward = slot ? -1 : 1; // towards the middle of the sofa
     let quick = 0, hx = low ? -.12 : -.22, hy = 0, hz = 0, shut = false;
     const moving = () => { quick = 2; }, mine = s + slot * 1.7;
@@ -467,6 +480,35 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       if (lift > .7) shut = true;
       if (warm) eyes.mood = 'happy';
     }
+    if (pose === 'pet') { // bends the knees and strokes the animal
+      const time = phase * 4.6, there = hold(time, .15, 4, moving, .45), x0 = meet?.[0] ?? 1, seen = meet?.[3] ?? 1, i = Math.hypot(x0 - seen * .47, (meet?.[2] ?? 1)) < 1.4 ? (seen > 0 ? 0 : 1) : x0 > 0 ? 0 : 1, side = i ? -1 : 1;
+      const strokes = Math.round(Math.sin(Math.max(0, time - .6) * TURN / 1.1) * 2) / 2;
+      if (there) quick = 2;
+      hips.position.y = .92 - .04 * there; // knees a little bent
+      legs.forEach(l => { l.upper.rotation.x = -.3 * there; l.lower.rotation.x = .55 * there; });
+      body.rotation.set(.06 * there, (x0 - side * .47) * .7 * there, 0);
+      hy = (x0 - side * .47) * -.45 * there; hz = Math.sign(x0) * .14 * there; hx = -.2;
+      hand(1 - i, [side * -.5, .16, .42], .5);
+      const [x, y, z] = meet ?? [side * .3, 1.6, 1.1], [a, b, c] = inBody([x + strokes * .08, y + (1 - Math.abs(strokes)) * .06, z + strokes * .12]);
+      hand(i, [side * .6 + (a - side * .6) * there, -.05 + (b + .05) * there, .2 + (c - .2) * there], .3);
+      if (there > .5) eyes.mood = 'happy';
+    }
+    if (clinks) { // holds out the mug, clinks it, drinks and is happy
+      const time = pose === 'toast' ? phase * 5.4 : 0, to = meet ?? [.4, 1.6, 1.2], i = to[0] > 0 ? 0 : 1, side = i ? -1 : 1;
+      const out = hold(time, .35, 1.75, moving, .4), touch = hold(time, .95, 1.12, moving, .13), lift = hold(time, 2.4, 3.5, moving);
+      hy = Math.max(-.28, Math.min(.28, Math.atan2(to[0], to[2]))) * (1 - lift) * (pose === 'toast' ? 1 : 0);
+      hx = -.24 - lift * .06;
+      body.rotation.x = .1 * out - .06 * lift;
+      const at = inBody(to), far = Math.hypot(at[0], at[2]) || 1, stop = 1 - (.34 - touch * .17) / far, rest = [side * .3, .46, .74];
+      const [x, y, z] = rest.map((v, axis) => v + ((axis === 1 ? at[1] : at[axis] * stop) - v) * out + ([0, .92, .8][axis] - v) * lift);
+      mug.position.set(x, y, z);
+      mug.rotation.x = -.55 * lift;
+      hand(i, [x + side * .2, y - .02, z - .1], .6);
+      hand(1 - i, [side * -(.42 - lift * .2), .24 + lift * .66, .56 + lift * .2], .6);
+      if (time > .9 && time < 2.2 || time > 3.7) eyes.mood = 'happy';
+      if (lift > .7) shut = true;
+      if (spark) { spark.visible = time > 1.05 && time < 1.55; spark.position.set(...to); spark.scale.setScalar(time < 1.3 ? .8 : 1.25); }
+    }
     if (pose === 'cook') { // stirs round and round, then tastes
       const taste = hold(now, 4.8, 6.4, moving), a = tick * TURN / 5, stirs = 1 - taste;
       hx = -.1; body.rotation.x = .1 * stirs;
@@ -476,7 +518,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       hand(1, [x - .02, y + .02, z - .28], .7);
       if (taste > .7) eyes.mood = 'happy';
     }
-    if ((pose === 'walk' || pose === 'carry') && rise === null) {
+    if (['walk', 'carry', 'bring'].includes(pose) && rise === null) {
       // six pictures for two steps: lowest when a foot lands, highest when the legs pass
       const at = Math.round(phase * 6) / 6, step = Math.sin(at * TURN), pass = Math.cos(at * TURN);
       legs.forEach((l, i) => {
@@ -484,11 +526,12 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
         l.upper.position.y = 0;
         l.upper.rotation.x = -back * .6 - swings * .35;
         l.lower.rotation.x = .06 + swings * 1.04;
-        if (pose === 'walk') {
+        if (pose === 'walk' || pose === 'bring' && i) {
           arms[i].upper.rotation.set(back * .75, 0, (i ? -1 : 1) * .16);
           arms[i].lower.rotation.set(-.3 - Math.max(0, -back) * .5, 0, 0);
         }
       });
+      if (pose === 'bring') { mug.position.set(.3, .46, .74); hand(0, [.48, .44, .64], .6); }
       if (pose === 'carry') { hand(0, [.36, .36, .74], .7); hand(1, [-.3, .36, .74], .7); }
       hips.position.y = .94 - Math.abs(step) * .15;
       hips.rotation.z = pass * .05; // over the foot that stands

@@ -8,7 +8,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
-import { closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
+import { closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startFocus, startServer, until } from './helpers.js';
 
 let server, plain, withGl;
 
@@ -36,10 +36,10 @@ const colours = page => page.evaluate(() => {
   const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
   return new Set(new Uint32Array(data.buffer)).size;
 });
-async function open(browser, kind) {
+async function open(browser, kind, path = roomPath()) {
   const page = await newUser(browser, { viewport: { width: 420, height: 800 } });
   if (kind) await page.addInitScript(kind => { window.roomForce = kind; }, kind);
-  await page.goto(server.url + roomPath());
+  await page.goto(server.url + path);
   await until(page, 'the room to be drawn', () => document.getElementById('scene').dataset.drawn, undefined, 60_000);
   return page;
 }
@@ -85,6 +85,18 @@ const parts = {
       for (const thing of wears) add([cat, thing].join(' '), { cat, asleep: false, plans: '', style: { load: 'none', wear: [thing] } });
     }
     add('a duck on a hat', { cat: 'capybara', asleep: true, plans: '', style: { load: 'duck', wear: ['straw', 'bow', 'scarf'] } });
+  },
+  'what animals do by themselves and when petted': async (add, view, shot, seen) => {
+    const { petActs } = await import('/room/pets.js');
+    for (const [cat, acts] of Object.entries(petActs)) for (const asleep of [false, true]) {
+      view.seat(0, { cat, asleep, plans: '' });
+      for (const act of ['', ...(asleep ? [] : new Set(acts)), 'happy']) {
+        view.play(0, act);
+        view.moveAll(1.5, 0, true); // from here on
+        view.moveAll(act === 'ear' ? 1.55 : 2.5, 0, true);
+        seen[[cat, asleep, act].join(' ')] = shot();
+      }
+    }
   },
   'faces, waves, hearts, animals, weather and every time of day': async (add, view, shot, seen) => {
     const { presets } = await import('/looks.js');
@@ -215,6 +227,38 @@ test('people walk to where a status belongs, and power saving puts them there at
     assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
   }
   assert.deepEqual(page.errors, []);
+});
+
+test('a tap on the fire or the animal sends you there, and a mug goes to a friend who is not focusing', { timeout: 120_000 }, async () => {
+  const path = roomPath(), a = await open(withGl, 'live', path);
+  const place = seat => a.evaluate(seat => document.querySelector(`#seat${seat}-scene`).style.transform, seat);
+  const moved = (label, seat, from) => until(a, label, ([seat, from]) => document.querySelector(`#seat${seat}-scene`).style.transform !== from, [seat, from], 15_000);
+  const back = (label, seat, to) => until(a, label, ([seat, to]) => document.querySelector(`#seat${seat}-scene`).style.transform === to, [seat, to], 20_000);
+  const mine = await a.evaluate(() => (document.querySelector('.person:not([data-pet])').id === 'seat0-scene' ? 0 : 1)), home = await place(mine);
+  // Clicked by script: this is about who goes where, and the 3D room is slow without a graphics chip.
+  const press = selector => a.evaluate(selector => document.querySelector(selector).click(), selector);
+  await press('#hearth');
+  await moved('on the way to the fire', mine, home);
+  await press('#hearth');
+  await back('called back', mine, home);
+  await press(`#seat${1 - mine}-scene .hit`);
+  await moved('on the way to the animal', mine, home);
+  await until(a, 'the card makes room for the hand', () => !document.querySelector('.seat.open'), undefined, 15_000);
+  await back('back from the animal', mine, home);
+
+  const b = await newUser(plain); // draws pictures, so only one 3D room runs
+  await b.goto(server.url + path);
+  await until(a, 'the friend', () => document.querySelector('.seat.wavable'), undefined, 15_000);
+  await press(`#seat${1 - mine}-scene .hit`);
+  assert.equal(await a.isVisible('#react-menu [data-kind=toast]'), true);
+  await press('#react-menu [data-kind=toast]');
+  await moved('bringing a mug', mine, home);
+  await back('back with the mug', mine, home);
+  await press(`#seat${1 - mine}-scene .hit`);
+  assert.equal(await a.isVisible('#react-menu [data-kind=toast]'), true);
+  await startFocus(b);
+  await until(a, 'no mug for someone who focuses, also on an open card', () => document.querySelector('.seat.open #react-menu [data-kind=toast]').hidden);
+  assert.deepEqual(a.errors, []);
 });
 
 test('someone who is just here gets up by the shared clock, and nobody else does', { timeout: 60_000 }, async () => {

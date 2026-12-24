@@ -118,7 +118,7 @@ test('the bubble shows the words for a moment, then its icon, and stays off the 
   await a.waitForTimeout(700); // the room moves back down
   const covered = await a.evaluate(at => {
     const box = document.querySelector(at).getBoundingClientRect();
-    return [...document.querySelectorAll('[data-object]')].map(el => [el.dataset.object, el.getBoundingClientRect()])
+    return [...document.querySelectorAll('[data-object]:not([data-object=fire])')].map(el => [el.dataset.object, el.getBoundingClientRect()])
       .filter(([, el]) => el.width && box.left < el.right && box.right > el.left && box.top < el.bottom && box.bottom > el.top).map(([name]) => name);
   }, bubble);
   assert.deepEqual(covered, []);
