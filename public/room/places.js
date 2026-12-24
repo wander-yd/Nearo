@@ -52,12 +52,15 @@ export const spots = {
   // ready to go out, by the shoes
   outLeft: { at: [7.6, 0, 5.9], turn: .3, standing: true },
   outRight: { at: [7.6, 0, 7.6], turn: .3, standing: true },
+  // room to exercise, beside each other as the room is first seen
+  fitLeft: { at: [7.65, 0, 7.25], turn: .75, standing: true },
+  fitRight: { at: [8.3, 0, 4.35], turn: .75, standing: true },
 };
 export const CAT = .35; // the cat curls up further back
 // Where each seat's person goes for each pose, so two people never share a spot.
 const goes = [
-  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft', out: 'outLeft' },
-  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight', out: 'outRight' },
+  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft', out: 'outLeft', lift: 'fitLeft', jump: 'fitLeft', yoga: 'fitLeft' },
+  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight', out: 'outRight', lift: 'fitRight', jump: 'fitRight', yoga: 'fitRight' },
 ];
 export const spotFor = (index, who) => goes[index][who?.pose] ?? goes[index].sit; // cats and empty seats: the usual spot
 export const atDesk = spot => spot.startsWith('desk');
