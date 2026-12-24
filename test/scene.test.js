@@ -1,9 +1,12 @@
 // The room: live 3D where a device manages it, stored pictures where it does not.
 // Screenshots go to test-output/ for a person to look at; they are not compared.
+// npm test runs this file by itself after the others: drawing 3D without a graphics chip
+// keeps every processor core busy, and next to other browsers it runs out of time.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { spotFor } from '../public/room/places.js';
 import { launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
 
 let server, plain, withGl;
@@ -45,41 +48,58 @@ const drag = async (page, dx) => {
 };
 const look = page => page.evaluate(() => document.querySelector('#scene canvas').toDataURL());
 
-test('every look, pose and cat draws, at every time of day', { timeout: 120_000 }, async () => {
+// Each part draws on its own page and has its own time limit: a slow machine takes over a second per picture.
+const parts = {
+  'every status, and every way of moving': async add => {
+    const { presets } = await import('/looks.js'), { visits } = await import('/room/walks.js');
+    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop']) add(name + ' ' + pose, { look, pose });
+    for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
+  },
+  'every look': async add => {
+    const { cleanLook, extras, hairColours, hairs, shirts, tops } = await import('/looks.js');
+    for (const hair of hairs) for (const top of tops) for (const hood of [false, true]) add([hair, top, hood].join(' '), { look: cleanLook({ hair, top, hood, shirt: 0 }), pose: 'sit' });
+    for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: extra === 'ears', extras: [extra] }), pose: 'sit' });
+    hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
+    for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
+  },
+  'faces, waves, hearts, animals and every time of day': async (add, view, shot, seen) => {
+    const { presets } = await import('/looks.js');
+    for (const mood of ['happy', 'surprised', 'sleepy']) add(mood, { look: presets.black, pose: 'sit', mood });
+    for (const gesture of ['wave', 'heart']) add(gesture, { look: presets.white, pose: 'sit', gesture });
+    for (const cat of ['cat', 'capybara']) for (const [asleep, plans] of [[false, ''], [true, ''], [true, 'sleep'], [false, 'out']]) add([cat, asleep, plans].join(' '), { cat, asleep, plans });
+    view.seat(0, null); view.seat(1, null);
+    view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
+    for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
+  },
+};
+for (const [name, part] of Object.entries(parts)) test(name + ': each draws and looks different', { timeout: 120_000 }, async () => {
   const page = await newUser(withGl);
   await page.route('**/__room', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto(server.url + '/__room');
-  const result = await page.evaluate(async () => {
-    const view = await import('/room/view.js'), { objectCount } = await import('/room/shapes.js');
+  const result = await page.evaluate(async part => {
+    const view = await import('/room/view.js');
     if (!view.start()) return { report: view.report };
     const shot = () => {
       view.draw({ angle: Math.PI / 4, near: false, width: 244, height: 236 });
       return view.canvas.toDataURL();
     };
     const seen = {};
-    const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop'];
     const add = (name, who, where) => { for (const i of [0, 1]) { view.seat(i, who, where); view.seat(1 - i, null); view.breathe(1); seen[name + ' in seat ' + i] = shot(); } };
     view.setLight('night', true);
     view.seat(0, null); view.seat(1, null); view.breathe(1);
     seen.empty = shot();
-    const { cleanLook, extras, hairColours, hairs, presets, shirts, tops } = await import('/looks.js');
-    for (const [name, look] of Object.entries(presets)) for (const pose of poses) add(name + ' ' + pose, { look, pose });
-    const { visits } = await import('/room/walks.js');
-    for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
-    for (const hair of hairs) for (const top of tops) for (const hood of [false, true]) add([hair, top, hood].join(' '), { look: cleanLook({ hair, top, hood, shirt: 0 }), pose: 'sit' });
-    for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: extra === 'ears', extras: [extra] }), pose: 'sit' });
-    hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
-    const { spotFor } = await import('/room/places.js');
-    const shared = poses.flatMap(a => poses.filter(b => spotFor(0, { pose: a }) === spotFor(1, { pose: b })));
-    for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
-    for (const asleep of [false, true]) add('cat ' + asleep, { cat: true, asleep });
-    for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
-    return { shared, report: view.report, same: Object.keys(seen).filter((name, i, all) => all.findIndex(other => seen[other] === seen[name]) !== i), objects: objectCount() };
-  });
+    await (0, eval)('(' + part + ')')(add, view, shot, seen);
+    return { report: view.report, same: Object.keys(seen).filter((name, i, all) => all.findIndex(other => seen[other] === seen[name]) !== i) };
+  }, String(part));
   assert.match(result.report.at(-1), /^0:1{7}$/, 'the full 3D version works: ' + result.report);
-  assert.deepEqual(result.shared, [], 'two people never share a spot');
   assert.deepEqual(result.same, [], 'each of these looks different from the ones before it');
   assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('two people never share a spot', () => {
+  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop'];
+  for (const a of poses) for (const b of poses) assert.notEqual(spotFor(0, { pose: a }), spotFor(1, { pose: b }), a + ' and ' + b);
 });
 
 test('the live room turns, comes closer, and rests in power saving', { timeout: 120_000 }, async () => {

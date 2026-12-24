@@ -24,6 +24,16 @@ header { margin-bottom: 22px; }
 #pair-input { font: inherit; font-size: 1.6rem; letter-spacing: .1em; text-align: center; width: 9em; padding: 10px; border-radius: 12px; border: 1px solid #49392e; background: #171715; color: #f5e8d5; }
 #pair-submit, #pair-done { background: #ebc28b; color: #251b15; font-weight: 700; }
 #pair-submit:disabled { opacity: .6; }
+.ways { display: grid; gap: 12px; justify-items: center; width: 100%; }
+.ways[hidden], .ways [hidden] { display: none; }
+.ways > button { width: min(100%, 272px); }
+.ways .google { font-size: 1rem; }
+.ways button:disabled { opacity: .6; }
+.ways form { margin-top: 8px; padding-top: 16px; border-top: 1px solid #49392e; }
+.google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.ways form button { width: min(100%, 272px); }
+a.muted { padding: 10px; }
+#have-account[hidden] { display: none; }
 #pair-status, #pair-message { color: #c9b8a7; min-height: 1.3em; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
 h1 { font-size: clamp(1.4rem, 5vw, 2.3rem); margin: 0; letter-spacing: .08em; }
@@ -99,6 +109,10 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .thirds { display: flex; gap: 6px; }
 .thirds button, .sheet .langs button { flex: 1; padding: 6px 4px; }
 .sheet input { font: inherit; color: #f5e8d5; background: #1c1713; border: 1px solid var(--line); border-radius: 10px; min-height: 46px; padding: 0 10px; width: 100%; min-width: 0; }
+#signin-list { list-style: none; margin: 10px 0 0; padding: 0; }
+#signin-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
+#signin-list button { flex: none; }
+#signin-other:not([hidden]) { display: block; padding: 12px 0; color: #f5e8d5; }
 .field { display: grid; grid-template-columns: 6em 1fr; align-items: center; gap: 8px; margin-top: 10px; }
 .field span { font-size: .95rem; color: #c9b8a7; }
 .field + .grid { margin-top: 12px; }
@@ -195,6 +209,10 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .bubble-name { display: inline-block; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .bubble-words, .bubble-later { display: block; overflow-wrap: anywhere; }
 .bubble-words:empty, .bubble-later[hidden] { display: none; }
+/* What someone who is away said they would do: a dotted thought bubble over the animal. */
+.person[data-said] .bubble { bottom: 22px; background: #b9aeb4; border-style: dashed; }
+.person[data-said] .bubble::before, .person[data-said] .bubble::after { content: ''; position: absolute; left: calc(50% - 4px); bottom: -11px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #4a3240; background: #b9aeb4; }
+.person[data-said] .bubble::after { left: calc(50% - 9px); bottom: -18px; width: 4px; height: 4px; }
 .person[data-pet] .bubble:has(.bubble-name:empty), .person .heart, .person .wave-hand { display: none; }
 .person .wave-hand, .person .heart { position: absolute; left: 2px; bottom: 54px; font-size: 26px; line-height: 1; }
 .person .wave-hand { left: -28px; }

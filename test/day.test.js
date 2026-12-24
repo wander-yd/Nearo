@@ -22,6 +22,7 @@ test('a phone in your pocket still counts for a status you picked, but not for b
   assert.deepEqual(after(40 * minute, 'eat'), [['eat', 40 * minute]]);
   assert.deepEqual(after(40 * minute, 'here'), []);
   assert.deepEqual(after(3 * hour, 'rest'), []);
+  for (const left of ['sleep', 'out']) assert.deepEqual(after(8 * hour, left), [[left, 8 * hour]]);
 });
 
 test('a focus that ran on without the page counts to its end, then its break, then the status', () => {
@@ -78,6 +79,24 @@ test('the clock on the wall opens your day, and nothing about it leaves the brow
   await page.waitForSelector('#day-panel:visible');
   assert.equal((await rows()).length, 3, 'kept after a reload');
   assert.ok(sent.some(text => text.includes('"status":"eat"')) && !sent.some(text => /spans|since/.test(text)));
+  assert.deepEqual(page.errors, []);
+});
+
+test('going to sleep counts until you open the page again', async () => {
+  const page = await newUser(browser);
+  await page.clock.install({ time: new Date('2026-12-24T01:00:00') });
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  await pickStatus(page, 'sleep');
+  await page.clock.runFor(2000);
+  const url = page.url();
+  await page.goto('about:blank');
+  await page.clock.setSystemTime(new Date('2026-12-24T09:00:00'));
+  await page.goto(url);
+  await roomReady(page);
+  await openPanel(page, 'menu');
+  await page.click('#day');
+  assert.match(await page.textContent('.day-list'), /🌙 去睡觉(7 小时 59|8 小时)/);
   assert.deepEqual(page.errors, []);
 });
 

@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { cleanCustom, cleanStatus } from '../public/status.js';
-import { launch, mySeat, newUser, openPanel, output, pickStatus as pick, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
+import { closePanel, launch, mySeat, newUser, openPanel, output, pickStatus as pick, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -153,6 +153,59 @@ test('what you see is chosen per status and stays on this device', async () => {
   assert.ok(await page.isVisible('#plain'), 'remembered');
   await page.click('#show-room');
   assert.ok(await page.isVisible('#scene'));
+});
+
+test('what someone said before leaving stays with the one who is still here', async () => {
+  const path = roomPath(), a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  await setMyName(b, '小红');
+  const seat = await mySeat(b), scene = `#seat${seat}-scene`;
+  await pick(b, 'sleep');
+  await statusIs(a, seat, '去睡觉');
+  await b.goto('about:blank');
+  await until(a, 'the animal acts it out', i => document.getElementById('seat' + i + '-scene').dataset.said === 'sleep', seat);
+  assert.equal(await a.textContent(`${scene} .bubble-emoji`), '🌙');
+  assert.ok(await a.isVisible(`${scene} .bubble`));
+  assert.match(await a.textContent(`#seat${seat}-sub`), /^小红 离线 · 说要去睡觉 · .*\d:\d\d/);
+
+  await a.reload(); // the server remembers, not the page
+  await until(a, 'still there', i => document.getElementById('seat' + i + '-scene').dataset.said === 'sleep', seat);
+
+  await b.goto(server.url + path); // back, so no longer off to bed
+  await friendHere(a);
+  await statusIs(a, seat, '在这里');
+  assert.equal(await a.getAttribute(scene, 'data-said'), null);
+  await b.goto('about:blank');
+  await until(a, 'nothing said', i => 'pet' in document.getElementById('seat' + i + '-scene').dataset, seat);
+  assert.equal(await a.getAttribute(scene, 'data-said'), null);
+  assert.equal(await a.textContent(`#seat${seat}-sub`), '小红 离线');
+
+  await b.goto(server.url + path); // your own words are kept too, and the animal does nothing special
+  await friendHere(a);
+  await openPanel(b, 'status');
+  await b.fill('#own-words', '洗澡');
+  await b.click('#own-form .primary');
+  await statusIs(a, seat, '洗澡');
+  await b.goto('about:blank');
+  await until(a, 'own words', i => document.getElementById('seat' + i + '-scene').dataset.said === 'custom', seat);
+  assert.equal(await a.textContent(`${scene} .bubble-words`), '洗澡');
+  assert.match(await a.textContent(`#seat${seat}-sub`), /^小红 离线 · 说「洗澡」 · /);
+});
+
+test('you pick the animal that keeps you company, and it stays yours', async () => {
+  const a = await user();
+  await a.goto(server.url + roomPath());
+  await roomReady(a);
+  const other = 1 - await mySeat(a), named = text => until(a, text, ([i, text]) => document.getElementById('seat' + i + '-name').textContent === text, [other, text]);
+  await named('小猫');
+  await openPanel(a, 'look');
+  await a.click('#look-panel [data-pet=capybara]');
+  await closePanel(a);
+  await named('水豚');
+  await a.reload();
+  await named('水豚');
 });
 
 test('a sip shows on both screens for a moment, then the status is back', async () => {

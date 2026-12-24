@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import * as db from './db.js';
+import * as signin from './signin.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 
@@ -29,6 +30,7 @@ const sources = Object.entries({
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
   '/strings.js': ['strings.js', 'text/javascript'],
+  '/signin.js': ['signin.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
   '/album.js': ['album.js', 'text/javascript'],
@@ -37,7 +39,7 @@ const sources = Object.entries({
   ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'people', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
-  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat'].map(who => `${time}-${seat}-${who}`))])
+  ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
   // The 3D library, straight from its package.
   '/vendor/three.module.js': ['../node_modules/three/build/three.module.js', 'text/javascript'],
@@ -171,6 +173,13 @@ function limited(request, key, max, windowMs) {
   return entry.count > max;
 }
 
+// What a device brings along when it moves to another account.
+const joining = (request, data) => ({
+  rooms: cleanRooms(data?.rooms),
+  self: typeof data?.self === 'string' && personId.test(data.self) ? data.self : null,
+  token: tokenOf(request),
+});
+
 const tokenOf = request => /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
 
 async function signedIn(request, response) {
@@ -242,7 +251,7 @@ async function handleApi(request, response, path) {
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
-    return reply(response, 200, { accounts: db.enabled });
+    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled });
   }
   if (!db.enabled) return reply(response, 404);
 
@@ -262,9 +271,48 @@ async function handleApi(request, response, path) {
     if (data === undefined) return;
     const code = String(data?.code ?? '').replace(/\D/g, '');
     if (code.length !== 8) return reply(response, 400);
-    const self = typeof data?.self === 'string' && personId.test(data.self) ? data.self : null;
-    const token = await db.claimPairCode(code, { rooms: cleanRooms(data?.rooms), self, token: tokenOf(request) });
+    const token = await db.claimPairCode(code, joining(request, data));
     return token ? reply(response, 200, { token }) : reply(response, 404);
+  }
+  if (path === '/api/signin/passkey/options') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'signin options', 120, 10 * 60_000)) return reply(response, 429);
+    return reply(response, 200, await signin.passkeyToUse(signin.siteOf(request)));
+  }
+  if (path === '/api/signin/passkey') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'signin', 30, 10 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response, 16_384);
+    if (data === undefined) return;
+    const passkey = typeof data?.passkey?.id === 'string' ? await db.passkey(data.passkey.id) : null;
+    if (!passkey) return reply(response, 404);
+    const counter = await signin.usedPasskey(signin.siteOf(request), data.passkey, passkey);
+    if (counter === null) return reply(response, 400);
+    await db.countPasskey(passkey.id, counter);
+    return reply(response, 200, await db.signIn(passkey.account, joining(request, data)));
+  }
+  if (signin.googleEnabled && path === '/api/google/start') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'google', 30, 10 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const account = data?.add === true ? await signedIn(request, response) : null;
+    if (data?.add === true && !account) return;
+    return reply(response, 200, signin.startGoogle(signin.siteOf(request), account));
+  }
+  if (signin.googleEnabled && path === '/api/google/finish') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'google finish', 30, 10 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response, 16_384);
+    if (data === undefined) return;
+    if (typeof data?.code !== 'string' || typeof data.state !== 'string') return reply(response, 400);
+    const found = await signin.finishGoogle(data.code, data.state);
+    if (!found) return reply(response, 400);
+    if (found.account) return reply(response, await db.addGoogle(found.account, found.person) ? 204 : 409);
+    const account = await db.googleAccount(found.person.sub);
+    if (!account) return reply(response, 200, { ticket: signin.holdGoogle(found.person) });
+    await db.addGoogle(account, found.person); // the address may have changed
+    return reply(response, 200, await db.signIn(account, joining(request, data)));
   }
 
   const account = await signedIn(request, response);
@@ -314,12 +362,44 @@ async function handleApi(request, response, path) {
     await saveInOrder(request, account, 'room ' + removing[1], () => db.removeRoom(account, removing[1]));
     return reply(response, 204);
   }
+  if (path === '/api/me/signins') {
+    if (method !== 'GET') return reply(response, 405);
+    const { passkeys, google } = await db.signIns(account);
+    return reply(response, 200, { passkeys: passkeys.map(({ id, added }) => ({ id, added })), google });
+  }
+  const dropping = /^\/api\/me\/signins\/(passkey|google)\/([\w-]{1,1400})$/.exec(path);
+  if (dropping) {
+    if (method !== 'DELETE') return reply(response, 405);
+    await db.removeSignIn(account, dropping[1], dropping[2]);
+    return reply(response, 204);
+  }
+  if (path === '/api/me/passkey/options') {
+    if (method !== 'POST') return reply(response, 405);
+    const [{ name }, { passkeys }] = await Promise.all([db.profile(account), db.signIns(account)]);
+    return reply(response, 200, await signin.passkeyToAdd(signin.siteOf(request), account, name, passkeys));
+  }
+  if (path === '/api/me/passkey') {
+    if (method !== 'POST') return reply(response, 405);
+    const data = await readJson(request, response, 16_384);
+    if (data === undefined) return;
+    const added = await signin.addedPasskey(signin.siteOf(request), account, data?.passkey);
+    if (!added) return reply(response, 400);
+    await db.addPasskey(account, added);
+    return reply(response, 204);
+  }
+  if (path === '/api/me/google') {
+    if (method !== 'POST') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const person = typeof data?.ticket === 'string' ? signin.heldGoogle(data.ticket) : null;
+    if (!person) return reply(response, 400);
+    return reply(response, await db.addGoogle(account, person) ? 204 : 409);
+  }
   if (path === '/api/pair') {
     if (method !== 'POST') return reply(response, 405);
     if (limited(request, 'pair', 30, 60 * 60_000)) return reply(response, 429);
     const { code, expires } = await db.createPairCode(account);
-    const proto = String(request.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() || 'http';
-    const link = proto + '://' + request.headers.host + '/pair#' + code;
+    const link = signin.siteOf(request).origin + '/pair#' + code;
     const qr = await QRCode.toString(link, { type: 'svg', margin: 1, color: { dark: '#251b15', light: '#f5e8d5' } });
     return reply(response, 200, { code, expires, link, qr });
   }
@@ -332,7 +412,7 @@ const server = createServer((request, response) => {
     handleApi(request, response, path).catch(() => reply(response, 503));
     return;
   }
-  const file = files.get(roomPattern.test(path) || linkPattern.test(path) || path === '/pair' ? '/' : path);
+  const file = files.get(roomPattern.test(path) || linkPattern.test(path) || path === '/pair' || path === '/google' ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   // no-cache: the browser may keep a copy but must check it with the server each
   // time, and gets a 304 with no body when nothing changed.
@@ -376,8 +456,22 @@ function broadcast(room) {
       friend: friend
         ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
         : null,
+      left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     });
   }
+}
+
+// What people said they were off to do when they left, for whoever stays: room code -> person -> { status, custom, at, name }.
+// Only in memory, for a day at most.
+const said = new Map();
+function remember(code, id, person) {
+  const left = said.get(code) ?? new Map();
+  left.delete(id);
+  left.set(id, { ...statusOf(person), at: person.seen, name: person.name ?? '' });
+  while (left.size > 2) left.delete(left.keys().next().value);
+  said.delete(code);
+  said.set(code, left);
+  if (said.size > maxRooms) said.delete(said.keys().next().value);
 }
 
 function join(ws, code, id, phone) {
@@ -399,6 +493,8 @@ function join(ws, code, id, phone) {
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
   const previous = person.ws;
   person.ws = ws;
+  Object.assign(person, { id, code });
+  said.get(code)?.delete(id);
   person.phone = phone;
   person.away = false;
   room.set(id, person);
@@ -439,6 +535,7 @@ function join(ws, code, id, phone) {
     person.seen = Date.now();
     // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.
     if (person.phone && person.end > person.seen) person.away = true;
+    remember(code, id, person);
     broadcast(room);
   });
   broadcast(room);
@@ -457,6 +554,10 @@ setInterval(() => {
       if (!person.ws && Date.now() - person.seen > 60 * 60 * 1000) room.delete(id);
     }
     if (!room.size) rooms.delete(code);
+  }
+  for (const [code, left] of said) {
+    for (const [id, { at }] of left) if (Date.now() - at > 24 * 60 * 60 * 1000) left.delete(id);
+    if (!left.size) said.delete(code);
   }
 }, 10_000).unref();
 

@@ -4,6 +4,7 @@ import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { cleanCustom, cleanStatus, statuses } from '/status.js';
+import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
 const langKey = 'body-doubling:lang';
@@ -38,6 +39,10 @@ function applyStatic(doc = document) {
     for (const button of el.children) button.setAttribute('aria-pressed', String(button.dataset.lang === lang));
   }
 }
+
+// Remember what we last wrote instead of reading the DOM back: browser
+// translation replaces the text, and rewriting it makes labels flicker.
+let written = new WeakMap();
 
 function setLang(next) {
   lang = next;
@@ -290,9 +295,9 @@ async function syncAccount() {
   return true;
 }
 
-let accountsOn = false;
+let accountsOn = false, googleOn = false;
 const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
-  .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); })
+  .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
   .catch(() => {});
 
 // Gives this browser an account of its own, with everything it has so far. Two
@@ -321,45 +326,231 @@ function showOnly(view) {
   for (const id of ['room-view', 'rooms-view', 'pair-view', 'link-view']) document.getElementById(id).hidden = id !== view;
 }
 
-// /pair#12345678 on the new device.
-async function showPairClaim() {
+// ---- Signing in: a passkey, Google, or the 8-digit code from another device.
+let signingIn = false; // the page must not reload itself meanwhile
+const googleKey = 'body-doubling:google', noteKey = 'body-doubling:note';
+const bring = () => ({ rooms: loadRooms().map(roomPayload), self: selfId() });
+const post = (path, body = {}, timeout) => api(path, { method: 'POST', body, timeout });
+const optionsFrom = path => async () => {
+  const response = await post(path);
+  if (!response.ok) throw new Error(response.status);
+  return response.json();
+};
+// Which message fits an error from the browser's passkey sheet.
+const passkeyError = error => ({ NotAllowedError: 'signInCancelled', AbortError: 'signInCancelled', InvalidStateError: 'passkeyHere' })[error?.name] ?? 'accountError';
+
+// Google's page comes back to /google. What was started is remembered here, so
+// a link from someone else cannot sign this browser in to their account.
+async function goToGoogle(add) {
+  const response = await post('/api/google/start', { add });
+  if (!response.ok) throw new Error(response.status);
+  const { url, state } = await response.json();
+  localStorage.setItem(googleKey, JSON.stringify({ state, add, back: location.pathname }));
+  location.href = url;
+}
+
+// This browser now belongs to the account: take over what it holds.
+async function arrive({ token: next, switched }) {
+  const before = storedLook();
+  if (switched) {
+    // It was in someone's own account, which keeps everything; nothing of it stays here.
+    for (const key of Object.keys(localStorage)) if (key.startsWith('body-doubling:') && key !== langKey) localStorage.removeItem(key);
+    myName = '';
+  } else if (before) {
+    keepLooks(before); // first: the account's look replaces this device's as soon as it syncs
+  }
+  setToken(next);
+  if (await syncAccount()) forgetSyncedLooks();
+}
+
+// /pair, /pair#12345678 from another device's QR code, and /google.
+async function showSignIn() {
   showOnly('pair-view');
-  document.title = t('claimTitle') + ' · ' + t('title');
-  const input = document.getElementById('pair-input');
-  const status = document.getElementById('pair-status');
-  const submit = document.getElementById('pair-submit');
-  const claim = async () => {
-    const code = input.value.replace(/\D/g, '');
-    if (code.length !== 8) { status.textContent = t('claimFail'); return; }
-    submit.disabled = true;
-    status.textContent = t('linking');
-    try {
-      const rooms = loadRooms().map(roomPayload), before = storedLook();
-      const response = await api('/api/pair/claim', { method: 'POST', body: { code, rooms, self: selfId() } });
-      if (response.ok) {
-        // Kept first: the account's look replaces this device's as soon as it syncs.
-        if (before) keepLooks(before);
-        setToken((await response.json()).token);
-        if (await syncAccount()) forgetSyncedLooks();
-        location.replace('/?list');
-        return;
-      }
-      status.textContent = t(response.status === 429 ? 'claimBusy' : response.status === 404 || response.status === 400 ? 'claimFail' : 'accountError');
-    } catch {
-      status.textContent = t('accountError');
-    }
-    submit.disabled = false;
+  const setTitle = () => { document.title = t('signInTitle') + ' · ' + t('title'); };
+  setTitle();
+  langListeners.push(setTitle);
+  const byId = id => document.getElementById(id);
+  const input = byId('pair-input'), status = byId('pair-status'), view = byId('pair-view');
+  const passkeyButton = byId('signin-passkey'), googleButton = byId('signin-google');
+  const say = key => {
+    if (key) status.dataset.i18n = key;
+    else delete status.dataset.i18n;
+    status.textContent = key ? t(key) : '';
   };
-  document.getElementById('pair-form').addEventListener('submit', event => {
+  const options = ahead(optionsFrom('/api/signin/passkey/options'));
+  let ticket = null; // a Google account that waits to be added
+
+  // Runs one attempt; it returns the message to show, or nothing once signed in.
+  const attempt = async work => {
+    if (signingIn) return;
+    signingIn = true;
+    say('linking');
+    for (const button of view.querySelectorAll('.ways button')) button.disabled = true;
+    let problem;
+    try { problem = await work(); } catch { problem = 'accountError'; }
+    if (!problem) return;
+    say(problem === 'asked' ? null : problem);
+    for (const button of view.querySelectorAll('.ways button')) button.disabled = false;
+    signingIn = false;
+    if (!passkeyButton.hidden) options.prepare();
+  };
+  const finish = async result => {
+    await arrive(result);
+    if (ticket) await post('/api/me/google', { ticket }).catch(() => {});
+    location.replace('/?list');
+  };
+  const refused = (response, unknown) => ({ 404: unknown, 429: 'signInBusy', 400: 'signInFail' })[response.status] ?? 'accountError';
+
+  const claim = () => attempt(async () => {
+    const code = input.value.replace(/\D/g, '');
+    if (code.length !== 8) return 'claimFail';
+    const response = await post('/api/pair/claim', { code, ...bring() });
+    if (!response.ok) return response.status === 400 ? 'claimFail' : refused(response, 'claimFail');
+    await finish(await response.json());
+  });
+  byId('pair-form').addEventListener('submit', event => {
     event.preventDefault();
     claim();
   });
+  passkeyButton.addEventListener('click', () => attempt(async () => {
+    const wanted = await options.take();
+    let passkey;
+    try { passkey = await usePasskey(wanted); } catch (error) { return passkeyError(error); }
+    const response = await post('/api/signin/passkey', { passkey, ...bring() });
+    if (!response.ok) return refused(response, 'passkeyUnknown');
+    await finish(await response.json());
+  }));
+  googleButton.addEventListener('click', () => attempt(() => goToGoogle(false)));
+  byId('google-have').addEventListener('click', () => {
+    byId('signin-new').hidden = true;
+    byId('signin-ways').hidden = false;
+    googleButton.hidden = true;
+    say('googleWait');
+  });
+  byId('google-first').addEventListener('click', () => attempt(async () => {
+    await ensureAccount();
+    const response = await post('/api/me/google', { ticket });
+    if (!response.ok) return response.status === 409 ? 'googleTaken' : refused(response, 'signInFail');
+    location.replace('/');
+  }));
+  // Coming back from Google with the browser's back button shows this page again as it was left.
+  addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+
+  await configReady;
+  const showWays = () => {
+    passkeyButton.dataset.i18n = 'signIn' + passkeyKind;
+    passkeyButton.textContent = t(passkeyButton.dataset.i18n);
+    passkeyButton.hidden = !accountsOn || !passkeyFits;
+    googleButton.hidden = !googleOn;
+    if (!passkeyButton.hidden) options.prepare();
+  };
+
+  if (location.pathname === '/google') {
+    const answer = new URLSearchParams(location.search);
+    history.replaceState(null, '', '/pair');
+    let started = null;
+    try { started = JSON.parse(localStorage.getItem(googleKey)); localStorage.removeItem(googleKey); } catch {}
+    const back = roomPath.test(started?.back ?? '') ? started.back : '/?list';
+    const mine = started && started.state === answer.get('state');
+    await attempt(async () => {
+      if (!mine) return 'googleLost';
+      const code = answer.get('code');
+      const response = code ? await post('/api/google/finish', { code, state: started.state, ...bring() }, 20_000).catch(() => null) : null;
+      if (started.add) {
+        const note = !code ? 'signInCancelled' : response?.status === 204 ? 'googleAdded' : response?.status === 409 ? 'googleTaken' : 'signInFail';
+        try { sessionStorage.setItem(noteKey, note); } catch {}
+        location.replace(back);
+        return;
+      }
+      if (!code) return 'signInCancelled';
+      if (!response) return 'accountError';
+      if (!response.ok) return refused(response, 'signInFail');
+      const result = await response.json();
+      if (!result.ticket) return finish(result);
+      ticket = result.ticket;
+      byId('signin-ways').hidden = true;
+      byId('signin-new').hidden = false;
+      return 'asked';
+    });
+    if (!signingIn) showWays();
+    return;
+  }
+  showWays();
   const fromLink = location.hash.slice(1).replace(/\D/g, '');
   history.replaceState(null, '', '/pair');
   if (fromLink.length === 8) {
     input.value = fromLink.slice(0, 4) + ' ' + fromLink.slice(4);
     claim();
   }
+}
+
+// The panel in the room's menu with the ways to get back to this account.
+function setupSignIns() {
+  const say = key => { const status = byId('account-status'); status.dataset.i18n = key; status.textContent = t(key); };
+  const list = byId('signin-list'), addPasskey = byId('add-passkey'), addGoogle = byId('add-google');
+  const options = ahead(optionsFrom('/api/me/passkey/options'));
+  let ways = null;
+  const draw = () => {
+    addPasskey.textContent = t('add' + passkeyKind);
+    const count = ways ? ways.passkeys.length + ways.google.length : 0;
+    setText(byId('account-hint'), ways ? t(count ? 'signInSome' : 'signInNone') : t('linking'));
+    byId('signin-other').hidden = !ways || count > 0;
+    addPasskey.hidden = !ways || !passkeyFits;
+    addPasskey.className = (ways?.passkeys.length ? 'subtle' : 'primary') + ' wide';
+    addGoogle.hidden = !ways || !googleOn || ways.google.length > 0;
+    const row = (kind, id, text) => {
+      const item = document.createElement('li'), name = document.createElement('span'), remove = document.createElement('button');
+      name.textContent = text;
+      remove.className = 'subtle';
+      remove.textContent = t('remove');
+      remove.addEventListener('click', async () => {
+        if (!confirm(t(count === 1 ? 'signInRemoveLast' : 'signInRemove'))) return;
+        try {
+          const response = await api('/api/me/signins/' + kind + '/' + id, { method: 'DELETE' });
+          if (!response.ok) throw new Error(response.status);
+          await load();
+        } catch { say('accountError'); }
+      });
+      item.append(name, remove);
+      return item;
+    };
+    const day = added => new Date(added).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
+    list.replaceChildren(
+      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', day(added)))),
+      ...(ways?.google ?? []).map(({ id, email }) => row('google', id, t('googleOn', email))));
+  };
+  const load = async () => {
+    await ensureAccount();
+    const response = await api('/api/me/signins');
+    if (!response.ok) throw new Error(response.status);
+    ways = await response.json();
+    if (passkeyFits) options.prepare();
+    draw();
+  };
+  configReady.then(() => { byId('signins').hidden = !accountsOn; });
+  byId('signins').addEventListener('click', () => {
+    byId('account-status').textContent = '';
+    delete byId('account-status').dataset.i18n;
+    draw();
+    load().catch(() => say('accountError'));
+  });
+  addPasskey.addEventListener('click', async () => {
+    if (signingIn) return;
+    signingIn = true;
+    say('linking');
+    try {
+      const wanted = await options.take();
+      let passkey, problem;
+      try { passkey = await createPasskey(wanted); } catch (error) { problem = passkeyError(error); }
+      if (passkey && !(await post('/api/me/passkey', { passkey })).ok) problem = 'signInFail';
+      await load();
+      say(problem ?? 'passkeyAdded');
+    } catch { say('accountError'); }
+    signingIn = false;
+  });
+  addGoogle.addEventListener('click', () => { say('linking'); goToGoogle(true).catch(() => say('accountError')); });
+  byId('add-device').addEventListener('click', () => { location.href = '/?list#link'; });
+  langListeners.push(draw);
 }
 
 // The "link another device" panel on the room list.
@@ -415,6 +606,11 @@ function setupLinkDevice() {
   };
   button.addEventListener('click', open);
   again.addEventListener('click', open);
+  // From the room's menu: show the code right away.
+  if (location.hash === '#link') {
+    history.replaceState(null, '', location.pathname + location.search);
+    configReady.then(() => { if (accountsOn) open(); });
+  }
   document.getElementById('pair-done').addEventListener('click', () => {
     clearInterval(timer);
     panel.hidden = true;
@@ -447,7 +643,7 @@ function reloadFor(version) {
 }
 let onNewVersion = version => {
   const pairInput = document.getElementById('pair-input');
-  if (!document.getElementById('pair-view').hidden && pairInput.value.trim()) return; // typing a pair code
+  if (signingIn || !document.getElementById('pair-view').hidden && pairInput.value.trim()) return; // signing in
   reloadFor(version);
 };
 async function checkVersion() {
@@ -460,8 +656,8 @@ async function checkVersion() {
 setInterval(checkVersion, 60_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 
-if (location.pathname === '/pair') {
-  await showPairClaim();
+if (location.pathname === '/pair' || location.pathname === '/google') {
+  await showSignIn();
   await new Promise(() => {});
 }
 await syncAccount();
@@ -476,7 +672,7 @@ function stateFor(deadline, now) {
 }
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop' };
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
 function statusText({ status, custom }) {
   const kind = cleanStatus(status, custom), own = kind === 'custom' && cleanCustom(custom);
@@ -489,9 +685,6 @@ function elapsed(ms) {
   return minutes < 60 ? t('minutes', minutes) : t('hours', Math.floor(minutes / 60), minutes % 60);
 }
 
-// Remember what we last wrote instead of reading the DOM back: browser
-// translation replaces the text, and rewriting it makes labels flicker.
-let written = new WeakMap();
 function setText(el, text) {
   if (written.get(el) === text) return;
   written.set(el, text);
@@ -541,6 +734,7 @@ function showOwnLink(say, welcome = false) {
     const solo = document.getElementById('solo');
     solo.hidden = false;
     solo.addEventListener('click', goToNewRoom);
+    configReady.then(() => { document.getElementById('have-account').hidden = !accountsOn; });
   }
   const message = document.getElementById('link-message');
   delete message.dataset.i18n;
@@ -824,7 +1018,9 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { custom: 'sit', here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop' };
+const poses = { custom: 'sit', here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
+const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
+let gone = null; // what the friend said when they left: { status, custom, at, name }
 const shown = [null, null]; // per seat, for the room
 
 const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of their status
@@ -844,7 +1040,7 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status.kind] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here' };
+  shown[index] = { pose: idle ? poses[status.kind] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
   const drinking = Date.now() < drinksUntil[index];
   setText(bubble, drinking ? '🥤' : idle ? status.emoji : bubbleFor[state]);
   setText(seats[index].tag, tag);
@@ -861,22 +1057,31 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
   return text;
 }
 
-// While the friend is away, a cat sits in their chair and follows your state.
+// While the friend is away, your animal sits in their chair and follows your state.
+// If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
   const { scene, hit, name, tag, status, left, bubble, words, later, sub, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
-  shown[index] = { cat: true, asleep: state === 'focus' };
+  const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
+  if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
+  shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
-  setText(tag, friendName && t('friendOffline', friendName));
-  for (const el of [bubble, words]) setText(el, '');
+  const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
+  setText(tag, offline);
+  setText(bubble, said ? plan.emoji : '');
+  setText(words, said ? plan.words : '');
   later.hidden = true;
-  setText(name, t('pet'));
+  const petName = t(myPet() === 'cat' ? 'pet' : 'capybara');
+  setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
-  sub.hidden = !friendName;
-  if (friendName) setText(sub, t('friendOffline', friendName));
-  if (hit.ariaLabel !== t('pet')) hit.ariaLabel = t('pet');
+  sub.hidden = !away;
+  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  if (away) setText(sub, text);
+  const label = petName + (said && ' · ' + text);
+  if (hit.ariaLabel !== label) hit.ariaLabel = label;
   left.hidden = true;
+  return said ? text : undefined;
 }
 
 // Both in one corner of the room: lean the two name tags apart so neither is covered.
@@ -924,11 +1129,11 @@ function render() {
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
-  const friendName = cleanName(friend?.name) || lastFriendName();
+  const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
   const friendText = friendHere
     ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
-  for (const index of friendHere ? [0, 1] : [seat]) delete seats[index].scene.dataset.pet;
+  for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(plain.me, t('you'));
   setText(plain.mine, mine.words && state === 'idle' ? mine.emoji + ' ' + myText : myText);
@@ -972,6 +1177,7 @@ function playReaction(index, kind) {
     room.drink(index);
     return render();
   }
+  room.react(index, kind === 'heart' ? 'heart' : 'wave');
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
@@ -1107,7 +1313,8 @@ const statusButtons = [...statusRow.querySelectorAll('button')];
 let myStatus = { kind: 'here', since: Date.now(), custom: null };
 try {
   const kept = JSON.parse(localStorage.getItem(statusKey));
-  if (Number.isSafeInteger(kept?.since)) myStatus = { kind: cleanStatus(kept.kind, kept.custom), since: Math.min(kept.since, Date.now()), custom: cleanCustom(kept.custom) };
+  if (Number.isSafeInteger(kept?.since)) myStatus = { kind: ['sleep', 'out'].includes(kept.kind) ? 'here' : cleanStatus(kept.kind, kept.custom), // opening the page again means you are back
+     since: Math.min(kept.since, Date.now()), custom: cleanCustom(kept.custom) };
 } catch {}
 function showOwnStatus() {
   const { custom } = myStatus;
@@ -1224,7 +1431,7 @@ function noteDay() {
   day.note({ timerAt, turns: end ? [end, end + breakLength] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
-const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', here: '#8a7868' };
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
 function describeDay(kind) {
   if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
   let custom = null;
@@ -1256,6 +1463,15 @@ function applyLook(index, look) {
   seats[index].seat.style.setProperty('--dot', colour);
 }
 
+// The animal that sits with you while the friend is away. It is yours, whichever seat you have.
+const petKey = 'body-doubling:pet';
+const pets = ['cat', 'capybara'];
+let pickedPet = null;
+try { pickedPet = localStorage.getItem(petKey); } catch {}
+function myPet() {
+  return pets.includes(pickedPet) ? pickedPet : wearing().hair === 'long' ? 'capybara' : 'cat';
+}
+
 const lookPanel = byId('look-panel');
 // One row of choices: the part of the look it changes, its label, and each choice as [value, text or colour].
 const lookRows = [
@@ -1267,6 +1483,7 @@ const lookRows = [
   ['shirt', 'lookShirt', shirts.map((colour, i) => [i, 'shirt' + i, colour])],
   ['hood', 'lookHood', [[true, 'hoodUp'], [false, 'hoodDown']]],
   ['extras', 'lookExtras', extras.map(name => [name, name])],
+  ['pet', 'lookPet', pets.map(name => [name, name])], // not part of the look: kept on this device
 ];
 const lookButtons = lookRows.flatMap(([part, label, choices]) => {
   const row = document.createElement('div'), title = document.createElement('span'), list = document.createElement('div');
@@ -1316,7 +1533,7 @@ function showLookChoice() {
   const look = wearing();
   for (const { button, part, value } of lookButtons) {
     if (part === 'preset') continue; // a starting point, not something you wear
-    const on = part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
+    const on = part === 'pet' ? value === myPet() : part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
     button.setAttribute('aria-pressed', String(on));
     if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
   }
@@ -1347,6 +1564,12 @@ keptRow.addEventListener('click', event => {
 lookPanel.addEventListener('click', event => {
   const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
   if (!choice) return;
+  if (choice.part === 'pet') {
+    pickedPet = choice.value;
+    try { localStorage.setItem(petKey, pickedPet); } catch {}
+    render();
+    return showLookChoice();
+  }
   const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
   const look = wearing();
   let next;
@@ -1366,6 +1589,7 @@ function wear(next) {
   showLookChoice();
 }
 
+let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
 function connect() {
   const url = new URL(location.pathname, location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1374,6 +1598,7 @@ function connect() {
   ws = new WebSocket(url);
   ws.addEventListener('open', () => {
     retry = 1000;
+    met = false;
     publish();
   });
   ws.addEventListener('message', event => {
@@ -1386,7 +1611,11 @@ function connect() {
         if (openSheet === lookPanel) dress(true);
         closeCard(false);
       }
+      const came = met && !friend?.online && message.friend?.online;
+      met = true;
       friend = message.friend;
+      gone = message.left ?? null;
+      if (came) room.react(seat, 'surprised');
       render();
     } else if (message.type === 'react') {
       const { kind } = message;
@@ -1424,6 +1653,7 @@ join.addEventListener('click', () => {
   render();
 });
 
+setupSignIns();
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
 // Short messages over the room. These stay until something else is said; the rest fade.
@@ -1621,5 +1851,10 @@ stir();
     saveKeptLooks({ ...kept, told: true });
   }
 }
+try {
+  const note = sessionStorage.getItem(noteKey);
+  sessionStorage.removeItem(noteKey);
+  if (['googleAdded', 'googleTaken', 'signInCancelled', 'signInFail'].includes(note)) showNotice(note, 8000);
+} catch {}
 setInterval(render, 250);
 connect();

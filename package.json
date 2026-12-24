@@ -8,10 +8,11 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test --test-concurrency=4 \"test/*.test.js\"",
+    "test": "node --test --test-concurrency=4 \"test/!(scene).test.js\" && node --test test/scene.test.js",
     "pictures": "node scripts/room-pictures.js"
   },
   "dependencies": {
+    "@simplewebauthn/server": "^14.2.1",
     "pg": "^8.16.3",
     "qrcode": "^1.5.4",
     "three": "0.187.0",
