@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { WebSocket } from 'ws';
 import { copyApp, launch, newUser, roomPath, roomReady, startFocus, startServer, until } from './helpers.js';
 
 let server, browser;
@@ -31,6 +32,17 @@ test('files are revalidated with an ETag and a 304', async () => {
   assert.equal((await again.arrayBuffer()).byteLength, 0);
   const wrong = await fetch(server.url + '/style.css', { headers: { 'If-None-Match': '"other"' } });
   assert.equal(wrong.status, 200);
+});
+
+test('a message that makes no sense is ignored', async () => {
+  const ws = new WebSocket(server.url.replace('http', 'ws') + roomPath() + '?id=' + 'a'.repeat(32));
+  await new Promise(resolve => ws.once('message', resolve));
+  const answer = new Promise(resolve => ws.once('pong', resolve));
+  for (const text of ['"x"', '1', 'true', 'null', '[]', '{', '{"react":{}}', '{"decor":"x"}', '{"end":"x"}']) ws.send(text);
+  ws.ping();
+  await answer;
+  ws.close();
+  assert.equal((await fetch(server.url + '/api/version')).status, 200, 'the server still runs');
 });
 
 test('the page and /api/version agree on the version', async () => {
