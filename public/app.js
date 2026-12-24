@@ -1483,7 +1483,7 @@ function showCard(index) {
   const { seat: card, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
   else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; }
-  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; }
+  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; room.pet(index); }
   openCard = index;
   card.classList.add('open');
   hit.setAttribute('aria-expanded', 'true');

@@ -85,6 +85,18 @@ const parts = {
     }
     add('a duck on a hat', { cat: 'capybara', asleep: true, plans: '', style: { load: 'duck', wear: ['straw', 'bow', 'scarf'] } });
   },
+  'what animals do by themselves and when petted': async (add, view, shot, seen) => {
+    const { petActs } = await import('/room/pets.js');
+    for (const [cat, acts] of Object.entries(petActs)) for (const asleep of [false, true]) {
+      view.seat(0, { cat, asleep, plans: '' });
+      for (const act of ['', ...(asleep ? [] : new Set(acts)), 'happy']) {
+        view.play(0, act);
+        view.moveAll(1.5, 0, true); // from here on
+        view.moveAll(act === 'ear' ? 1.55 : 2.5, 0, true);
+        seen[[cat, asleep, act].join(' ')] = shot();
+      }
+    }
+  },
   'faces, waves, hearts, animals, weather and every time of day': async (add, view, shot, seen) => {
     const { presets } = await import('/looks.js');
     for (const mood of ['happy', 'surprised', 'sleepy']) add(mood, { look: presets.black, pose: 'sit', mood });

@@ -346,6 +346,14 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       refresh();
       setTimeout(refresh, FEELING + 50);
     },
+    // Someone taps the animal in this seat: it closes its eyes, and a heart comes up. name: see pets.js.
+    pet(index, name = 'happy') {
+      if (!live || !now?.seats[index].cat) return;
+      const still = !idles();
+      live.play(index, name, still);
+      if (still) setTimeout(() => { live?.play(index, ''); refresh(); }, FEELING);
+      refresh();
+    },
     visit(index, name) { if (idles() && walkers[index].visit(name, Date.now())) refresh(); },
     // who may also be { look, does }: someone doing one of the things in places.js, with the room around them.
     // Pictures of people or animals: each is given to done(canvas), or done(null) where
