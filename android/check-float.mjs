@@ -121,6 +121,7 @@ try {
     shell('input keyevent 4');
     await until('Nearo again', () => onTop() || void shell('input keyevent 4'), 15_000);
     await until('on', () => page.run(`document.getElementById('floating').getAttribute('aria-pressed') === 'true'`), 10_000);
+    await sleep(700);
     shot('1-switch-on');
     assert.ok(!room()?.shown, 'not over Nearo itself');
   });

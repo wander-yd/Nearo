@@ -10,10 +10,12 @@ import { cleanJpeg } from './jpeg.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
+import { gather, isList } from './public/tunes.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
 import { buildPage } from './desktop/build-page.mjs';
 
+const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
 const linkPattern = /^\/f\/[a-f0-9]{16}$/;
@@ -50,11 +52,13 @@ const sources = Object.entries({
   '/sound-panel.js': ['sound-panel.js', 'text/javascript'],
   '/my-songs.js': ['my-songs.js', 'text/javascript'],
   '/share.js': ['share.js', 'text/javascript'],
+  '/tunes.js': ['tunes.js', 'text/javascript'],
+  '/phone-music.js': ['phone-music.js', 'text/javascript'],
   '/look-panel.js': ['look-panel.js', 'text/javascript'],
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'pixels', 'view', 'walks', 'room']
+  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
@@ -337,7 +341,14 @@ async function handleApi(request, response, path) {
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
-    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled });
+    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled, tunes: Boolean(jamendoId) });
+  }
+  if (path.startsWith('/api/tunes/')) {
+    const style = path.slice('/api/tunes/'.length);
+    if (method !== 'GET') return reply(response, 405);
+    if (!jamendoId || !isList(style)) return reply(response, 404);
+    if (limited(request, 'tunes', 60, 10 * 60_000)) return reply(response, 429);
+    return tunesOf(style).then(songs => reply(response, 200, { songs }), () => reply(response, 502));
   }
   if (!db.enabled) return reply(response, 404);
 
@@ -690,6 +701,38 @@ async function nameSong(share) {
   if (!response.ok) return null;
   const { title, author_name: author } = await response.json();
   return cleanShare({ ...share, title, artist: share.app === 'youtube' ? String(author ?? '').replace(/ - Topic$/, '') : '' }, Date.now());
+}
+
+// Jamendo's songs of a style, the same for everyone and in the same order, asked for twice a day at most.
+const tuneLists = new Map(); // style -> { until, songs: a promise, last: the list of before }
+function tunesOf(style) {
+  const kept = tuneLists.get(style);
+  if (kept?.until > Date.now()) return kept.songs;
+  const entry = { until: Date.now() + 12 * 60 * 60_000, last: kept?.last };
+  entry.songs = askTunes(style).then(songs => (entry.last = songs), error => {
+    entry.until = Date.now() + 60_000;
+    if (entry.last) return entry.last;
+    tuneLists.delete(style);
+    throw error;
+  });
+  if (tuneLists.size > 200) tuneLists.delete(tuneLists.keys().next().value);
+  tuneLists.set(style, entry);
+  return entry.songs;
+}
+let tunesAsked = { day: 0, times: 0 };
+async function askTunes(style) {
+  const day = Math.floor(Date.now() / 86_400_000);
+  const songs = await gather(style, async question => {
+    // Jamendo allows 35,000 questions a month, for everyone together.
+    if (tunesAsked.day !== day) tunesAsked = { day, times: 0 };
+    if (++tunesAsked.times > 1000) throw new Error('enough for today');
+    const url = (process.env.JAMENDO_URL || 'https://api.jamendo.com/v3.0/') + question + '&client_id=' + encodeURIComponent(jamendoId);
+    return (await fetch(url, { signal: AbortSignal.timeout(10_000) })).json();
+  });
+  if (/^(like|find)-/.test(style)) return songs; // the best first
+  // Another order each day, so it does not always start with the same ones.
+  const place = new Map(songs.map(({ id }) => [id, createHash('sha256').update(day + id).digest('hex')]));
+  return songs.sort((a, b) => (place.get(a.id) < place.get(b.id) ? -1 : 1));
 }
 
 // Either of them may refurnish, the last choice counts, and not while one of them focuses.
