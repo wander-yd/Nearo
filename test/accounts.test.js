@@ -41,8 +41,7 @@ async function open(context, url) {
 // Links a second device to the first one's account, as the pair code flow does.
 // Returns what the home it lands in says, which is said only once.
 async function link(first, second) {
-  const list = await open(first, '/?list');
-  await list.click('#link-device');
+  const list = await open(first, '/?list#link');
   await list.waitForSelector('#pair-code:not([hidden])');
   const code = (await list.textContent('#pair-code')).replace(/\D/g, '');
   await list.close();
@@ -68,7 +67,7 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   await link(one, two);
 
   const self = async context => {
-    const page = await open(context, '/?list');
+    const page = await open(context, '/?list#link');
     const id = await page.evaluate(() => localStorage.getItem('body-doubling:self'));
     await page.close();
     return id;
@@ -82,7 +81,7 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   await pickLook(page, 'hair', 'short');
   await pickLook(page, 'shirt', '3');
   await page.close();
-  const token = await (await open(one, '/?list')).evaluate(() => localStorage.getItem('body-doubling:token'));
+  const token = await (await open(one, '/?list#link')).evaluate(() => localStorage.getItem('body-doubling:token'));
   const saved = async () => (await (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json()).look;
   for (let i = 0; i < 40 && (await saved())?.shirt !== 3; i++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.deepEqual(cleanLook(await saved()), cleanLook({ ...await saved(), hair: 'short', shirt: 3 }), 'the account has the new look');
@@ -106,7 +105,7 @@ test('whether a room name is automatic follows the account', { skip }, async () 
 
   const stored = async context => {
     await new Promise(resolve => setTimeout(resolve, 1000)); // let the last save reach the server
-    const list = await open(context, '/?list');
+    const list = await open(context, '/?list#link');
     await list.waitForSelector('#rooms-view:not([hidden])'); // shown once the account has synced
     const room = await list.evaluate(p => JSON.parse(localStorage.getItem('body-doubling:rooms')).find(r => r.path === p), path);
     await list.close();

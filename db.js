@@ -221,17 +221,12 @@ export async function linkOwner(code) {
 const activePair = 'SELECT id, a, b, room FROM pairings WHERE ended_at IS NULL AND (a = $1 OR b = $1)';
 
 // Where this person's Nearo opens, who they are paired with and who asks to be.
-// past: rooms in this person's list that are or were a home, so not old rooms to go back to.
 export async function pairing(accountId) {
-  const [own, active, homes, asks] = await Promise.all([
+  const [own, active, asks] = await Promise.all([
     query('UPDATE accounts SET home = COALESCE(home, $2) WHERE id = $1 RETURNING home', [accountId, randomBytes(12).toString('hex')]),
     query(`
       SELECT p.room, o.id, o.name FROM (${activePair}) p
       JOIN accounts o ON o.id = CASE WHEN p.a = $1 THEN p.b ELSE p.a END
-    `, [accountId]),
-    query(`
-      SELECT code FROM account_rooms r WHERE account_id = $1
-        AND (EXISTS (SELECT 1 FROM pairings WHERE room = r.code) OR EXISTS (SELECT 1 FROM accounts WHERE home = r.code))
     `, [accountId]),
     query(`
       SELECT a.id, max(a.name) AS name FROM pair_asks k JOIN accounts a ON a.id = k.from_account JOIN account_links l ON l.code = k.to_link
@@ -245,7 +240,6 @@ export async function pairing(accountId) {
     home: pair?.room ?? own.rows[0]?.home ?? null,
     pair: pair ? { name: pair.name } : null,
     asks: asks.rows,
-    past: homes.rows.map(row => row.code),
   };
 }
 

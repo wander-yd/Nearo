@@ -35,7 +35,7 @@ header { margin-bottom: 22px; }
 a.muted { padding: 10px; }
 .sheet > a.muted { display: block; padding: 14px; }
 #account-hint:empty { display: none; }
-:is(#have-account, #have-invite, #rooms-back, #room-list, #link-device)[hidden] { display: none; }
+:is(#have-account, #have-invite, #rooms-back, #room-list, #list-new-room)[hidden] { display: none; }
 #pair-status, #pair-message { color: #c9b8a7; min-height: 1.3em; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
 h1 { font-size: clamp(1.4rem, 5vw, 2.3rem); margin: 0; letter-spacing: .08em; }
