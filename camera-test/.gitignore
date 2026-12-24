@@ -1,6 +1,0 @@
-node_modules/
-laptop/page.html
-laptop/result-*.txt
-phone/app/src/main/assets/
-phone/**/build/
-phone/.gradle/
