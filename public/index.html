@@ -96,6 +96,7 @@
         </section>
         <button id="now" class="subtle" data-open="status" aria-controls="status-panel" aria-expanded="false"><span id="now-emoji" aria-hidden="true"></span> <span id="now-label" class="label"></span></button>
         <button id="view" class="subtle" data-open="view" aria-controls="view-panel" aria-expanded="false" data-i18n="view">画面</button>
+        <button id="sound" class="subtle" data-open="sound" aria-controls="sound-panel" aria-expanded="false" aria-label="声音" data-i18n-label="sound"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2.5v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="15.5" r="2.5"/></svg></button>
         <button id="start" class="primary">开始专注</button>
       </div>
       <section id="status-panel" class="sheet" tabindex="-1" aria-label="你在做什么" data-i18n-label="statusAria" hidden>
@@ -114,6 +115,10 @@
         <div class="choice" role="group" aria-label="互动" data-i18n-label="seeReact"><span data-i18n="seeReact">互动</span><button class="subtle" data-see="later" data-value="false" data-i18n="reactNow">马上</button><button class="subtle" data-see="later" data-value="true" data-i18n="reactAfter">专注后</button></div>
         <button id="all-off" class="subtle wide" data-i18n="allOff">全部关掉，只看状态</button>
         <p class="muted" data-i18n="seeHint"></p>
+      </section>
+      <section id="sound-panel" class="sheet" tabindex="-1" aria-label="声音" data-i18n-label="sound" hidden>
+        <div class="sheet-head"><h2 data-i18n="sound">声音</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <div id="sounds"></div>
       </section>
       <section id="menu-panel" class="sheet" tabindex="-1" aria-label="菜单" data-i18n-label="menu" hidden>
         <div class="sheet-head"><h2 data-i18n="menu">菜单</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>

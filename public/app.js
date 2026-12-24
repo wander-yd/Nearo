@@ -3,6 +3,8 @@ import { createDay } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
+import { createAlarm, createSounds } from '/sounds.js';
+import { mountSoundPanel } from '/sound-panel.js';
 import { cleanCustom, cleanStatus, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -972,7 +974,38 @@ try {
   for (const key of ['near', 'saving']) if (typeof kept?.[key] === 'boolean') viewSettings[key] = kept[key];
 } catch {}
 let clockOff = 0; // how far the server's clock is ahead of this device's
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff });
+
+// ---- Sounds. Everyone hears only what they turned on themselves.
+let drawSounds = () => {};
+const sounds = createSounds(() => drawSounds());
+drawSounds = mountSoundPanel(byId('sounds'), sounds, t);
+applyStatic();
+drawSounds();
+langListeners.push(drawSounds);
+const alarm = createAlarm(() => render());
+const steps = [null, null];
+// What someone is seen doing in the 3D room. A sip has its own way, see playReaction.
+function hearDoing(index, what, before) {
+  steps[index]?.stop();
+  steps[index] = what === 'walk' ? sounds.action('walk') : null;
+  if (what === 'cook') sounds.action('cook');
+  else if (what === 'read' || what === 'focus') sounds.action('page');
+  else if (what === 'sip' && Date.now() >= drinksUntil[index]) sounds.action('drink');
+  else if (before === 'walk' && ['sit', 'rest', 'eat', 'phone', 'laptop'].includes(what)) sounds.action('sit');
+}
+// Rings when a focus or a break ran out by itself, not when someone ended it.
+let heard = { end, state: null };
+function hearTime(state, now) {
+  const was = heard;
+  heard = { end, state };
+  sounds.setFocus(state === 'focus');
+  alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? end : end + breakLength);
+  if (!was.state || was.state === state || was.end !== end) return;
+  const over = state === 'break' ? end : end + breakLength;
+  if (now - over < 90_000) sounds.alert(state === 'break' ? 'end' : 'back'); // later than that, it is old news
+}
+
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing });
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
   byId('saving').setAttribute('aria-pressed', String(viewSettings.saving));
@@ -1100,10 +1133,11 @@ onNewVersion = version => { waitingVersion = version; };
 function render() {
   const now = Date.now();
   const state = stateFor(end, now);
+  hearTime(state, now);
   noteDay();
   dayWheel.keepUp();
   if (waitingVersion) {
-    if (state !== 'focus' && !pipWindow && !openSheet) return reloadFor(waitingVersion);
+    if (state !== 'focus' && !pipWindow && !openSheet && !sounds.ringing()) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
   // The timer shows only during a focus and its break; otherwise you are just together.
@@ -1175,9 +1209,11 @@ function playReaction(index, kind) {
   if (kind === 'drink') {
     drinksUntil[index] = Date.now() + 4000;
     room.drink(index);
+    sounds.action('drink');
     return render();
   }
   room.react(index, kind === 'heart' ? 'heart' : 'wave');
+  if (index !== seat) sounds.alert(kind === 'heart' ? 'heart' : 'wave');
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
@@ -1616,6 +1652,7 @@ function connect() {
       friend = message.friend;
       gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
+      if (came && stateFor(end, Date.now()) !== 'focus') sounds.alert('came');
       render();
     } else if (message.type === 'react') {
       const { kind } = message;
