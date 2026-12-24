@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { cleanCustom, cleanStatus } from '../public/status.js';
+import { cleanCustom, cleanStatus, emojiFor, ownPose } from '../public/status.js';
 import { closePanel, launch, mySeat, newUser, openPanel, output, pickStatus as pick, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
 
 let server, browser;
@@ -75,8 +75,9 @@ test('your own words and emoji reach the friend, the room list and your next vis
   await setMyName(a, '小明');
   const seat = await mySeat(a), tag = page => page.evaluate(i => ['emoji', 'words'].map(part => document.querySelector(`#seat${i}-scene .bubble-${part}`).textContent), seat);
   await openPanel(a, 'status');
-  await a.click('[data-emoji="🎨"]');
-  await a.fill('#own-words', '画 <b>小屋</b>');
+  await a.click('#status-tab-own');
+  await a.click('#own-new');
+  await a.fill('#own-words', '画 <b>小屋</b>'); // finds its own emoji
   await a.press('#own-words', 'Enter');
   for (const page of [a, b]) {
     await statusIs(page, seat, '画 <b>小屋</b>');
@@ -99,6 +100,41 @@ test('own statuses are cleaned: 20 characters, one emoji, nothing else', () => {
   for (const bad of [null, 'text', {}, { words: 5, emoji: [] }, { words: '  ' }]) assert.equal(cleanCustom(bad), null);
   assert.equal(cleanStatus('custom', null), 'here');
   assert.equal(cleanStatus('toString'), 'here');
+});
+
+test('your own words find their emoji and what you are seen doing', () => {
+  for (const [words, emoji] of [['shower', '🛁'], ['洗澡', '🛁'], ['reading a book', '📚'], ['看書', '📚'], ['Coffee', '☕'], ['喝茶', '☕'], ['party', '💬'], ['', '💬']]) assert.equal(emojiFor(words), emoji, words);
+  assert.deepEqual(['📚', '☕', '🛁'].map(ownPose), ['read', 'drink', 'sit']);
+});
+
+test('statuses you wrote are all kept, and can be changed and removed', async () => {
+  const page = await user(), names = () => page.evaluate(() => [...document.querySelectorAll('#own-row [data-own] .label')].map(el => el.textContent));
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  await openPanel(page, 'status');
+  await page.click('#status-tab-own');
+  for (const words of ['看书', '洗澡']) {
+    await page.click('#own-new');
+    await page.fill('#own-words', words);
+    await page.press('#own-words', 'Enter');
+  }
+  assert.ok(await page.isVisible('#status-panel'), 'the panel stays open');
+  assert.deepEqual(await names(), ['洗澡', '看书']);
+  await page.reload();
+  await roomReady(page);
+  await openPanel(page, 'status');
+  assert.deepEqual(await names(), ['洗澡', '看书']);
+  await page.click('#own-row [data-own="1"]');
+  assert.equal(await page.textContent('#now-label'), '看书');
+  await page.click('#own-row [aria-pressed=true]');
+  await page.fill('#own-words', '看小说');
+  await page.click('#own-form [data-emoji="📚"]');
+  await page.press('#own-words', 'Enter');
+  assert.deepEqual(await names(), ['洗澡', '看小说']);
+  await page.click('#own-row [aria-pressed=true]');
+  await page.click('#own-remove');
+  assert.deepEqual(await names(), ['洗澡']);
+  assert.equal(await page.textContent('#now-label'), '在这里');
 });
 
 test('waves wait until the focus ends, and the sender is told', async () => {
@@ -185,6 +221,8 @@ test('what someone said before leaving stays with the one who is still here', as
   await b.goto(server.url + path); // your own words are kept too, and the animal does nothing special
   await friendHere(a);
   await openPanel(b, 'status');
+  await b.click('#status-tab-own');
+  await b.click('#own-new');
   await b.fill('#own-words', '洗澡');
   await b.click('#own-form .primary');
   await statusIs(a, seat, '洗澡');

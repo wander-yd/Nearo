@@ -184,9 +184,10 @@ test('people walk to where a status belongs, and power saving puts them there at
   assert.notEqual(there, start);
   await openPanel(page, 'settings');
   await page.click('#saving');
+  await closePanel(page);
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());
-    await pickStatus(page, status);
+    await page.evaluate(status => document.querySelector(`#status-row [data-status=${status}]`).click(), status); // without the panel, which moves the whole room
     await until(page, status, place => document.querySelector('.person:not([data-pet])').style.transform === place, place);
     assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
   }
@@ -283,8 +284,8 @@ test('the look panel shows you wearing each choice', { timeout: 120_000 }, async
   await openPanel(page, 'look');
   for (const tab of ['outfits', 'hair', 'clothes', 'extras', 'pet']) {
     await page.click(`[data-tab=${tab}]`);
-    await until(page, tab + ' pictures', () => [...document.querySelectorAll('.tiles button:not(.tile-new) .tile-picture')].every(picture => picture.firstChild), null, 30_000);
-    const pictures = await page.evaluate(() => [...document.querySelectorAll('.tile-picture canvas')].map(canvas => canvas.toDataURL()));
+    await until(page, tab + ' pictures', () => [...document.querySelectorAll('#look-choices .tiles button:not(.tile-new) .tile-picture')].every(picture => picture.firstChild), null, 30_000);
+    const pictures = await page.evaluate(() => [...document.querySelectorAll('#look-choices .tile-picture canvas')].map(canvas => canvas.toDataURL()));
     assert.equal(new Set(pictures).size, pictures.length, tab + ': each looks different');
   }
   assert.deepEqual(page.errors, []);

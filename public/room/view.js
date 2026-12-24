@@ -4,7 +4,7 @@ import { flicker, front, light, outdoor, pot } from './furniture.js';
 import { person, cat, capybara, onFeet } from './people.js';
 export { setClock } from './clock.js';
 import { Pixels, patch, FACE } from './pixels.js';
-import { atDesk, camera, seats, spotFor, spots, CAT, FULL, SHEET } from './places.js';
+import { atDesk, camera, facing as faceOf, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TILE } from './places.js';
 
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
@@ -40,6 +40,7 @@ export function seat(index, who, where) {
   const place = sitting[index], key = JSON.stringify(who), name = spotFor(index, who), { at, turn } = where ?? spots[name];
   place.at = at;
   place.phase = where?.phase;
+  place.slow = who?.pose === 'drink'; // a drink that lasts: a sip now and then
   place.spot.rotation.y = turn;
   if (place.key === key) return false;
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
@@ -65,7 +66,7 @@ export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
 
 export function breathe(beat) {
   paint.beat.value = beat % 5040; // rain and snow fall with it
-  sitting.forEach(({ who, phase }, i) => who?.move(phase ?? (beat + i * 9) % 24 / 24));
+  sitting.forEach(({ who, phase, slow }, i) => who?.move(phase ?? (slow ? Math.min(1, (beat + i * 40) % 96 / 24) : (beat + i * 9) % 24 / 24)));
   flicker(beat);
 }
 
@@ -176,6 +177,23 @@ export function portrait(who) {
   const picture = Object.assign(document.createElement('canvas'), { width: PORTRAIT, height: PORTRAIT });
   picture.getContext('2d').drawImage(canvas, 0, 0);
   return picture;
+}
+
+// A small picture of someone in this look doing one thing, by day. The seats and the light
+// have to be set again afterwards.
+export function tile(look, name) {
+  const { pose, mood, around, from } = tiles[name], spot = spotFor(0, { pose });
+  setLight('day', true);
+  setWeather('clear');
+  showPot(pose === 'cook');
+  seat(1, null);
+  seat(0, { look, pose, mood, stands: spots[spot].standing ?? false });
+  sitting[0].who?.move(0); // open eyes, not halfway through a blink
+  draw({ angle: from ?? faceOf(spot), around: around ?? [spots[spot].at[0], 1.85, spots[spot].at[2]], ...TILE });
+  const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), ink = copy.getContext('2d');
+  ink.imageSmoothingEnabled = false;
+  ink.drawImage(canvas, 0, 0, copy.width, copy.height);
+  return copy;
 }
 
 export function setLight(time, lampOn) {
