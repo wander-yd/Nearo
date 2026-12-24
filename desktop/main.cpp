@@ -228,7 +228,7 @@ struct Choice { const wchar_t *name, *value; };
 static const Choice looks[] = { { L"小屋，沒有牆", L"floor" }, { L"整間小屋", L"cabin" }, { L"只有兩個人", L"duo" } };
 static const Choice states[] = { { L"一起專注", L"focus" }, { L"一起休息", L"rest" }, { L"你專注，對方吃飯", L"mixed" }, { L"對方離開", L"away" }, { L"閒著，會起來走動", L"free" } };
 static const int sizes[] = { 50, 75, 100, 125, 150, 200, 300 }, opacities[] = { 100, 90, 80, 70, 60, 50, 40, 30 };
-enum { LOOK = 10, STATE = 20, SIZE = 30, OPACITY = 40, LIVE = 60, SAVER, LOCK, THROUGH, HIDE_FULL, CORNER, USE, QUIT };
+enum { LOOK = 10, STATE = 20, SCALE = 30, OPACITY = 40, LIVE = 60, SAVER, LOCK, THROUGH, HIDE_FULL, CORNER, USE, QUIT };
 static bool menuOpen = false;
 
 static void setSize(int value) { size = std::clamp(value, 30, 400); keep(L"size", size); place(); }
@@ -240,7 +240,7 @@ static void setOpacity(int value) {
 static void choose(int id) {
   if (id >= LOOK && id < LOOK + 3) { look = looks[id - LOOK].value; keep(L"look", look); rows = 0; open(); countAgain(); }
   else if (id >= STATE && id < STATE + 5) { state = states[id - STATE].value; keep(L"state", state); say(L"state " + state); }
-  else if (id >= SIZE && id < SIZE + 7) setSize(sizes[id - SIZE]);
+  else if (id >= SCALE && id < SCALE + 7) setSize(sizes[id - SCALE]);
   else if (id >= OPACITY && id < OPACITY + 8) setOpacity(opacities[id - OPACITY]);
   else switch (id) {
     case LIVE: case SAVER: if (saver != (id == SAVER)) { saver = id == SAVER; keep(L"saver", saver); open(); countAgain(); } break;
@@ -257,7 +257,7 @@ static void showMenu() {
   auto on = [](bool yes) -> UINT { return MF_STRING | (yes ? MF_CHECKED : 0); };
   for (int i = 0; i < 3; i++) AppendMenuW(look_, on(look == looks[i].value), LOOK + i, looks[i].name);
   for (int i = 0; i < 5; i++) AppendMenuW(state_, on(state == states[i].value), STATE + i, states[i].name);
-  for (int i = 0; i < 7; i++) AppendMenuW(size_, on(size == sizes[i]), SIZE + i, (std::to_wstring(sizes[i]) + L"%").c_str());
+  for (int i = 0; i < 7; i++) AppendMenuW(size_, on(size == sizes[i]), SCALE + i, (std::to_wstring(sizes[i]) + L"%").c_str());
   AppendMenuW(size_, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(size_, MF_STRING | MF_GRAYED, 0, (L"現在 " + std::to_wstring(size) + L"%，也可以按住 Ctrl 滾動").c_str());
   for (int i = 0; i < 8; i++) AppendMenuW(opacity_, on(opacity == opacities[i]), OPACITY + i, opacities[i] == 100 ? L"不透明" : (std::to_wstring(opacities[i]) + L"%").c_str());
