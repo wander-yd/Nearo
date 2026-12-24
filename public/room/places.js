@@ -21,14 +21,19 @@ export const plan = {
   plant: { at: [8.05, 9.3], size: .8 },
 };
 
-// Things on the walls that can be tapped. The page has an element for each, with its
+// The radios to choose from; the first is the usual one, and the one in the stored pictures of the room.
+export const radios = ['tapes', 'boombox', 'wooden'];
+
+// Things in the room that can be tapped. The page has an element for each, with its
 // name in data-object; room.js lays it over the thing. at: the middle, [x, height, y];
-// size: [length along the wall, height]; wall: 1 to 4 as in furniture.js, it hides together with it.
+// size: [length along the wall, height, depth]; wall: 1 to 4 as in furniture.js, it hides together with it.
+// Without a wall it stands free along wall 1 and can be tapped from every side.
 // seen: how far the view can turn from straight in front of the wall, either way, before
 // something else on the wall is in the way.
 export const objects = {
   clock: { wall: 1, at: [1.18, 4.75, plan.fire], size: [1.8, 1.8] },
   album: { wall: 1, at: [.13, 4.1, 4.88], size: [2.24, 1.74], seen: [-1, 1.15] }, // the two of you, between the chimney and the shelves
+  radio: { at: [.72, 2.2, plan.radio.at[1]], size: [2.05, 1.7, .85] }, // holds every one of `radios`, on its cabinet
 };
 
 // Every spot a person can be on. at: [x, height, y], turn: which way they face.
@@ -93,11 +98,11 @@ export function project(view, point) {
 
 // The box around an object on the picture, or null when its wall has dissolved or the
 // object cannot be seen from there.
-export function objectBox(view, angle, { wall, at, size: [length, height], seen: [from, to] = [-1.32, 1.32] }) {
+export function objectBox(view, angle, { wall, at, size: [length, height, depth = 0], seen: [from, to] = [-1.32, 1.32] }) {
   const side = angle - (wall - 1) * Math.PI / 2, turned = side - Math.round(side / TAU) * TAU;
-  if (turned < from || turned > to) return null;
-  const along = wall % 2 ? [0, 0, length / 2] : [length / 2, 0, 0];
-  const corners = [-1, 1].flatMap(a => [-1, 1].map(b => project(view, [at[0] + a * along[0], at[1] + b * height / 2, at[2] + a * along[2]])));
+  if (wall && (turned < from || turned > to)) return null;
+  const [x, z] = wall % 2 === 0 ? [length, depth] : [depth, length];
+  const corners = [-.5, .5].flatMap(a => [-.5, .5].flatMap(b => [-.5, .5].map(c => project(view, [at[0] + a * x, at[1] + b * height, at[2] + c * z]))));
   const [xs, ys] = [0, 1].map(i => corners.map(corner => corner[i]));
   return { left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) };
 }

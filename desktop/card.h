@@ -77,7 +77,7 @@ static void layOut(ID2D1RenderTarget *ink) {
     return;
   }
   bool both = matePresent && mate.online, ready = linked == ONLINE;
-  Timer mine = timerOf(me.end);
+  Timer mine = timerOf(me);
   back(telling() ? 188.f : 160.f);
   if (telling()) { pen.text(news, row(P, W - P, 22), 13, 0xf0b878, true, true); y += 28; }
 
@@ -126,21 +126,17 @@ static void layOut(ID2D1RenderTarget *ink) {
 
 static float cardScale() { return GetDpiForWindow(window) / 96.0f; }
 static RECT roomDrawn(); // in main.cpp: where the room is, without the empty edges
-static void drawCard() {
-  if (!cardShown) return;
+static bool openPaper() {
   if (!paper) {
     D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, paper.GetAddressOf());
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown **)letters.GetAddressOf());
   }
-  if (!paper || !letters) return;
-  layOut(nullptr);
+  return paper && letters;
+}
+// Puts a drawing on a see-through window; its size is given as on a screen at 100%.
+static void present(HWND hwnd, POINT at, float width, float height, void (*draw)(ID2D1RenderTarget *)) {
   float k = cardScale();
-  int w = (int)std::ceil(cardWidth * k), h = (int)std::ceil(cardHeight * k);
-  RECT room = roomDrawn();
-  MONITORINFO info = { sizeof info };
-  GetMonitorInfoW(MonitorFromRect(&room, MONITOR_DEFAULTTONEAREST), &info);
-  POINT at = { std::clamp<LONG>((room.left + room.right - w) / 2, info.rcWork.left + 4, std::max<LONG>(info.rcWork.left + 4, info.rcWork.right - w - 4)), room.top - h - 4 };
-  if (at.y < info.rcWork.top + 4) at.y = info.rcWork.top + 4; // no space above: over the room
+  int w = (int)std::ceil(width * k), h = (int)std::ceil(height * k);
   BITMAPINFO bits = {};
   bits.bmiHeader = { sizeof bits.bmiHeader, w, -h, 1, 32, BI_RGB };
   void *pixels = nullptr;
@@ -155,19 +151,31 @@ static void drawCard() {
       ink->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
       ink->BeginDraw();
       ink->Clear(D2D1::ColorF(0, 0, 0, 0));
-      layOut(ink.Get());
+      draw(ink.Get());
       ink->EndDraw();
       GdiFlush();
       SIZE size_ = { w, h };
       POINT zero = {};
       BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-      UpdateLayeredWindow(card, screen, &at, &size_, memory, &zero, 0, &blend, ULW_ALPHA);
+      UpdateLayeredWindow(hwnd, screen, &at, &size_, memory, &zero, 0, &blend, ULW_ALPHA);
     }
     SelectObject(memory, before);
     DeleteObject(bitmap);
   }
   DeleteDC(memory);
   ReleaseDC(nullptr, screen);
+}
+static void drawCard() {
+  if (!cardShown || !openPaper()) return;
+  layOut(nullptr);
+  float k = cardScale();
+  int w = (int)std::ceil(cardWidth * k), h = (int)std::ceil(cardHeight * k);
+  RECT room = roomDrawn();
+  MONITORINFO info = { sizeof info };
+  GetMonitorInfoW(MonitorFromRect(&room, MONITOR_DEFAULTTONEAREST), &info);
+  POINT at = { std::clamp<LONG>((room.left + room.right - w) / 2, info.rcWork.left + 4, std::max<LONG>(info.rcWork.left + 4, info.rcWork.right - w - 4)), room.top - h - 4 };
+  if (at.y < info.rcWork.top + 4) at.y = info.rcWork.top + 4; // no space above: over the room
+  present(card, at, cardWidth, cardHeight, layOut);
 }
 static void showCard(bool on) {
   if (on && !cardShown) {

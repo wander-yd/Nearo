@@ -78,6 +78,8 @@ const parts = {
     for (const gesture of ['wave', 'heart']) add(gesture, { look: presets.white, pose: 'sit', gesture });
     for (const cat of ['cat', 'capybara']) for (const [asleep, plans] of [[false, ''], [true, ''], [true, 'sleep'], [false, 'out']]) add([cat, asleep, plans].join(' '), { cat, asleep, plans });
     view.seat(0, null); view.seat(1, null);
+    for (const radio of ['boombox', 'wooden']) { view.showRadio(radio); seen['radio ' + radio] = shot(); }
+    view.showRadio('tapes');
     view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
     for (const time of ['night', 'evening', 'day']) for (const weather of ['rain', 'snow']) for (const beat of [1, 2]) { // falling outside the window
@@ -143,8 +145,10 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   const page = await open(withGl, 'live');
   assert.equal(await page.getAttribute('#scene', 'data-kind'), 'live');
   assert.ok(await colours(page) > 30);
-  await openPanel(page, 'settings');
-  await page.click('#saving');
+  await openPanel(page, 'graphics');
+  await page.click('[data-fire=off]'); // people and the animal move, nothing burns
+  await sleep(1500);
+  await page.click('[data-preset=saving]');
   await closePanel(page);
   await sleep(1500);
   await awayFromClock();
@@ -163,7 +167,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await page.click('[data-turn=four]');
   await page.reload();
   await until(page, 'settings kept', () => document.querySelector('[data-turn=four]').getAttribute('aria-pressed') === 'true'
-    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-checked') === 'true');
+    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-preset=saving]').getAttribute('aria-pressed') === 'true');
   assert.deepEqual(page.errors, []);
 });
 
@@ -182,8 +186,8 @@ test('people walk to where a status belongs, and power saving puts them there at
   assert.ok(places > 3, 'places on the way: ' + places); // few, because this runs without a graphics chip
   const there = await spot();
   assert.notEqual(there, start);
-  await openPanel(page, 'settings');
-  await page.click('#saving');
+  await openPanel(page, 'graphics');
+  await page.click('[data-preset=saving]');
   await closePanel(page);
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());
@@ -204,7 +208,7 @@ test('someone who is just here gets up by the shared clock, and nobody else does
       const { createRoom, seats } = await import('/room/room.js'), { strollAt } = await import('/room/walks.js');
       const { seat, start } = strollAt('/r/test', 0), wrap = document.getElementById('scene'), seen = [new Set(), new Set()];
       let ahead = -Date.now(); // the shared clock stands at 0 until the room is there
-      const room = createRoom(wrap, { mode: 'step', near: false, saving: false }, { name: '/r/test', clock: () => Date.now() + ahead });
+      const room = createRoom(wrap, { mode: 'step', near: false }, { name: '/r/test', clock: () => Date.now() + ahead });
       room.show({ time: 'night', lampOn: true, seats: seats.map(({ look }) => ({ look, pose: 'sit', free })) });
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       while (!wrap.dataset.drawn) await wait(100);
@@ -274,4 +278,19 @@ test('a device where 3D fails falls back to pictures by itself', async () => {
   await page.goto(server.url + roomPath());
   await until(page, 'pictures', () => document.getElementById('scene').dataset.kind === 'pictures' && document.getElementById('scene').dataset.drawn, undefined, 20_000);
   assert.ok(await colours(page) > 30);
+});
+
+test('the look panel shows you wearing each choice', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.addInitScript(() => { window.roomForce = 'live'; });
+  await page.goto(server.url + roomPath());
+  await until(page, 'the 3D room', () => document.querySelector('[data-kind=live]'), null, 60_000);
+  await openPanel(page, 'look');
+  for (const tab of ['outfits', 'hair', 'clothes', 'extras', 'pet']) {
+    await page.click(`[data-tab=${tab}]`);
+    await until(page, tab + ' pictures', () => [...document.querySelectorAll('#look-choices .tiles button:not(.tile-new) .tile-picture')].every(picture => picture.firstChild), null, 30_000);
+    const pictures = await page.evaluate(() => [...document.querySelectorAll('#look-choices .tile-picture canvas')].map(canvas => canvas.toDataURL()));
+    assert.equal(new Set(pictures).size, pictures.length, tab + ': each looks different');
+  }
+  assert.deepEqual(page.errors, []);
 });

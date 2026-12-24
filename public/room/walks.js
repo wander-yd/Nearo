@@ -2,9 +2,10 @@
 // A person is either settled on a spot or working through a list of steps.
 import { spots, spotFor } from './places.js';
 
-const SPEED = 3; // units a second: the longest way takes about four seconds
+const SPEED = 2.8; // units a second: the longest way takes about four seconds
 const STRIDE = 2.1; // how far two steps go
-const HOP = 380; // milliseconds to get up or sit down
+const RISE = 800; // milliseconds to get up or sit down
+const TURNING = .7; // how far before and after a corner they already turn
 export const DRINK = 4000;
 
 // Points on the floor and the free ways between them. Nothing stands on these lines.
@@ -63,16 +64,32 @@ const standing = spot => Boolean(spots[spot].standing);
 const onSeat = spot => { const { at, turn, forward } = spots[spot]; return [at[0] + Math.sin(turn) * forward, at[2] + Math.cos(turn) * forward]; };
 const doorOf = spot => (standing(spot) ? spot : front[spot] ?? spot);
 
-// Off a seat to the point in front of it (door), or back onto it. low: how high they start.
-function hop(spot, up, carry, from = up ? onSeat(spot) : points[doorOf(spot)], low = up ? .3 : 0) {
-  const door = doorOf(spot), to = up ? points[door] : onSeat(spot), a = low, b = up ? 0 : .3, turn = Math.atan2(to[0] - from[0], to[1] - from[1]);
-  return { ms: HOP, seat: spot, pose: carry ? 'carry' : 'walk', walks: true, where: k => ({ at: [from[0] + (to[0] - from[0]) * k, a + (b - a) * k + 1.6 * k * (1 - k), from[1] + (to[1] - from[1]) * k], turn, phase: 0 }) };
+const soften = k => k * k * (3 - 2 * k);
+// Between two directions, the short way round.
+function between(a, b, k) {
+  const off = b - a;
+  return a + (off - Math.round(off / (2 * Math.PI)) * 2 * Math.PI) * k;
 }
-function walk({ length, line }, carry) {
-  return { ms: length / SPEED * 1000, pose: carry ? 'carry' : 'walk', walks: true, where: k => {
-    const at = along(line, length * k), ahead = along(line, Math.min(length, length * k + .4)), behind = along(line, Math.max(0, length - .1));
-    const [from, to] = gap(at, ahead) > .05 ? [at, ahead] : [behind, line.at(-1)];
-    return { at: [at[0], 0, at[1]], turn: Math.atan2(to[0] - from[0], to[1] - from[1]), phase: length * k / STRIDE % 1 };
+
+// Off a seat to the point in front of it (door), or back onto it, facing away from the seat's back.
+// from: how far up they are already, 0 sitting to 1 standing.
+function rises(spot, up, carry, from = up ? 0 : 1) {
+  const door = points[doorOf(spot)], seat = onSeat(spot), { turn, top } = spots[spot], to = up ? 1 : 0;
+  return { ms: RISE * Math.abs(to - from), seat: spot, pose: carry ? 'carry' : 'walk', walks: true, where: k => {
+    const rise = from + (to - from) * k, out = soften(Math.min(1, Math.max(0, (rise - .3) / .7))); // first bow, then leave the seat
+    return { at: [seat[0] + (door[0] - seat[0]) * out, (top - .8) * (1 - out), seat[1] + (door[1] - seat[1]) * out], turn, phase: 0, rise };
+  } };
+}
+// first and last: which way they face before and after it.
+function walk({ length, line }, carry, first, last) {
+  const near = Math.min(TURNING, length / 2);
+  return { ms: length < .01 ? 0 : length / SPEED * 1000 + 200, pose: carry ? 'carry' : 'walk', walks: true, where: k => {
+    const gone = length * (k * .7 + soften(k) * .3), at = along(line, gone); // a gentle start and stop
+    const back = along(line, Math.max(0, gone - near)), ahead = along(line, Math.min(length, gone + near));
+    let turn = Math.atan2(ahead[0] - back[0], ahead[1] - back[1]);
+    if (gone < near && first !== undefined) turn = between(first, turn, soften(gone / near));
+    if (length - gone < near && last !== undefined) turn = between(last, turn, soften((length - gone) / near));
+    return { at: [at[0], 0, at[1]], turn, phase: gone / STRIDE % 1 };
   } };
 }
 
@@ -89,18 +106,18 @@ export function createWalker(index) {
     steps = [];
     return settled();
   }
-  // Steps from wherever they are now to a point on the floor.
-  function leave(t, goal, carry) {
+  // Steps from wherever they are now to a point on the floor. last: which way they face there.
+  function leave(t, goal, carry, last) {
     const busy = steps.length ? now(t) : null;
     if (busy?.seat) {
-      const [x, h, y] = busy.where.at, door = doorOf(busy.seat);
-      return [hop(busy.seat, true, carry, [x, y], h), walk(route(points[door], [door], goal), carry)];
+      const door = doorOf(busy.seat);
+      return [rises(busy.seat, true, carry, busy.where.rise), walk(route(points[door], [door], goal), carry, busy.where.turn, last)];
     }
-    if (busy && steps.length) { const [x, , y] = busy.where.at; return [walk(route([x, y], nearby([x, y]), goal), carry)]; }
+    if (busy && steps.length) { const [x, , y] = busy.where.at; return [walk(route([x, y], nearby([x, y]), goal), carry, busy.where.turn, last)]; }
     const door = doorOf(spot);
-    return [...(standing(spot) ? [] : [hop(spot, true, carry)]), walk(route(points[door], [door], goal), carry)];
+    return [...(standing(spot) ? [] : [rises(spot, true, carry)]), walk(route(points[door], [door], goal), carry, spots[spot].turn, last)];
   }
-  const arrive = (to, carry) => (standing(to) ? [] : [hop(to, false, carry)]);
+  const arrive = (to, carry) => (standing(to) ? [] : [rises(to, false, carry)]);
   const start = (t, list) => { steps = list.filter(step => step.ms > 1); began = t; };
 
   return {
@@ -110,8 +127,8 @@ export function createWalker(index) {
       if (next === pose && to === spot) return;
       if (animate && spot && to !== spot) {
         const carry = pose === 'cook' && next === 'eat';
-        start(t, [...leave(t, doorOf(to), carry), ...arrive(to, carry)]);
-      } else if (animate && steps.length) start(t, [...leave(t, doorOf(to)), ...arrive(to)]); // called back from a visit
+        start(t, [...leave(t, doorOf(to), carry, spots[to].turn), ...arrive(to, carry)]);
+      } else if (animate && steps.length) start(t, [...leave(t, doorOf(to), false, spots[to].turn), ...arrive(to)]); // called back from a visit
       else steps = [];
       spot = to; pose = next;
     },
@@ -120,18 +137,18 @@ export function createWalker(index) {
       if (steps.length || !spot || standing(spot)) return false;
       const { at, turn, ms } = visits[name], [x, y] = points[at], there = { at: [x, 0, y], turn };
       const home = doorOf(spot);
-      start(t - late, [...leave(t, at), { ms, pose: name, where: k => ({ ...there, phase: name === 'sip' ? k : undefined }) }, walk(route(points[at], [at], home)), ...arrive(spot)]);
+      start(t - late, [...leave(t, at, false, turn), { ms, pose: name, where: k => ({ ...there, phase: name === 'sip' ? k : undefined }) }, walk(route(points[at], [at], home), false, turn, spots[spot].turn), ...arrive(spot)]);
       return true;
     },
     drink(t) { drank = t; },
     settle() { steps = []; },
     leaveRoom() { spot = pose = null; steps = []; },
     busy: () => steps.length > 0,
-    // { pose, where: { at: [x, height, y], turn, phase }, walks }
+    // { pose, where: { at: [x, height, y], turn, phase, rise }, walks }
     now(t) {
       const found = now(t), k = (t - drank) / DRINK;
       if (steps.length || k < 0 || k >= 1) return found;
-      return { pose: standing(spot) ? 'sip' : 'drink', where: { ...found.where, phase: k }, walks: true }; // drawn as often as walking
+      return { pose: standing(spot) ? 'sip' : 'drink', where: { ...found.where, phase: k }, walks: false };
     },
   };
 }

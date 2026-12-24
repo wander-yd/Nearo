@@ -23,7 +23,9 @@ const inviteLife = 24 * 60 * 60_000;
 let ready = null;
 export function setup() {
   if (!enabled) return Promise.resolve();
+  // One server at a time: two that start together would both try to make the same table.
   ready ??= pool.query(`
+    SELECT pg_advisory_xact_lock(6327602);
     CREATE TABLE IF NOT EXISTS accounts (
       id uuid PRIMARY KEY,
       name text NOT NULL DEFAULT '',
@@ -48,12 +50,26 @@ export function setup() {
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       expires_at timestamptz NOT NULL
     );
-    -- Columns added later; after every CREATE so a new database works too.
-    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS self_id text;
-    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS look jsonb;
-    ALTER TABLE account_rooms ADD COLUMN IF NOT EXISTS auto boolean;
-    -- Set when the last device of an account moved to another one. The row stays, so nothing is lost.
-    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS merged_into uuid;
+    -- Columns added later; after the first tables so a new database works too. Only the missing ones:
+    -- even with IF NOT EXISTS, ALTER TABLE locks out every query, and a server already running on this
+    -- database can then deadlock with the one that starts.
+    -- merged_into: set when the last device of an account moved to another one. The row stays, so nothing is lost.
+    -- home: the room a person has to themselves while not paired.
+    DO $$
+    DECLARE added text[];
+    BEGIN
+      FOREACH added SLICE 1 IN ARRAY ARRAY[
+        ['accounts', 'self_id', 'text'],
+        ['accounts', 'look', 'jsonb'],
+        ['accounts', 'merged_into', 'uuid'],
+        ['accounts', 'home', 'text'],
+        ['account_rooms', 'auto', 'boolean']
+      ] LOOP
+        IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = added[1]::regclass AND attname = added[2] AND NOT attisdropped) THEN
+          EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS %I %s', added[1], added[2], added[3]);
+        END IF;
+      END LOOP;
+    END $$;
     -- Every personal link that means this account, also those its devices had before they joined.
     CREATE TABLE IF NOT EXISTS account_links (
       code text PRIMARY KEY,
@@ -111,10 +127,11 @@ export function setup() {
       heart boolean NOT NULL DEFAULT false,
       wave boolean NOT NULL DEFAULT false
     );
-    -- The room a person has to themselves while not paired.
-    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS home text;
-    CREATE INDEX IF NOT EXISTS pairings_room ON pairings (room);
-    CREATE INDEX IF NOT EXISTS accounts_home ON accounts (home);
+    -- CREATE INDEX locks out every change to its table, too.
+    DO $$ BEGIN
+      IF to_regclass('pairings_room') IS NULL THEN CREATE INDEX IF NOT EXISTS pairings_room ON pairings (room); END IF;
+      IF to_regclass('accounts_home') IS NULL THEN CREATE INDEX IF NOT EXISTS accounts_home ON accounts (home); END IF;
+    END $$;
   `).catch(error => {
     ready = null;
     throw error;

@@ -1,5 +1,5 @@
 // Redraws public/room/pictures from the 3D room: 40 angles on one sheet, for
-// each time of day: the empty room, rain and snow in its window, and whoever can sit in each chair.
+// each time of day: the empty room, rain and snow in its window, the other radios, and whoever can sit in each chair.
 // Run it after changing the room, the people or the light: npm run pictures
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -29,7 +29,7 @@ async function redraw(time) {
     };
     window.sheets = time => {
       view.setLight(time, time !== 'day');
-      const names = ['', 'rain', 'snow', ...['0', '1'].flatMap(seat => [...Object.keys(looks), 'cat', 'capybara'].map(kind => seat + '-' + kind))];
+      const names = ['', 'rain', 'snow', ...places.radios.slice(1), ...['0', '1'].flatMap(seat => [...Object.keys(looks), 'cat', 'capybara'].map(kind => seat + '-' + kind))];
       const out = names.map(() => { const c = document.createElement('canvas'); c.width = w * across; c.height = h * angles / across; return c.getContext('2d'); });
       for (let n = 0; n < angles; n++) {
         const angle = places.DIAGONAL + n * places.STEP, at = [n % across * w, Math.floor(n / across) * h], empty = shoot(angle, null, null);
@@ -37,10 +37,12 @@ async function redraw(time) {
         names.slice(1).forEach((name, i) => {
           const [slot, kind] = name.split('-');
           view.setWeather(name);
+          view.showRadio(places.radios.includes(name) ? name : places.radios[0]);
           const full = shoot(angle, slot === '0' ? kind : null, slot === '1' ? kind : null);
           view.setWeather('clear');
+          view.showRadio(places.radios[0]);
           const a = new Uint32Array(empty.data.buffer), b = new Uint32Array(full.data.buffer);
-          for (let k = 0; k < b.length; k++) if (a[k] === b[k]) b[k] = 0; // keep only what this person or weather changes
+          for (let k = 0; k < b.length; k++) if (a[k] === b[k]) b[k] = 0; // keep only what this person, weather or radio changes
           out[i + 1].putImageData(full, ...at);
         });
       }

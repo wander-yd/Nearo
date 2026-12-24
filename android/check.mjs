@@ -1,5 +1,5 @@
 // Checks the Android app on a running emulator, against this repo's server.
-// Usage: node android/check.mjs <version 1 debug apk> <version 2 debug apk>
+// Usage: node android/check.mjs <debug apk> <debug apk with the next version>
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -62,6 +62,26 @@ async function connect() {
     await sleep(700);
   };
   return { run, tap, close: () => socket.close() };
+}
+
+// Presses something in another app, by what its id or text contains.
+async function press(what, timeout = 20_000) {
+  const spot = await until(what, () => {
+    shell('uiautomator dump /sdcard/ui.xml');
+    const node = shell('cat /sdcard/ui.xml').split('<node').find(text => new RegExp(what, 'i').test(/(?:resource-id|content-desc|text)="[^"]*(?:done|shutter|ok|next|allow|photo)[^"]*"/i.exec(text)?.[0] ?? ''));
+    return node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
+  }, timeout);
+  shell(`input tap ${(+spot[1] + +spot[3]) / 2 | 0} ${(+spot[2] + +spot[4]) / 2 | 0}`);
+}
+const cameraOnTop = () => /topResumedActivity.*camera/i.test(shell('dumpsys activity activities'));
+// A button of the page's kind that asks the phone's camera for a photo.
+async function askForPhoto(capture) {
+  await page.run(`(() => { document.getElementById('test-shot')?.remove(); const i = Object.assign(document.createElement('input'), { id: 'test-shot', type: 'file', accept: 'image/*' }); if (${capture}) i.setAttribute('capture', 'environment'); i.style = 'position:fixed;top:40%;left:10%;z-index:99999;font-size:24px;background:red'; document.body.append(i); window.shot = null; i.onchange = async () => { const { shrink } = await import('/photos.js'); const file = i.files[0]; try { const small = await shrink(file); window.shot = { from: file.size, to: small.size, exif: new TextDecoder('latin1').decode(await small.arrayBuffer()).includes('Exif') }; } catch (error) { window.shot = { error: String(error), size: file?.size }; } }; i.oncancel = () => { window.shot = 'none'; }; })()`);
+  await page.tap('#test-shot');
+}
+async function openCamera() {
+  await askForPhoto(true);
+  await until('the camera', cameraOnTop, 20_000);
 }
 
 const app = copyApp();
@@ -156,11 +176,62 @@ try {
   });
   await page.run(`localStorage.setItem('nearo:album', 'kept')`);
 
+  await part('the phone\'s camera gives the page a photo', async () => {
+  const camera = shell('cmd package resolve-activity --brief -a android.media.action.IMAGE_CAPTURE').trim().split('\n').pop();
+  console.log('camera:', camera);
+  for (const permission of ['CAMERA', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'RECORD_AUDIO']) { try { shell(`pm grant ${camera.split('/')[0]} android.permission.${permission}`); } catch {} }
+  await openCamera();
+  await sleep(4000);
+  shot('3-camera');
+  shell('input keyevent 4'); // back without a photo
+  await until('Nearo again', onTop, 10_000);
+  await until('the page to hear there is none', () => page.run(`window.shot === 'none'`), 10_000);
+  await openCamera();
+  await sleep(4000);
+  await press('shutter');
+  await sleep(3000);
+  shot('3-taken');
+  await press('done|ok');
+  const photo = await until('the photo in the page', () => page.run('window.shot'), 30_000);
+  console.log('photo:', photo);
+  assert.ok(photo.to > 0 && !photo.exif, JSON.stringify(photo));
+  });
+
+  await part('the gallery opens too', async () => {
+  await askForPhoto(false);
+  await until('the choice of camera or gallery', () => !onTop(), 20_000);
+  await sleep(2500);
+  shot('3-gallery');
+  shell('input keyevent 4');
+  await until('Nearo again', onTop, 10_000);
+  await until('the page to hear there is none', () => page.run(`window.shot === 'none'`), 10_000);
+  });
+
+  await part('Android closing Nearo behind the camera does no harm', async () => {
+  await openCamera();
+  await sleep(5000); // Android keeps the place of an app only once it is off screen
+  page.close();
+  shell('kill -9 ' + shell('pidof app.nearo').trim());
+  await sleep(1500);
+  shell('input keyevent 4');
+  await until('Nearo again', onTop, 20_000);
+  page = await connect();
+  await until('the room again', () => page.run(`location.pathname === ${JSON.stringify(path)} && !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== ''`));
+  });
+  if (!onTop()) { // so that the parts after a failure still say something
+    shell('am start -n app.nearo/.MainActivity');
+    page = await connect();
+    await page.run(`location.href = ${JSON.stringify(path)}`);
+    await sleep(8000);
+  }
+
   try {
   await part('a locked, sleeping phone still tells that the timer ended', async () => {
   const focusing = () => page.run(`JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end > Date.now()`);
   await page.tap('#start'); // the first tap may only bring the buttons back
-  if (!await focusing()) await page.tap('#start');
+  if (!await page.run(`!document.getElementById('focus-panel').hidden`)) await page.tap('#start');
+  await sleep(700); // the panel slides up
+  await page.tap('[data-focus=go]'); // 25/5, as nothing else was chosen
   await until('focus', focusing, 10_000);
   await sleep(1500);
   console.log('screen kept on while focusing:', /KEEP_SCREEN_ON/.test(shell('dumpsys window windows')));
@@ -191,7 +262,7 @@ try {
   await server.stop();
   mkdirSync(join(app.dir, 'public/app'), { recursive: true });
   copyFileSync(second, join(app.dir, 'public/app/nearo.apk'));
-  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 2 }');
+  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 3 }');
   const next = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
   server.stop = next.stop;
   const { version } = await (await fetch(next.url + '/api/version')).json();
@@ -204,11 +275,11 @@ try {
   shell('am start -W -n app.nearo/.MainActivity');
   await sleep(8000);
   console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
-  assert.equal(appVersion(), '1', 'nothing is installed while Nearo is on screen');
+  assert.equal(appVersion(), '2', 'nothing is installed while Nearo is on screen');
   // The first time, Android wants to know whether Nearo may install apps: it asks when Nearo is next opened.
   shell('input keyevent 3'); // home
   await until('Android to ask', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
-  assert.equal(appVersion(), '1');
+  assert.equal(appVersion(), '2');
   shell('am start -n app.nearo/.MainActivity');
   await until('its question on screen', () => /topResumedActivity.*packageinstaller/i.test(shell('dumpsys activity activities')), 15_000);
   await sleep(1500);
@@ -219,8 +290,17 @@ try {
   shell('appops set app.nearo REQUEST_INSTALL_PACKAGES allow');
   shell('am start -W -n app.nearo/.MainActivity');
   await until('the download', () => /update\.apk/.test(shell('run-as app.nearo ls cache')), 20_000);
+  page = await connect();
+  await until('the page', () => page.run(`document.readyState === 'complete' && !!document.getElementById('stage')`));
+  await openCamera();
+  await sleep(6000);
+  assert.equal(appVersion(), '2', 'nothing is installed while the camera is open');
+  assert.match(shell('run-as app.nearo ls cache'), /update\.apk/);
+  shell('input keyevent 4');
+  await until('Nearo again', onTop, 10_000);
+  page.close();
   shell('input keyevent 3');
-  await until('version 2', () => appVersion() === '2', 40_000);
+  await until('version 3', () => appVersion() === '3', 40_000);
   say('after that, the app updates itself without a tap');
   shell('am start -W -n app.nearo/.MainActivity');
   page = await connect();

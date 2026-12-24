@@ -2,7 +2,7 @@
 // The room itself is a web page (page/) shown by Windows' own WebView2. This program owns the
 // window, the mouse and the menu. The messages between the two are listed in page/desk.js.
 // Power saving: the page draws the room once from every side, then the web part is closed and
-// this program shows those pictures by itself. link.h talks to Nearo; card.h is what the mouse opens.
+// this program shows those pictures by itself. link.h talks to Nearo; card.h is what the mouse opens, panel.h the right button.
 #define UNICODE
 #define _UNICODE
 #define NOMINMAX
@@ -27,7 +27,10 @@ using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 using std::wstring;
 
-static const wchar_t *VERSION = L"2"; // in the names of kept pictures: raise it when the room looks different
+#ifndef BUILD
+#define BUILD 4 // raise it for every version that goes on the site; computers with a lower one update themselves
+#endif
+static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
 static HWND window;
 static ComPtr<IDCompositionDevice> composition;
@@ -86,6 +89,9 @@ static int emptyBelow(int height) { // clear rows under the picture, so its feet
   return (rows - 1 - last) * height / rows;
 }
 static void paint();
+static void raisePanel();
+static bool menuOpen = false; // the panel is open
+static int sliding = 0;       // the slider on it being dragged
 static void place() {
   double k = 2.0 * size / 100 * std::max(1.0, std::round(GetDpiForWindow(window) / 96.0 - .01));
   int w = (int)std::lround(roomWidth * k), h = (int)std::lround(roomHeight * k), x, y;
@@ -103,6 +109,7 @@ static void place() {
   SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
   if (controller && !painter) controller->put_Bounds({ 0, 0, w, h });
   if (plain) paint();
+  raisePanel();
 }
 static void rememberPlace() {
   RECT r;
@@ -144,7 +151,7 @@ static wstring keyOf(const wstring &scene) { // the same look and the same scene
   for (wchar_t c : look + scene) { n ^= c; n *= 1099511628211ULL; }
   wchar_t text[24];
   swprintf_s(text, L"%016llx", n);
-  return wstring(VERSION) + L"-" + text;
+  return VERSION + L"-" + text;
 }
 static wstring pictures() { return folder + L"\\pictures"; }
 static wstring pictureFile(const wstring &key) { return pictures() + L"\\" + key + L".png"; }
@@ -156,7 +163,7 @@ static void tidyPictures() { // the 60 used last stay, and none from an older ve
   do {
     wstring name = found.cFileName;
     ULONGLONG used = (ULONGLONG)found.ftLastWriteTime.dwHighDateTime << 32 | found.ftLastWriteTime.dwLowDateTime;
-    all.push_back({ name.rfind(wstring(VERSION) + L"-", 0) == 0 ? used : 0, name });
+    all.push_back({ name.rfind(VERSION + L"-", 0) == 0 ? used : 0, name });
   } while (FindNextFileW(search, &found));
   FindClose(search);
   std::sort(all.rbegin(), all.rend());
@@ -357,9 +364,10 @@ static void countAgain() { SetTimer(window, 3, 15000, nullptr); since = 0; }
 static void showUse() {
   double now = usedTime(), share = since ? (now - sinceTime) / ((GetTickCount64() - since) / 1000.0 + .001) * 100 / GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) : 0;
   wchar_t text[400];
+  wstring version = L"Nearo 用量 · 第 " + VERSION + L" 版";
   if (since) swprintf_s(text, L"模式：%s\n記憶體：%.0f MB\n處理器：平均 %.1f%%（過去 %.0f 分鐘）\n\n換模式後等幾分鐘再看，會比較準。", saver ? L"省電" : L"即時 3D", usedMemory, share, (GetTickCount64() - since) / 60000.0);
   else swprintf_s(text, L"模式：%s\n記憶體：%.0f MB\n\n剛開始，請等一分鐘再看處理器用量。", saver ? L"省電" : L"即時 3D", usedMemory);
-  MessageBoxW(nullptr, text, L"Nearo 用量", MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
+  MessageBoxW(nullptr, text, version.c_str(), MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
 }
 
 // ---- the card
@@ -383,36 +391,41 @@ static void press(int id) {
     const wchar_t *kind = id == WAVE ? L"wave" : L"heart";
     if (!send(wstring(L"{\"react\":\"") + kind + L"\"}")) return;
     wavedAt = GetTickCount64();
-    if (mate.later && timerOf(mate.end) == FOCUSING) announce(L"對方專注結束後會看到");
+    if (mate.later && timerOf(mate) == FOCUSING) announce(L"對方專注結束後會看到");
     else { play(seat, kind); if (plain) announce(id == WAVE ? L"你揮了揮手 👋" : L"你送了愛心 ❤️"); }
-  } else if (id == TIMER) { stopped = timerOf(me.end) == FOCUSING; me.end = timerOf(me.end) == FOCUSING ? now : now + FOCUS; sendMine(); }
+  } else if (id == TIMER) { // as on the page: only a focus without a set length has a break when you stop it
+    stopped = timerOf(me) == FOCUSING;
+    bool counted = stopped && me.up && now - me.up >= 60000;
+    me.rest = counted ? restAfter(now - me.up) : BREAK;
+    me.end = counted ? now : stopped ? 0 : now + FOCUS;
+    me.up = 0;
+    sendMine();
+  }
   else if (id >= OWN_STATUS) {
-    if (timerOf(me.end) == RESTING) me.end = 0; // picking a status ends the break
+    if (timerOf(me) == RESTING) me.end = 0; // picking a status ends the break
     me.status = id == OWN_STATUS ? L"custom" : statuses[id - STATUS_1].kind;
     sendMine();
   }
   refresh();
 }
 
-// ---- the menu, on a right click or from the icon next to the clock
-struct Choice { const wchar_t *name, *value; };
-static const Choice looks[] = { { L"小屋，沒有牆", L"floor" }, { L"整間小屋", L"cabin" }, { L"只有兩個人", L"duo" } };
-static const int sizes[] = { 50, 75, 100, 125, 150, 200, 300 }, opacities[] = { 100, 90, 80, 70, 60, 50, 40, 30 };
-enum { LOOK = 10, SCALE = 30, OPACITY = 40, LIVE = 60, SAVER, LOCK, THROUGH, HIDE_FULL, CORNER, USE, OPEN_SITE, SIGN, QUIT };
-static bool menuOpen = false;
+// ---- the panel, on a right click or from the icon next to the clock
+static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
+enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, OPEN_SITE, SIGN, QUIT };
+static bool hidden = false; // something fills the screen
+static void drawPanel();
 
-static void setSize(int value) { size = std::clamp(value, 30, 400); keep(L"size", size); place(); }
+static void setSize(int value) { size = std::clamp(value, 30, 400); if (!sliding) keep(L"size", size); place(); drawPanel(); }
 static void setOpacity(int value) {
   opacity = std::clamp(value, 20, 100);
-  keep(L"opacity", opacity);
+  if (!sliding) keep(L"opacity", opacity);
   if (plain) paint(); else say(L"opacity " + std::to_wstring(opacity / 100.0));
+  drawPanel();
 }
 static void choose(int id) {
-  if (id >= LOOK && id < LOOK + 3) { look = looks[id - LOOK].value; keep(L"look", look); rows = 0; readAngle(); show(); countAgain(); }
-  else if (id >= SCALE && id < SCALE + 7) setSize(sizes[id - SCALE]);
-  else if (id >= OPACITY && id < OPACITY + 8) setOpacity(opacities[id - OPACITY]);
+  if (id >= LOOK && id < LOOK + 3) { look = looks[id - LOOK]; keep(L"look", look); rows = 0; readAngle(); show(); countAgain(); }
   else switch (id) {
-    case LIVE: case SAVER: if (saver != (id == SAVER)) { saver = id == SAVER; keep(L"saver", saver); show(); countAgain(); } break;
+    case SAVER: saver = !saver; keep(L"saver", saver); show(); countAgain(); break;
     case LOCK: locked = !locked; keep(L"locked", locked); break;
     case THROUGH: through = !through; keep(L"through", through); break;
     case HIDE_FULL: hideFull = !hideFull; keep(L"hideFull", hideFull); break;
@@ -426,45 +439,11 @@ static void choose(int id) {
     case QUIT: DestroyWindow(window); break;
   }
 }
-static void showMenu() {
-  HMENU menu = CreatePopupMenu(), look_ = CreatePopupMenu(), size_ = CreatePopupMenu(), opacity_ = CreatePopupMenu();
-  auto on = [](bool yes) -> UINT { return MF_STRING | (yes ? MF_CHECKED : 0); };
-  for (int i = 0; i < 3; i++) AppendMenuW(look_, on(look == looks[i].value), LOOK + i, looks[i].name);
-  for (int i = 0; i < 7; i++) AppendMenuW(size_, on(size == sizes[i]), SCALE + i, (std::to_wstring(sizes[i]) + L"%").c_str());
-  AppendMenuW(size_, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(size_, MF_STRING | MF_GRAYED, 0, (L"現在 " + std::to_wstring(size) + L"%，也可以按住 Ctrl 滾動").c_str());
-  for (int i = 0; i < 8; i++) AppendMenuW(opacity_, on(opacity == opacities[i]), OPACITY + i, opacities[i] == 100 ? L"不透明" : (std::to_wstring(opacities[i]) + L"%").c_str());
-  AppendMenuW(opacity_, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(opacity_, MF_STRING | MF_GRAYED, 0, (L"現在 " + std::to_wstring(opacity) + L"%，也可以按住 Alt 滾動").c_str());
-  AppendMenuW(menu, MF_POPUP, (UINT_PTR)look_, L"樣子");
-  AppendMenuW(menu, MF_POPUP, (UINT_PTR)size_, L"大小");
-  AppendMenuW(menu, MF_POPUP, (UINT_PTR)opacity_, L"透明度");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, on(!saver), LIVE, L"即時 3D");
-  AppendMenuW(menu, on(saver), SAVER, L"省電（圖不會動）");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, on(locked), LOCK, L"固定位置（拖動變成轉動）");
-  AppendMenuW(menu, on(through), THROUGH, L"滑鼠完全穿過（從時鐘旁的圖示關）");
-  AppendMenuW(menu, on(hideFull), HIDE_FULL, L"全螢幕時藏起來");
-  AppendMenuW(menu, MF_STRING, CORNER, L"回到右下角");
-  AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, OPEN_SITE, L"打開 Nearo");
-  AppendMenuW(menu, MF_STRING, SIGN, linked == SIGNED_OUT ? L"登入…" : L"登出…");
-  AppendMenuW(menu, MF_STRING, USE, L"看用量");
-  AppendMenuW(menu, MF_STRING, QUIT, L"關閉");
-  POINT at;
-  GetCursorPos(&at);
-  SetForegroundWindow(window); // or the menu would not close on a click elsewhere
-  menuOpen = true;
-  showCard(false);
-  int id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, window, nullptr);
-  menuOpen = false;
-  DestroyMenu(menu);
-  if (id) choose(id);
-}
+#include "panel.h"
 
 // ---- the mouse
-static bool hidden = false; // something fills the screen
+// With "through" on, clicks reach what is behind, unless Ctrl is held.
+static bool passing() { return through && GetAsyncKeyState(VK_CONTROL) >= 0; }
 static bool drawnAt(POINT screen) {
   RECT r;
   GetWindowRect(window, &r);
@@ -480,7 +459,7 @@ static void watchCard() { // opens after a moment on the room, closes a moment a
   ULONGLONG now = GetTickCount64();
   GetCursorPos(&at);
   GetWindowRect(card, &r);
-  bool on = !hidden && !menuOpen && GetCapture() != window && ((!through && drawnAt(at) && WindowFromPoint(at) == window) || (cardShown && hovering && PtInRect(&r, at)));
+  bool on = !hidden && !menuOpen && GetCapture() != window && ((!passing() && drawnAt(at) && WindowFromPoint(at) == window) || (cardShown && hovering && PtInRect(&r, at)));
   if (on) { leftAt_ = 0; if (!cameAt) cameAt = now; } else { cameAt = 0; if (!leftAt_) leftAt_ = now; }
   bool before = hovering;
   if (on && now - cameAt > 250) hovering = true;
@@ -502,10 +481,10 @@ static void stayInFront() {
   }
 }
 static void watchMouse() { // let clicks through wherever nothing is drawn
-  if (menuOpen || GetCapture() == window) return;
+  if (GetCapture() == window) return;
   POINT at;
   if (!GetCursorPos(&at)) return;
-  bool catches = !through && drawnAt(at);
+  bool catches = !passing() && drawnAt(at);
   LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE), wanted = catches ? style & ~WS_EX_TRANSPARENT : style | WS_EX_TRANSPARENT;
   if (style != wanted) SetWindowLongPtrW(window, GWL_EXSTYLE, wanted);
 }
@@ -520,6 +499,16 @@ static void watchFullScreen() {
   if (controller && !painter) controller->put_IsVisible(!hidden);
 }
 
+#include "update.h"
+// The new version starts when nobody is looking: no focus, no menu, and the mouse somewhere else.
+static void updateWhenQuiet() {
+  static int quiet = 0, tried = 0;
+  bool busy = hidden || menuOpen || asking || hovering || telling() || timerOf(me) == FOCUSING || GetCapture() == window;
+  quiet = updateReady && !busy ? quiet + 1 : 0;
+  if (quiet < 10 || tried >= 3) return;
+  quiet = 0; tried++;
+  if (!startNew()) updateReady = tried < 3;
+}
 // ---- what comes from Nearo
 static void closePainter();
 static void refresh() { // shows how things are now, in the room and on the card
@@ -532,11 +521,11 @@ static void refresh() { // shows how things are now, in the room and on the card
 static void everySecond() {
   static Timer before = IDLE;
   static bool started = false;
-  Timer now = timerOf(me.end);
+  Timer now = timerOf(me);
   if (started && before == FOCUSING && now != FOCUSING) {
     long long over = nowMs() - me.end;
     if (now == RESTING && over < 5000 && !stopped) {
-      announce(L"專注結束，休息 5 分鐘 ☕");
+      announce(L"專注結束，休息 " + std::to_wstring(me.rest / 60000) + L" 分鐘 ☕");
       if (!pageOpen) MessageBeep(MB_ICONASTERISK); // an open page rings by itself
     }
     if (heldWaves || heldHearts) {
@@ -546,6 +535,7 @@ static void everySecond() {
     }
   }
   before = now; started = true;
+  updateWhenQuiet();
   refresh();
 }
 static void hearNews(const wstring &text) {
@@ -557,7 +547,7 @@ static void hearNews(const wstring &text) {
     if (kind != L"wave" && kind != L"heart" && kind != L"drink") return;
     if (yesIn(all, L"mine")) return play(seat, kind.c_str());
     if (kind == L"drink") return play(1 - seat, L"drink");
-    if (me.later && timerOf(me.end) == FOCUSING) { (kind == L"wave" ? heldWaves : heldHearts)++; return; }
+    if (me.later && timerOf(me) == FOCUSING) { (kind == L"wave" ? heldWaves : heldHearts)++; return; }
     play(1 - seat, kind.c_str());
     announce(mateName() + (kind == L"wave" ? L" 向你揮手 👋" : L" 送你愛心 ❤️"));
   } else if (type == L"pairing") hangUp(); // it starts again by asking who you are paired with
@@ -570,7 +560,7 @@ static void hearNews(const wstring &text) {
     mateLeft = !friend_ && left;
     if (friend_) readPerson(friend_, mate);
     else if (left) { wstring look_ = mate.look; readPerson(left, mate); mate.look = look_; mate.end = 0; leftAt = (long long)numberIn(left, L"at"); }
-    matePresent = friend_ && (mate.online || (mate.away && timerOf(mate.end) == FOCUSING));
+    matePresent = friend_ && (mate.online || (mate.away && timerOf(mate) == FOCUSING));
     if (mate.name.empty()) mate.name = name;
     if (own) {
       pageOpen = yesIn(own, L"page");
@@ -584,14 +574,14 @@ static void hearNews(const wstring &text) {
         keepMine();
       }
     }
-    if (!before && matePresent && !firstNews && timerOf(me.end) != FOCUSING) { announce(mateName() + L" 來了"); play(seat, L"surprised"); }
+    if (!before && matePresent && !firstNews && timerOf(me) != FOCUSING) { announce(mateName() + L" 來了"); play(seat, L"surprised"); }
     firstNews = false;
     refresh();
   }
 }
 static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_APP + 1) { closePainter(); show(); return 0; }
-  if (message < SAID_ME || message > SAID_CLAIM) return DefWindowProcW(hwnd, message, w, l);
+  if (message < SAID_ME || message > SAID_UPDATE) return DefWindowProcW(hwnd, message, w, l);
   std::unique_ptr<wstring> text((wstring *)l);
   try {
     if (message == SAID_ME) {
@@ -613,8 +603,10 @@ static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
       linked = (Link)w;
       if (linked == SIGNED_OUT && before != SIGNED_OUT) { matePresent = mateLeft = false; me = Person(); mate = Person(); firstNews = true; askForCode(); }
       if (linked != ONLINE && linked != CONNECTING) matePresent = false;
+      if (linked == ONLINE) SetEvent(lookNow); // the site restarts for a new version, and this connects again
       refresh();
-    } else if (message == SAID_CLAIM) {
+    } else if (message == SAID_UPDATE) updateReady = true;
+    else if (message == SAID_CLAIM) {
       if (w == 200) { keepToken(*text); linked = CONNECTING; useToken(*text); }
       answered((int)w);
     }
@@ -634,6 +626,7 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   switch (message) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_LBUTTONDOWN:
+      closePanel(); // this window never becomes the active one, so the panel can't notice by itself
       GetCursorPos(&pressed);
       GetWindowRect(hwnd, &pressedAt);
       turnedFrom = pressed.x;
@@ -666,8 +659,8 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       else turn(steps * 3.14159265358979 / 20); // one step of the room: 9 degrees
       return 0;
     }
-    case WM_RBUTTONUP: showMenu(); return 0;
-    case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) showMenu(); return 0;
+    case WM_RBUTTONUP: openPanel(false); return 0;
+    case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) openPanel(true); return 0;
     case WM_TIMER:
       if (w == 1) { static int n = 0; watchMouse(); watchCard(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInFront(); }
       if (w == 2) { watchFullScreen(); everySecond(); }
@@ -767,7 +760,7 @@ static void show() {
   } else if (web && scene != sceneShown) open();
 }
 
-int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   HANDLE only = CreateMutexW(nullptr, TRUE, L"NearoDesk");
   if (GetLastError() == ERROR_ALREADY_EXISTS) { // one that is already open, maybe an older version, makes way
     if (HWND other = FindWindowW(L"NearoDesk", nullptr)) PostMessageW(other, WM_CLOSE, 0, 0);
@@ -793,14 +786,16 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
   kind.hCursor = LoadCursorW(nullptr, IDC_HAND);
   kind.lpszClassName = L"NearoDesk";
   RegisterClassW(&kind);
-  WNDCLASSW quiet = {}, over = {}, form = {};
+  WNDCLASSW quiet = {}, over = {}, form = {}, sheet_ = {};
   quiet.lpfnWndProc = handleNews; quiet.hInstance = self; quiet.lpszClassName = L"NearoNews";
   over.lpfnWndProc = handleCard; over.hInstance = self; over.lpszClassName = L"NearoCard";
   form.lpfnWndProc = handleAsking; form.hInstance = self; form.lpszClassName = L"NearoSignIn"; form.hIcon = kind.hIcon;
   form.hCursor = LoadCursorW(nullptr, IDC_ARROW); form.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
-  RegisterClassW(&quiet); RegisterClassW(&over); RegisterClassW(&form);
+  sheet_.lpfnWndProc = handlePanel; sheet_.hInstance = self; sheet_.lpszClassName = L"NearoPanel";
+  RegisterClassW(&quiet); RegisterClassW(&over); RegisterClassW(&form); RegisterClassW(&sheet_);
   ears = CreateWindowExW(0, L"NearoNews", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, self, nullptr);
   card = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"NearoCard", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
+  panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"NearoPanel", L"Nearo", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
   wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   tokenNow = readToken();
   tray.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
@@ -810,7 +805,11 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
   taskbarMade = RegisterWindowMessageW(L"TaskbarCreated");
   show();
   countAgain();
+  if (wcsstr(line, L"--updated")) announce(L"已更新到新版 ✨");
+  SetTimer(ears, 1, 60000, [](HWND hwnd, UINT, UINT_PTR id, DWORD) { KillTimer(hwnd, id); forgetOld(); }); // it works, so the one before can go
+  lookNow = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   std::thread(keepLinked, selfId()).detach();
+  std::thread(keepUpToDate).detach();
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     if (asking && IsDialogMessageW(asking, &message)) continue;

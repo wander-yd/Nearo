@@ -11,6 +11,8 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 }
 '@ -ReferencedAssemblies System.Drawing, System.Drawing.Primitives
 [void][Win]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0) # animations on, as on an ordinary computer; servers have them off
@@ -54,7 +56,11 @@ function On-Card($x, $y) {
   $c = New-Object Win+Rect; [void][Win]::GetWindowRect([Win]::FindWindow('NearoCard', ''), [ref]$c)
   [void][Win]::SetCursorPos($midX, $r.T + 40); [void][Win]::SetCursorPos($c.L + $x, $c.T + $y); Start-Sleep -Milliseconds 300
 }
-$W = 268
+# The panel of the right click, and a place on it.
+function RightClick { [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1 }
+function Panel { $script:ph = [Win]::FindWindow('NearoPanel', 'Nearo'); $q = New-Object Win+Rect; [void][Win]::GetWindowRect($ph, [ref]$q); $script:q = $q; [Win]::IsWindowVisible($ph) }
+function On-Panel($x, $y) { [void][Win]::SetCursorPos($q.L + $x, $q.T + $y); Start-Sleep -Milliseconds 200 }
+function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
 
 # ---- signing in with the 8 digits
 Try-It 'signin' "look=floor" 14
@@ -87,10 +93,27 @@ $s = [System.Windows.Forms.Screen]::PrimaryScreen
 [void][Win]::SetCursorPos(400, $s.Bounds.Bottom - 12); Click; [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
 Write-Host "RESULT before the taskbar at its top edge: $(Under $midX ($s.WorkingArea.Bottom + 6)) (room ends at $($r.B), taskbar starts at $($s.WorkingArea.Bottom))"
 Picture 'taskbar'
-[void](Under $midX $low); [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1
-Picture 'menu'
-[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-Stop-Process $p; Start-Sleep 2
+# ---- the panel: pictures, sliders, switches, and what is behind the dots
+[void](Under $midX $low); RightClick; $open = Panel; $was = $q
+Write-Host "RESULT panel open $open at $($q.L),$($q.T) to $($q.R),$($q.B), room from $($r.L) to $($r.R)"; Picture 'menu'
+On-Panel 80 124; [Win]::mouse_event(2, 0, 0, 0, 0); foreach ($x in 60, 50, 46) { On-Panel $x 124 }; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
+$n = $r; Room; $open = Panel
+Write-Host "RESULT size dragged to its lowest: room $($n.R - $n.L) wide, now $($r.R - $r.L), panel open $open, moved $($q.L -ne $was.L -or $q.T -ne $was.T), $(Settings)"
+On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; $open = Panel
+Write-Host "RESULT opacity and the whole cabin: panel open $open, $(Settings)"; Picture 'panelcabin'
+On-Panel 140 220; Click; On-Panel 230 220; Click; $open = Panel; Picture 'panelon'
+Write-Host "RESULT locked and through: panel open $open, $(Settings)"
+On-Panel 250 278; Click; Picture 'panelmore'; On-Panel 100 88; Click; Write-Host "RESULT full screen switch: $(Settings)"
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $still = Panel; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $open = Panel
+Write-Host "RESULT Esc goes back, then closes: $still, $open"; Picture 'through'
+Room; $plain_ = Under $midX $low; [Win]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 300; $ctrl = Under $midX $low; RightClick; [Win]::keybd_event(17, 0, 2, 0); $open = Panel
+Write-Host "RESULT clicks pass: room catches $plain_, with Ctrl $ctrl, panel opens $open"
+On-Panel 230 220; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
+Write-Host "RESULT passing off again: room catches $(Under $midX $low), panel after a click elsewhere $open, $(Settings)"
+[void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
+On-Panel 50 220; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'
+$shut = $p; On-Panel 250 278; Click; On-Panel 100 274; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
+if (-not $shut.HasExited) { Stop-Process $shut }; Start-Sleep 2
 
 # ---- power saving: still signed in, draws what is true now, and again after a change
 Try-It 'saver' "look=floor`r`nsaver=1" 20
@@ -106,5 +129,18 @@ Write-Host "RESULT after the server restarted: $(Friend 'seen' | ConvertTo-Json 
 $old = $p; $script:p = Start-Process $exe -PassThru; Start-Sleep 4; Write-Host "RESULT a second start takes over: old one closed $($old.HasExited), new one open $(-not $p.HasExited)"
 Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
-Stop-Process $p
+Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
+Stop-Process $p; Start-Sleep 1
+
+# ---- an older version finds a newer one on the site and puts it in its own place
+$place = "$PSScriptRoot\out\place"; New-Item -ItemType Directory -Force $place | Out-Null
+Copy-Item "$PSScriptRoot\out\old.exe" "$place\Nearo 2.exe"; [void][Win]::SetCursorPos(5, 5)
+"[nearo]`r`nserver=http://localhost:3998`r`nlook=floor`r`nsaver=1" | Out-File -Encoding unicode "$home_\settings.ini"
+$first = Start-Process "$place\Nearo 2.exe" -PassThru
+for ($i = 0; $i -lt 70 -and -not $first.HasExited; $i++) { Start-Sleep 1 }
+Start-Sleep 3; $now = @(Get-Process | Where-Object Path -eq "$place\Nearo 2.exe")
+Write-Host "RESULT updated after $i s: old closed $($first.HasExited), running $($now.Count), is the new file $((Get-FileHash "$place\Nearo 2.exe").Hash -eq (Get-FileHash "$PSScriptRoot\out\new.exe").Hash)"
+Picture 'updated'; Start-Sleep 62
+Write-Host "RESULT a minute later: $((Get-ChildItem $place).Name -join ', '), signed in $((Friend 'seen').online), still running $(@(Get-Process | Where-Object Path -eq "$place\Nearo 2.exe").Count)"
+$now | Stop-Process
 Stop-Process $node

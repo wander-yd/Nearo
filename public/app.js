@@ -1,8 +1,12 @@
-import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
-import { createDay, totals } from '/day.js';
+import { createRoom, modes, radios, seats as seatDefaults, graphicPresets, graphics } from '/room/room.js';
+import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
-import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
+import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
+import { mountLookPanel, pets } from '/look-panel.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
+import { mountFocusPanel } from '/focus-panel.js';
+import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
+import { createBubbles } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
@@ -106,7 +110,7 @@ function roomIdentity(path) {
   try { saved = JSON.parse(localStorage.getItem(roomStoreKey(path))); } catch {}
   if (/^[a-f0-9]{32}$/.test(saved?.id ?? '')) return saved.id;
   const id = hex(16);
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...saved, id, end: saved?.end ?? 0 })); } catch {}
   return id;
 }
 
@@ -114,7 +118,7 @@ function setRoomIdentity(path, id) {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(roomStoreKey(path))); } catch {}
   if (saved?.id === id) return;
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ id, end: saved?.end ?? 0 })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...saved, id, end: saved?.end ?? 0 })); } catch {}
 }
 
 // One private id per person. It never appears in a link: the server turns it
@@ -203,7 +207,7 @@ function pushRemove(room) {
   if (token) quietly(api('/api/me/rooms/' + room.path.slice(3), { method: 'DELETE' }));
 }
 
-// Your two looks live in this browser and, with an account, on it too.
+// Your outfits live in this browser and, with an account, on it too.
 const lookKey = 'body-doubling:look';
 
 function storedLook() {
@@ -228,14 +232,14 @@ const sameLook = (a, b) => JSON.stringify(cleanLook(a)) === JSON.stringify(clean
 // Ready-made looks are always one tap away, so they are not worth keeping.
 function keepLooks(saved) {
   const { looks } = keptLooks();
-  for (const look of [cleanLook(saved), saved.other]) {
+  for (const look of (saved?.outfits ?? []).map(cleanLook)) {
     if (look && ![...Object.values(presets), ...looks].some(known => sameLook(known, look))) looks.push(look);
   }
   saveKeptLooks({ told: false, looks });
 }
 function forgetSyncedLooks() {
   const saved = storedLook(), kept = keptLooks();
-  saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !sameLook(look, saved) && !sameLook(look, saved?.other)) });
+  saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !saved?.outfits.some(outfit => sameLook(look, outfit))) });
 }
 
 function pushLook(look) {
@@ -786,15 +790,6 @@ if (location.pathname === '/pair' || location.pathname === '/google') {
 }
 await syncAccount();
 
-const duration = 25 * 60_000;
-const breakLength = 5 * 60_000;
-
-function stateFor(deadline, now) {
-  if (!deadline) return 'idle';
-  if (deadline > now) return 'focus';
-  return now - deadline < breakLength ? 'break' : 'idle';
-}
-
 // ---- Statuses: what someone is doing while no timer runs.
 const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
@@ -820,6 +815,8 @@ function clock(ms) {
   return [Math.floor(seconds / 60), seconds % 60]
     .map(part => String(part).padStart(2, '0')).join(':');
 }
+
+const shortTime = moment => new Date(moment).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 function goToNewRoom() {
   location.href = '/r/' + hex(12);
@@ -994,7 +991,7 @@ function showRoomList(all) {
       view.presence.hidden = !status;
       let text = t('nobody'), remaining = '';
       if (other) {
-        const state = stateFor(other.end, now);
+        const state = stateOf(other, now);
         if (other.away && state === 'focus') text = t('phone');
         else {
           text = other.name ? t('namedHere', other.name) : t('someone');
@@ -1002,7 +999,7 @@ function showRoomList(all) {
           if (state !== 'idle') text += ' · ' + t(state);
           else if (status.kind !== 'here') text += ' · ' + status.text;
         }
-        if (state === 'focus') remaining = clock(other.end - now);
+        if (state === 'focus' && !other.up) remaining = clock(other.end - now);
       }
       view.item.classList.toggle('online', Boolean(other));
       setText(view.label, text);
@@ -1126,7 +1123,7 @@ const byId = id => document.getElementById(id) ?? stage.querySelector('#' + id);
 const timer = byId('timer');
 const wall = byId('wall');
 const phase = byId('phase'); // kept: byId cannot find it while the stage is in the mini window
-const start = byId('start');
+const start = byId('start'), more = byId('more'), undo = byId('undo');
 const notice = byId('notice');
 const join = byId('join');
 const together = byId('together');
@@ -1136,7 +1133,8 @@ const roomKey = 'body-doubling:' + location.pathname;
 let saved;
 try { saved = JSON.parse(localStorage.getItem(roomKey)); } catch {}
 const id = saved?.id ?? hex(16);
-let end = saved?.end ?? 0;
+let turn = cleanTurn(saved, Date.now()) ?? noTurn;
+let again = saved?.again === true; // after its break, the next round starts by itself
 let friend = null;
 let seat = 0;
 let ws;
@@ -1145,21 +1143,24 @@ let retry = 1000;
 
 // ---- How the room looks and turns on this device.
 const viewKey = 'body-doubling:view';
-const viewSettings = { mode: 'step', near: false, saving: false };
+const viewSettings = { mode: 'step', near: false, ...graphicPresets.balanced, custom: { detail: 'standard', motion: 'few', fire: 'on' } }; // custom: their own mix, kept while a preset is on
+const knownParts = kept => Object.fromEntries(Object.entries(graphics).filter(([part, choices]) => choices.includes(kept?.[part])).map(([part]) => [part, kept[part]]));
 try {
   const kept = JSON.parse(localStorage.getItem(viewKey));
   if (modes.includes(kept?.mode)) viewSettings.mode = kept.mode;
-  for (const key of ['near', 'saving']) if (typeof kept?.[key] === 'boolean') viewSettings[key] = kept[key];
+  if (typeof kept?.near === 'boolean') viewSettings.near = kept.near;
+  Object.assign(viewSettings, kept?.saving ? graphicPresets.saving : knownParts(kept)); // saving: how it was kept before there were presets
+  Object.assign(viewSettings.custom, knownParts(kept?.custom));
 } catch {}
 let clockOff = 0; // how far the server's clock is ahead of this device's
 
 // ---- Sounds. Everyone hears only what they turned on themselves.
-let drawSounds = () => {};
-const sounds = createSounds(() => drawSounds());
-drawSounds = mountSoundPanel(byId('sounds'), sounds, t);
+let soundPanel = null;
+const sounds = createSounds(() => soundPanel?.draw());
+soundPanel = mountSoundPanel(byId('sounds'), sounds, t);
 applyStatic();
-drawSounds();
-langListeners.push(drawSounds);
+soundPanel.draw();
+langListeners.push(soundPanel.draw);
 const alarm = createAlarm(() => render());
 const steps = [null, null];
 // What someone is seen doing in the 3D room. A sip has its own way, see playReaction.
@@ -1172,23 +1173,31 @@ function hearDoing(index, what, before) {
   else if (before === 'walk' && ['sit', 'rest', 'eat', 'phone', 'laptop'].includes(what)) sounds.action('sit');
 }
 // Rings when a focus or a break ran out by itself, not when someone ended it.
-let heard = { end, state: null };
+let heard = { end: turn.end, state: null };
 function hearTime(state, now) {
   const was = heard;
-  heard = { end, state };
+  heard = { end: turn.end, state };
   sounds.setFocus(state === 'focus');
-  alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? end : end + breakLength);
-  if (!was.state || was.state === state || was.end !== end) return;
-  const over = state === 'break' ? end : end + breakLength;
+  alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? turn.end : overAt(turn));
+  if (!was.state || was.state === state || was.end !== turn.end) return;
+  const over = state === 'break' ? turn.end : overAt(turn);
   if (now - over < 90_000) sounds.alert(state === 'break' ? 'end' : 'back'); // later than that, it is old news
+  else return;
+  if (state === 'break') stir(); // shows the buttons of the break
+  else nextRound();
 }
 
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing });
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [part, viewSettings[part]]));
+const presetNow = () => Object.keys(graphicPresets).find(name => Object.entries(graphicPresets[name]).every(([part, choice]) => viewSettings[part] === choice)) ?? 'custom';
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
   setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
-  byId('saving').setAttribute('aria-checked', String(viewSettings.saving));
-  stage.toggleAttribute('data-saving', viewSettings.saving);
+  const preset = presetNow();
+  for (const button of document.querySelectorAll('[data-preset]')) button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
+  for (const part in graphics) for (const button of document.querySelectorAll(`#graphics-panel [data-${part}]`)) button.setAttribute('aria-pressed', String(button.dataset[part] === viewSettings[part]));
+  setText(byId('graphics-value'), t({ saving: 'graphicSaving', balanced: 'graphicBalanced', fine: 'graphicFine', custom: 'graphicCustom' }[preset]));
+  stage.toggleAttribute('data-still', viewSettings.fire === 'off');
   nearButton.setAttribute('aria-pressed', String(viewSettings.near));
 }
 function changeView(next) {
@@ -1200,7 +1209,14 @@ const nearButton = byId('near');
 nearButton.addEventListener('click', () => changeView({ near: !viewSettings.near }));
 byId('turn-left').addEventListener('click', () => room.quarter(1));
 byId('turn-right').addEventListener('click', () => room.quarter(-1));
-byId('saving').addEventListener('click', () => changeView({ saving: !viewSettings.saving }));
+byId('graphics-panel').addEventListener('click', event => {
+  const chosen = event.target.closest('button')?.dataset ?? {}, part = Object.keys(graphics).find(part => chosen[part]);
+  if (chosen.preset) changeView(chosen.preset === 'custom' ? viewSettings.custom : graphicPresets[chosen.preset]);
+  else if (part) {
+    changeView({ [part]: chosen[part] });
+    if (presetNow() === 'custom') changeView({ custom: partsNow() });
+  }
+});
 byId('turn-panel').addEventListener('click', event => {
   const mode = event.target.closest('[data-turn]')?.dataset.turn;
   if (mode) changeView({ mode });
@@ -1217,26 +1233,24 @@ const seats = [0, 1].map(index => ({
   status: byId('seat' + index + '-status'),
   left: byId('seat' + index + '-left'),
   hit: byId('seat' + index + '-scene').querySelector('.hit'),
-  tag: byId('seat' + index + '-scene').querySelector('.bubble-name'),
-  bubble: byId('seat' + index + '-scene').querySelector('.bubble-emoji'),
-  words: byId('seat' + index + '-scene').querySelector('.bubble-words'),
-  later: byId('seat' + index + '-scene').querySelector('.bubble-later'),
   sub: byId('seat' + index + '-sub'),
 }));
-// ---- The light, weather and time of day outside. Only on this device.
+const bubbles = createBubbles(stage, seats.map(({ scene }) => scene));
+// ---- The light, the weather and time of day outside, and the radio. Only on this device.
 const airKey = 'body-doubling:air';
-const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'] };
-const air = { light: 100, weather: 'clear', time: 'auto' };
+const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'], radio: radios };
+const air = { light: 100, weather: 'clear', time: 'auto', radio: radios[0] };
 try {
   const kept = JSON.parse(localStorage.getItem(airKey));
   if (kept?.light >= 0 && kept.light <= 100) air.light = Number(kept.light);
-  for (const part of ['weather', 'time']) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
+  for (const part of Object.keys(airChoices)) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
 } catch {}
-const airButtons = [...stage.querySelectorAll('[data-weather], .seg [data-time]')], lightInput = byId('light');
+const airButtons = [...stage.querySelectorAll('.seg [data-weather], .seg [data-time], .seg [data-radio]')], lightInput = byId('light');
+const airPart = button => Object.keys(airChoices).find(part => part in button.dataset);
 function showAir() {
   lightInput.value = air.light;
   lightInput.style.setProperty('--at', air.light + '%');
-  for (const button of airButtons) button.setAttribute('aria-pressed', String(button.dataset.weather ? button.dataset.weather === air.weather : button.dataset.time === air.time));
+  for (const button of airButtons) button.setAttribute('aria-pressed', String(button.dataset[airPart(button)] === air[airPart(button)]));
 }
 function changeAir(next) {
   Object.assign(air, next);
@@ -1245,7 +1259,7 @@ function changeAir(next) {
   render();
 }
 lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.value) }));
-for (const button of airButtons) button.addEventListener('click', () => changeAir(button.dataset.weather ? { weather: button.dataset.weather } : { time: button.dataset.time }));
+for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
 showAir();
 
 function timeOfDay(date = new Date()) {
@@ -1270,22 +1284,20 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
 // status matters only while idle: a running timer or break shows instead.
-function updateSeat(index, { name, tag, state, status, time = '', later = false }) {
-  const { scene, hit, name: nameEl, status: statusEl, left, bubble, words } = seats[index];
+function updateSeat(index, { name, state, status, time = '', later = false }) {
+  const { scene, hit, name: nameEl, status: statusEl, left } = seats[index];
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
+  shown[index] = { pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? poses.rest : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
   const drinking = Date.now() < drinksUntil[index];
-  setText(bubble, drinking ? '🥤' : idle ? status.emoji : bubbleFor[state]);
-  setText(seats[index].tag, tag);
-  setText(words, idle && !drinking ? status.words : '');
-  seats[index].later.hidden = !later;
+  bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: bubbleFor[state], label: t(state), later }
+    : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.text, later }); // just being here needs no bubble
   const text = (idle ? status.text : t(state)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
   setText(statusEl, text);
@@ -1301,17 +1313,14 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
 // If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, hit, name, tag, status, left, bubble, words, later, sub, seat: card } = seats[index];
+  const { scene, hit, name, status, left, sub, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
   const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
   if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
   shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
   const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
-  setText(tag, offline);
-  setText(bubble, said ? plan.emoji : '');
-  setText(words, said ? plan.words : '');
-  later.hidden = true;
+  bubbles.say(index, said ? { emoji: plan.emoji, words: plan.words } : {});
   const petName = t(myPet() === 'cat' ? 'pet' : 'capybara');
   setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
@@ -1337,23 +1346,14 @@ function showAsk(friendHere, friendName) {
   if (askPair.parentNode !== scene) scene.append(askPair);
 }
 
-// Both in one corner of the room: lean the two name tags apart so neither is covered.
-function spreadTags() {
-  const [a, b] = seats.map(({ scene }) => ({ at: scene.getBoundingClientRect(), tag: scene.querySelector('.bubble') }));
-  const close = Math.abs(a.at.left - b.at.left) < (a.tag.offsetWidth + b.tag.offsetWidth) / 2 + 4
-    && Math.abs(a.at.top - b.at.top) < Math.max(a.tag.offsetHeight, b.tag.offsetHeight) + 4;
-  seats[0].scene.dataset.lean = !close ? '' : a.at.left <= b.at.left ? 'left' : 'right';
-  seats[1].scene.dataset.lean = !close ? '' : a.at.left <= b.at.left ? 'right' : 'left';
-}
-
 // In the room a new version waits while you focus or use the mini window.
 let waitingVersion = null;
 onNewVersion = version => { waitingVersion = version; };
 
 function render() {
   const now = Date.now();
-  const state = stateFor(end, now);
-  hearTime(state, now);
+  hearTime(stateOf(turn, now), now);
+  const state = stateOf(turn, now); // a next round may just have begun
   noteDay();
   dayWheel.keepUp();
   if (waitingVersion) {
@@ -1364,27 +1364,30 @@ function render() {
   stage.dataset.state = state;
   timer.hidden = state === 'idle';
   wall.hidden = state !== 'idle';
-  if (state !== 'idle') setText(timer, clock(state === 'focus' ? end - now : end + breakLength - now));
+  if (state !== 'idle') setText(timer, turn.up ? clock(now - turn.up) : clock((state === 'focus' ? turn.end : overAt(turn)) - now));
   else setText(wall, new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
   pressStatus(state === 'idle');
   offerPhoto(state === 'idle' && myStatus.kind === 'out');
-  setText(phase, state === 'idle' ? '' : t(state));
-  setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
+  setText(phase, state === 'idle' ? '' : state === 'focus' && !turn.up ? t('until', shortTime(turn.end)) : t(state));
+  setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
+  more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
   setText(byId('now-emoji'), mine.emoji);
   setText(byId('now-label'), mine.kind === 'custom' ? mine.words : mine.text);
   // Only you see how long. Time spent in a focus and its break does not count.
-  const since = Math.max(myStatus.since, end ? end + breakLength : 0);
+  const since = Math.max(myStatus.since, overAt(turn));
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
-  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), tag: t('you'), state, status: mine, time: myTime });
+  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, time: myTime });
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
-  const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
+  const friendLeft = friendState === 'focus' && !friend.up ? clock(friend.end - now) : '';
   const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
   const friendText = friendHere
-    ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
+    ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
+  // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
+  if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet(), asleep: false, plans: '', visiting: friendHere };
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(byId('me-name'), myName || t('you'));
@@ -1396,19 +1399,20 @@ function render() {
   setText(plain.theirs, friendText + (friendLeft && ' · ' + friendLeft));
   giveHeld(state);
   if (friend) nameFromFriend(cleanName(friend.name));
-  applyLook(seat, myLook);
+  applyLook(seat, openSheet === lookPanel && lookChoices.hoodless ? { ...wearing(), hood: false } : myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
-  const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
+  const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && !friend.up && friend.end - now > 1000;
   if (join.hidden && canJoin) stir(); // a chance to join is worth showing the buttons for
   join.hidden = !canJoin;
   if (canJoin) setText(byId('join-left'), friendLeft);
+  focusPanel.keepUp(canJoin ? { name: friendName || t('friend'), end: friend.end } : null);
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
-    && friend.end > now && Math.abs(friend.end - end) < 1000);
+    && friend.end > now && !friend.up && !turn.up && Math.abs(friend.end - turn.end) < 1000);
   updateWavable(friendHere && friend.online);
   phase.hidden = !together.hidden;
   updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
-  spreadTags();
   photos.float(seats[1 - seat].scene, seats[seat].scene);
+  bubbles.place();
   if (openCard >= 0) placeCard();
 }
 
@@ -1463,7 +1467,7 @@ let openCard = -1;
 function placeCard() {
   const { seat: card, scene, hit } = seats[openCard], home = stage.getBoundingClientRect();
   const body = hit.getBoundingClientRect(), tag = scene.querySelector('.bubble').getBoundingClientRect();
-  const top = (tag.height ? tag.top : body.top) - home.top - card.offsetHeight - 8, half = card.offsetWidth / 2 + 8;
+  const top = (tag.height ? Math.min(tag.top, body.top) : body.top) - home.top - card.offsetHeight - 8, half = card.offsetWidth / 2 + 8;
   card.style.left = Math.max(half, Math.min(home.width - half, body.left + body.width / 2 - home.left)) + 'px';
   // No room above: go below, so the card never covers a face.
   card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 8)) + 'px';
@@ -1547,21 +1551,21 @@ async function syncWakeLock(focusing) {
 }
 
 function isAway() {
-  return isPhone && document.hidden && end > Date.now();
+  return isPhone && document.hidden && turn.end > Date.now();
 }
 
 // Their waves wait until their focus ends, because they asked for that.
-const friendWaits = now => Boolean(friend?.later) && stateFor(friend.end, now) === 'focus';
+const friendWaits = now => Boolean(friend?.later) && stateOf(friend, now) === 'focus';
 
 function friendStateAt(now) {
-  const state = stateFor(friend?.end, now);
+  const state = stateOf(friend, now);
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
 let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
 function publish() {
-  try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
+  try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
 }
 
 // ---- Your own status. It stays until you change it, also after a reload.
@@ -1635,7 +1639,7 @@ function drawOwn() {
     ownRow.insertAdjacentHTML('beforeend', '<button id="own-new" class="tile-new"><span class="tile-picture" aria-hidden="true">+</span><span class="label"></span></button>');
     ownRow.lastChild.lastChild.textContent = t('statusNew');
   }
-  pressStatus(stateFor(end, Date.now()) === 'idle');
+  pressStatus(stateOf(turn, Date.now()) === 'idle');
 }
 function pressStatus(idle) {
   for (const button of byId('status-pick').querySelectorAll('[data-status]')) {
@@ -1688,7 +1692,7 @@ drink.addEventListener('click', () => {
 function pickStatus(kind, custom = myStatus.custom) {
   choseAt = Date.now();
   const now = Date.now(), unchanged = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
-  if (stateFor(end, now) === 'break') end = 0; // picking a status ends the break
+  if (stateOf(turn, now) === 'break') turn = noTurn; // picking a status ends the break
   if (!unchanged) myStatus = { kind, since: now, custom };
   try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
   publish();
@@ -1744,7 +1748,7 @@ const seen = kind => {
   const kept = Object.hasOwn(seenBy, kind) ? seenBy[kind] : null;
   return { room: kept?.room !== false, time: kept?.time !== false, later: kind === 'focus' && kept?.later !== false };
 };
-const seenKind = () => (stateFor(end, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
+const seenKind = () => (stateOf(turn, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
 const plain = { box: byId('plain'), me: byId('plain-me'), mine: byId('plain-mine'), friend: byId('plain-friend'), theirs: byId('plain-theirs') };
 const seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], reactButton = document.querySelector('[data-see=now]'), reactText = byId('see-react');
 
@@ -1803,10 +1807,10 @@ function giveHeld(state) {
 const day = createDay();
 const ownDay = 'custom:'; // a status you wrote yourself is kept with its emoji and words
 // The break after a focus is rest, too.
-const timerAt = time => ({ focus: 'focus', break: 'rest', idle: null })[stateFor(end, time)];
+const timerAt = time => ({ focus: 'focus', break: 'rest', idle: null })[stateOf(turn, time)];
 function noteDay() {
   const { kind, custom } = myStatus;
-  day.note({ timerAt, turns: end ? [end, end + breakLength] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
+  day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
 const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
@@ -1820,12 +1824,17 @@ function describeDay(kind) {
 const dayPanel = byId('day-panel');
 function showFocused() {
   noteDay();
-  setText(byId('day-value'), elapsed(totals(day.today()).get('focus') ?? 0));
+  setText(byId('day-value'), elapsed(totals(since(day.recent(), midnight(Date.now()))).get('focus') ?? 0));
 }
+const dayViewKey = 'body-doubling:day-view';
+let dayView = null;
+try { dayView = localStorage.getItem(dayViewKey); } catch {}
 const dayWheel = createDayWheel(dayPanel, {
   t,
   language: () => languages[lang][1],
-  today: () => { noteDay(); return day.today(); },
+  recent: () => { noteDay(); return day.recent(); },
+  view: dayView,
+  onView: view => { try { localStorage.setItem(dayViewKey, view); } catch {} },
   describe: describeDay,
   length: ms => elapsed(ms) || t('dayUnderMinute'),
 });
@@ -1845,130 +1854,53 @@ function applyLook(index, look) {
   seats[index].seat.style.setProperty('--dot', colour);
 }
 
-// The animal that sits with you while the friend is away. It is yours, whichever seat you have.
+// The animal that sits with you while the friend is away. It is yours, whichever seat you have
+// and whichever outfit you put on.
 const petKey = 'body-doubling:pet';
-const pets = ['cat', 'capybara'];
 let pickedPet = null;
 try { pickedPet = localStorage.getItem(petKey); } catch {}
 function myPet() {
-  return pets.includes(pickedPet) ? pickedPet : wearing().hair === 'long' ? 'capybara' : 'cat';
+  return pets.includes(pickedPet) ? pickedPet : (savedLooks?.outfits[0] ?? seatDefaults[seat].look).hair === 'long' ? 'capybara' : 'cat';
 }
 
 const lookPanel = byId('look-panel');
-// One row of choices: the part of the look it changes, its label, and each choice as [value, text or colour].
-const lookRows = [
-  ['slot', 'lookSlot', [[0, 'slot0'], [1, 'slot1']]],
-  ['preset', 'lookPreset', Object.keys(presets).map(name => [name, name])],
-  ['hair', 'lookHair', hairs.map(name => [name, name])],
-  ['hairColour', 'lookHairColour', hairColours.map(([colour], i) => [i, 'hair' + i, colour])],
-  ['top', 'lookTop', tops.map(name => [name, name])],
-  ['shirt', 'lookShirt', shirts.map((colour, i) => [i, 'shirt' + i, colour])],
-  ['hood', 'lookHood', [[true, 'hoodUp'], [false, 'hoodDown']]],
-  ['extras', 'lookExtras', extras.map(name => [name, name])],
-  ['pet', 'lookPet', pets.map(name => [name, name])], // not part of the look: kept on this device
-];
-const lookButtons = lookRows.flatMap(([part, label, choices]) => {
-  const row = document.createElement('div'), title = document.createElement('span'), list = document.createElement('div');
-  row.className = 'look-row';
-  row.setAttribute('role', 'group');
-  title.className = 'look-title';
-  title.dataset.i18n = label;
-  row.dataset.i18nLabel = label;
-  list.className = 'look-choices';
-  row.append(title, list);
-  lookPanel.append(row);
-  return choices.map(([value, text, colour]) => {
-    const button = document.createElement('button');
-    button.className = colour ? 'swatch' : 'subtle small';
-    button.dataset[part] = value;
-    if (colour) { button.style.background = colour; button.dataset.i18nLabel = text; } else button.dataset.i18n = text;
-    list.append(button);
-    return { button, part, value };
-  });
+const wearing = () => myLook ?? seatDefaults[seat].look;
+const lookChoices = mountLookPanel(byId('look-choices'), byId('look-undo'), {
+  t,
+  outfits: () => savedLooks ?? cleanSaved({ ...seatDefaults[seat].look, slot: 0 }),
+  wear,
+  pet: myPet,
+  pickPet(name) {
+    pickedPet = name;
+    try { localStorage.setItem(petKey, name); } catch {}
+    render();
+  },
+  kept: () => keptLooks().looks,
+  keep: looks => saveKeptLooks({ ...keptLooks(), looks }),
+  portraits: list => room.portraits(list),
+  looked() {
+    render();
+    room.changeSettings({ dressing: lookChoices.petting ? 1 - seat : seat }); // turns to their front
+  },
 });
-// Looks this device had before joining the account. Tapping one swaps it with
-// the look being worn, so neither is lost.
-const keptRow = document.createElement('div');
-keptRow.className = 'look-row';
-keptRow.id = 'kept-looks';
-keptRow.setAttribute('role', 'group');
-keptRow.dataset.i18nLabel = 'lookKept';
-lookPanel.querySelector('.look-row').after(keptRow); // under the two looks
-function showKeptLooks() {
-  const { looks } = keptLooks();
-  keptRow.hidden = !looks.length;
-  const title = Object.assign(document.createElement('span'), { className: 'look-title', textContent: t('lookKept') });
-  const list = Object.assign(document.createElement('div'), { className: 'look-choices' });
-  list.append(...looks.map((look, i) => {
-    const button = Object.assign(document.createElement('button'), { className: 'subtle small', textContent: t('keptN', i + 1) });
-    button.dataset.kept = i;
-    return button;
-  }), Object.assign(document.createElement('button'), { className: 'subtle small', id: 'kept-remove', textContent: t('keptRemove') }));
-  keptRow.replaceChildren(title, list);
-}
-langListeners.push(showKeptLooks, drawOwn);
-showKeptLooks();
+langListeners.push(() => { if (openSheet === lookPanel) lookChoices.draw(); });
+langListeners.push(drawOwn);
 applyStatic();
 
-const wearing = () => myLook ?? seatDefaults[seat].look;
-function showLookChoice() {
-  const look = wearing();
-  for (const { button, part, value } of lookButtons) {
-    if (part === 'preset') continue; // a starting point, not something you wear
-    const on = part === 'pet' ? value === myPet() : part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
-    button.setAttribute('aria-pressed', String(on));
-    if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
-  }
-}
 // The room comes close to you while you choose, and goes back afterwards.
 function dress(on) {
+  if (on && !stage.classList.contains('dressing')) lookChoices.open(); else if (!on) lookChoices.close();
   stage.classList.toggle('dressing', on);
-  room.changeSettings({ dressing: on ? seat : null });
-  showLookChoice();
+  render();
+  room.changeSettings({ dressing: on ? (lookChoices.petting ? 1 - seat : seat) : null });
 }
-byId('look-done').addEventListener('click', () => closeSheet(true));
-keptRow.addEventListener('click', event => {
-  const button = event.target.closest('button');
-  if (!button) return;
-  const kept = keptLooks();
-  if (button.id === 'kept-remove') {
-    if (!confirm(t('keptConfirm'))) return;
-    saveKeptLooks({ ...kept, looks: [] });
-    showKeptLooks();
-    return byId('look-done').focus();
-  }
-  const i = Number(button.dataset.kept), look = kept.looks[i];
-  if (!look) return;
-  kept.looks[i] = cleanLook(wearing());
-  saveKeptLooks(kept);
-  wear({ ...look, slot: savedLooks?.slot ?? 0, other: savedLooks?.other ?? null });
-});
-lookPanel.addEventListener('click', event => {
-  const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
-  if (!choice) return;
-  if (choice.part === 'pet') {
-    pickedPet = choice.value;
-    try { localStorage.setItem(petKey, pickedPet); } catch {}
-    render();
-    return showLookChoice();
-  }
-  const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
-  const look = wearing();
-  let next;
-  if (part === 'slot') next = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
-  else if (part === 'preset') next = { ...presets[value], slot, other };
-  else if (part === 'extras') next = { ...look, extras: extras.filter(name => look.extras.includes(name) !== (name === value)), slot, other };
-  else next = { ...look, [part]: value, slot, other };
-  wear(next);
-});
 function wear(next) {
-  savedLooks = next;
+  savedLooks = cleanSaved(next);
   myLook = cleanLook(savedLooks);
   try { localStorage.setItem(lookKey, JSON.stringify(savedLooks)); } catch {}
   pushLook(savedLooks);
   publish();
   render();
-  showLookChoice();
 }
 
 let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
@@ -2000,12 +1932,14 @@ function connect() {
       friend = message.friend;
       gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
-      if (came && stateFor(end, Date.now()) !== 'focus') sounds.alert('came');
+      if (came && stateOf(turn, Date.now()) !== 'focus') sounds.alert('came');
       render();
     } else if (message.type === 'set') {
       // Chosen on the desktop program. Times are kept, so this page counts on from there.
       const { status } = message, custom = cleanCustom(message.custom), unchanged = status === myStatus.kind && (status !== 'custom' || same(custom, myStatus.custom));
-      end = message.end;
+      const next = cleanTurn(message, Date.now()) ?? noTurn;
+      if (next.end !== turn.end) again = false;
+      turn = next;
       if (!unchanged) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
       try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
       publish();
@@ -2036,23 +1970,71 @@ function connect() {
   });
 }
 
-start.addEventListener('click', () => {
-  const now = Date.now();
-  end = end > now ? now : now + duration;
-  choseAt = now;
+// ---- Starting and stopping. The panel behind the button is in focus-panel.js.
+// The day is noted before each change, so the time until now keeps its kind (noted: it just was).
+let undone = null, undoTimer = 0; // the focus you just stopped, for a few seconds
+function setTurn(next, goOn = false, noted = false) {
+  if (!noted) noteDay();
+  if (!next.end) { // back to what you were doing, counted from now
+    myStatus.since = Date.now();
+    try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+  }
+  turn = next;
+  again = goOn;
+  choseAt = Date.now();
+  undone = null;
+  undo.hidden = true;
   closeCard(false);
   publish();
   render();
-  if (isPhone && end > now) showNotice('hint');
-});
-
-join.addEventListener('click', () => {
-  if (!friend || friend.end <= Date.now()) return;
-  end = friend.end;
+}
+function begin(rhythm, onHour) {
+  noteDay();
+  setTurn(turnFor(rhythm, Date.now(), onHour), Boolean(focusPanel.again()), true);
+  closeSheet();
+  if (isPhone) showNotice('hint');
+}
+function joinFriend() {
+  if (!friend || friend.up || friend.end <= Date.now()) return;
+  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest });
+  closeSheet();
+}
+// Called while a break runs out by itself: publish() here, render() is under way.
+function nextRound() {
+  const round = again && focusPanel.again();
+  if (!round) return;
+  turn = turnFor(round[0], Date.now(), round[1]);
   choseAt = Date.now();
   publish();
-  render();
+}
+function stopFocus() {
+  const now = Date.now();
+  // Counting up ends when you say so, and then comes the break. Stopping a set
+  // length early, or a count of under a minute, is a stop, which a slip can undo.
+  if (turn.up && now - turn.up >= 60_000) return setTurn({ end: now, up: 0, rest: restAfter(now - turn.up) });
+  const before = { turn, again };
+  setTurn(noTurn);
+  undone = before;
+  undo.hidden = false;
+  stir();
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { undo.hidden = true; undone = null; }, 8000);
+}
+const focusPanel = mountFocusPanel(byId('focus-panel'), {
+  t, time: shortTime, begin, join: joinFriend,
+  resized() { if (openSheet?.id === 'focus-panel') stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px'); },
 });
+langListeners.push(() => focusPanel.draw());
+start.addEventListener('click', () => {
+  const state = stateOf(turn, Date.now()), round = again && focusPanel.again();
+  if (state === 'focus') stopFocus();
+  else if (state === 'idle') { if (openSheet?.id === 'focus-panel') closeSheet(true); else showSheet('focus', start); }
+  else if (round) begin(...round);
+  else setTurn(noTurn);
+});
+more.addEventListener('click', () => setTurn({ ...turn, end: Date.now() + 5 * 60_000 }, again));
+byId('undo-stop').addEventListener('click', () => { if (undone) setTurn(undone.turn, undone.again); });
+join.addEventListener('click', joinFriend);
 
 // ---- Pairing: the panel in the menu, and moving to another home when it changes.
 const pairingBody = byId('pairing-body'), pairingStatus = byId('pairing-status'), inviteLink = byId('invite-link');
@@ -2152,7 +2134,7 @@ function moveHome() {
   if (atHome && wasPaired && !pairing.pair) noteFor(unpairing ? 'unpaired' : 'alone');
   const path = homePath();
   roomIdentity(path);
-  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...JSON.parse(localStorage.getItem(roomStoreKey(path))), end })); } catch {}
+  try { localStorage.setItem(roomStoreKey(path), JSON.stringify({ ...JSON.parse(localStorage.getItem(roomStoreKey(path))), ...turn, again })); } catch {}
   location.replace(path);
 }
 async function pairingChanged() {
@@ -2296,8 +2278,10 @@ function showSheet(name, from) {
     showAlbum();
     photos.fillGrid();
   }
+  if (name === 'focus') focusPanel.open();
+  if (from?.id === 'radio') soundPanel.show('songs');
   if (name === 'menu') showFocused();
-  stage.classList.toggle('airing', name === 'view' || name === 'status');
+  stage.classList.toggle('airing', ['view', 'status', 'focus'].includes(name));
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
 }
@@ -2386,7 +2370,7 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('button[data-object], #photo-new, #photo-view')) return; // things on the walls answer at once, but a link that leaves Nearo waits
+  if (!asleep || event.target.closest('button[data-object], #photo-new, #photo-view')) return; // things in the room answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);
