@@ -12,6 +12,7 @@ import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
+import { createMySongs } from '/my-songs.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -1165,8 +1166,10 @@ let clockOff = 0; // how far the server's clock is ahead of this device's
 
 // ---- Sounds. Everyone hears only what they turned on themselves.
 let soundPanel = null;
-const sounds = createSounds(() => soundPanel?.draw());
-soundPanel = mountSoundPanel(byId('sounds'), sounds, t);
+const mySongs = createMySongs(() => soundPanel?.draw());
+const songFailed = () => notify(t('soundFailed'));
+const sounds = createSounds(() => soundPanel?.draw(), mySongs, songFailed);
+soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, t, songFailed);
 applyStatic();
 soundPanel.draw();
 langListeners.push(soundPanel.draw);
@@ -1328,7 +1331,7 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
+const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sleep', out: 'out' };
 const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 const shown = [null, null]; // per seat, for the room

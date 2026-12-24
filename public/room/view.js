@@ -229,14 +229,15 @@ export function portrait(who) {
 // A small picture of someone in this look doing one thing, by day. The seats and the light
 // have to be set again afterwards.
 export function tile(look, name) {
-  const { pose, mood, around, from } = tiles[name], spot = spotFor(0, { pose });
-  setLight('day', true);
+  const { pose, mood, gesture, from, time = 'day', middle: [x, height, y] = [0, 1.85, 0] } = tiles[name], spot = spotFor(0, { pose });
+  setLight(time, true);
   setWeather('clear');
   showPot(pose === 'cook');
   seat(1, null);
-  seat(0, { look, pose, mood, stands: spots[spot].standing ?? false });
-  sitting[0].who?.move(); // open eyes, not halfway through a blink
-  draw({ angle: from ?? faceOf(spot), around: around ?? [spots[spot].at[0], 1.85, spots[spot].at[2]], ...TILE });
+  showOutdoor(0, pose !== 'out');
+  seat(0, { look, pose, mood, gesture, stands: spots[spot].standing ?? false });
+  sitting[0].who?.move({ s: pose === 'eat' ? 1 : 0 }); // open eyes, not halfway through a blink; noodles up
+  draw({ angle: from ?? faceOf(spot), around: [spots[spot].at[0] + x, height, spots[spot].at[2] + y], ...TILE });
   const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), ink = copy.getContext('2d');
   ink.imageSmoothingEnabled = false;
   ink.drawImage(canvas, 0, 0, copy.width, copy.height);

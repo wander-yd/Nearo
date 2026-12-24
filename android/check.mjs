@@ -79,6 +79,22 @@ async function askForPhoto(capture) {
   await page.run(`(() => { document.getElementById('test-shot')?.remove(); const i = Object.assign(document.createElement('input'), { id: 'test-shot', type: 'file', accept: 'image/*' }); if (${capture}) i.setAttribute('capture', 'environment'); i.style = 'position:fixed;top:40%;left:10%;z-index:99999;font-size:24px;background:red'; document.body.append(i); window.shot = null; i.onchange = async () => { const { shrink } = await import('/photos.js'); const file = i.files[0]; try { const small = await shrink(file); window.shot = { from: file.size, to: small.size, exif: new TextDecoder('latin1').decode(await small.arrayBuffer()).includes('Exif') }; } catch (error) { window.shot = { error: String(error), size: file?.size }; } }; i.oncancel = () => { window.shot = 'none'; }; })()`);
   await page.tap('#test-shot');
 }
+// A button of the page's kind that asks for music.
+async function askForMusic(accept) {
+  await page.run(`(() => { document.getElementById('test-shot')?.remove(); const i = Object.assign(document.createElement('input'), { id: 'test-shot', type: 'file', multiple: true, accept: ${JSON.stringify(accept)} }); i.style = 'position:fixed;top:40%;left:10%;z-index:99999;font-size:24px;background:red'; document.body.append(i); window.songs = null; i.onchange = async () => { const all = await Promise.all([...i.files].map(async file => [file.name, await file.text()])); window.songs = all.sort((a, b) => a[0] < b[0] ? -1 : 1); }; i.oncancel = () => { window.songs = 'none'; }; })()`);
+  await page.tap('#test-shot');
+}
+// Taps, or holds, what another app shows under exactly this name.
+async function touch(name, time = 60) {
+  const spot = await until(name, () => {
+    shell('uiautomator dump /sdcard/ui.xml');
+    const node = shell('cat /sdcard/ui.xml').split('<node').find(text => new RegExp('(?:text|content-desc)="(?:' + name + ')"', 'i').test(text));
+    return node && /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
+  }, 20_000);
+  const at = `${(+spot[1] + +spot[3]) / 2 | 0} ${(+spot[2] + +spot[4]) / 2 | 0}`;
+  shell(`input swipe ${at} ${at} ${time}`);
+  await sleep(1200);
+}
 async function openCamera() {
   await askForPhoto(true);
   await until('the camera', cameraOnTop, 20_000);
@@ -103,6 +119,7 @@ try {
   }
   // Its Google services restart a minute after booting and take every app that used their fonts down with them.
   shell('pm disable-user --user 0 com.google.android.gms');
+  shell('settings put global heads_up_notifications_enabled 0'); // other apps complain about that, on top of everything
   shell('am force-stop com.google.android.apps.nexuslauncher'); // closes its "isn't responding" message
   adb('reverse', 'tcp:3000', 'tcp:3000');
   for (const name of ['com.android.chrome', 'org.chromium.webview_shell']) { try { shell('pm disable-user --user 0 ' + name); } catch {} }
@@ -207,6 +224,48 @@ try {
   await until('the page to hear there is none', () => page.run(`window.shot === 'none'`), 10_000);
   });
 
+  // Three songs, one of them in a folder of its own, and a file that is none.
+  const music = { 'One song.mp3': 'one', 'Two song.ogg': 'two!', 'notes.txt': 'no music', 'Deeper/Three song.flac': 'three' };
+  for (const [name, text] of Object.entries(music)) {
+    const file = join(output, 'song');
+    writeFileSync(file, text);
+    adb('push', file, '/sdcard/Music/' + name);
+  }
+  shell('content call --uri content://media --method scan_volume --arg external_primary');
+  await part('the page gets all the music in a chosen folder', async () => {
+  await askForMusic('audio/*,.nearo-folder');
+  await until('the picker', () => !onTop(), 20_000);
+  await sleep(2500);
+  shot('3-folder');
+  await touch('Music');
+  await touch('Use this folder');
+  await touch('Allow');
+  const songs = await until('the songs in the page', () => page.run('window.songs'), 20_000);
+  assert.deepEqual(songs, [['One song.mp3', 'one'], ['Three song.flac', 'three'], ['Two song.ogg', 'two!']]);
+  });
+  await part('and the music files that were chosen', async () => {
+  if (!onTop()) { shell('input keyevent 4'); await sleep(1000); }
+  await askForMusic('audio/*');
+  await until('the picker', () => !onTop(), 20_000);
+  await sleep(2500);
+  shot('3-files');
+  // It opens where the last choice was, in Music.
+  await touch('One song.mp3', 900); // held: chooses it, and lets more be chosen
+  await touch('Two song.ogg');
+  shot('3-files-chosen');
+  await touch('Select|Open');
+  const songs = await until('the songs in the page', () => page.run('window.songs'), 20_000);
+  assert.deepEqual(songs, [['One song.mp3', 'one'], ['Two song.ogg', 'two!']]);
+  await askForMusic('audio/*');
+  await until('the picker', () => !onTop(), 20_000);
+  await sleep(1500);
+  await until('Nearo again', () => onTop() || void shell('input keyevent 4'), 15_000); // back out of each folder first
+  await until('the page to hear there is none', () => page.run(`window.songs === 'none'`), 10_000);
+  });
+  if (!onTop()) { shell('input keyevent 4'); await sleep(1000); }
+  // The emulator's old web view may have none; the phone's is newer.
+  console.log('passkeys:', await page.run(`typeof PublicKeyCredential`), 'in', /Current WebView package.*/.exec(shell('dumpsys webviewupdate'))?.[0]);
+
   await part('Android closing Nearo behind the camera does no harm', async () => {
   await openCamera();
   await sleep(5000); // Android keeps the place of an app only once it is off screen
@@ -262,7 +321,7 @@ try {
   await server.stop();
   mkdirSync(join(app.dir, 'public/app'), { recursive: true });
   copyFileSync(second, join(app.dir, 'public/app/nearo.apk'));
-  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 3 }');
+  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 4 }');
   const next = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
   server.stop = next.stop;
   const { version } = await (await fetch(next.url + '/api/version')).json();
@@ -275,11 +334,11 @@ try {
   shell('am start -W -n app.nearo/.MainActivity');
   await sleep(8000);
   console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
-  assert.equal(appVersion(), '2', 'nothing is installed while Nearo is on screen');
+  assert.equal(appVersion(), '3', 'nothing is installed while Nearo is on screen');
   // The first time, Android wants to know whether Nearo may install apps: it asks when Nearo is next opened.
   shell('input keyevent 3'); // home
   await until('Android to ask', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
-  assert.equal(appVersion(), '2');
+  assert.equal(appVersion(), '3');
   shell('am start -n app.nearo/.MainActivity');
   await until('its question on screen', () => /topResumedActivity.*packageinstaller/i.test(shell('dumpsys activity activities')), 15_000);
   await sleep(1500);
@@ -291,16 +350,17 @@ try {
   shell('am start -W -n app.nearo/.MainActivity');
   await until('the download', () => /update\.apk/.test(shell('run-as app.nearo ls cache')), 20_000);
   page = await connect();
-  await until('the page', () => page.run(`document.readyState === 'complete' && !!document.getElementById('stage')`));
+  await until('the page', () => page.run(`document.readyState === 'complete' && location.pathname.startsWith('/r/') && !document.getElementById('room-view').hidden`));
+  await sleep(1500);
   await openCamera();
   await sleep(6000);
-  assert.equal(appVersion(), '2', 'nothing is installed while the camera is open');
+  assert.equal(appVersion(), '3', 'nothing is installed while the camera is open');
   assert.match(shell('run-as app.nearo ls cache'), /update\.apk/);
   shell('input keyevent 4');
   await until('Nearo again', onTop, 10_000);
   page.close();
   shell('input keyevent 3');
-  await until('version 3', () => appVersion() === '3', 40_000);
+  await until('version 4', () => appVersion() === '4', 40_000);
   say('after that, the app updates itself without a tap');
   shell('am start -W -n app.nearo/.MainActivity');
   page = await connect();
