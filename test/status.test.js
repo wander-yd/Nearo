@@ -4,7 +4,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { launch, mySeat, newUser, output, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
+import { cleanCustom, cleanStatus } from '../public/status.js';
+import { closePanel, launch, mySeat, newUser, openPanel, output, pickStatus as pick, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -12,7 +13,6 @@ const user = async options => { const page = await newUser(browser, options); us
 const friendHere = page => until(page, 'friend online', () => document.querySelectorAll('.seat.wavable').length === 1);
 const statusIs = (page, seat, text) => until(page, 'status ' + text, ([i, text]) =>
   document.getElementById('seat' + i + '-status').textContent === text, [seat, text]);
-const pick = (page, kind) => page.click(`[data-status=${kind}]`);
 
 before(async () => {
   server = await startServer();
@@ -66,6 +66,95 @@ test('a status reaches the friend and the room list, without how long it has las
   await until(b, 'plain presence', () => document.querySelector('#room-list .presence')?.textContent === '小明 在线', undefined, 15_000);
 });
 
+test('your own words and emoji reach the friend, the room list and your next visit', async () => {
+  const path = roomPath();
+  const a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  await setMyName(a, '小明');
+  const seat = await mySeat(a), tag = page => page.evaluate(i => ['emoji', 'words'].map(part => document.querySelector(`#seat${i}-scene .bubble-${part}`).textContent), seat);
+  await openPanel(a, 'status');
+  await a.click('[data-emoji="🎨"]');
+  await a.fill('#own-words', '画 <b>小屋</b>');
+  await a.press('#own-words', 'Enter');
+  for (const page of [a, b]) {
+    await statusIs(page, seat, '画 <b>小屋</b>');
+    assert.deepEqual(await tag(page), ['🎨', '画 <b>小屋</b>']);
+  }
+  await a.reload();
+  await statusIs(a, seat, '画 <b>小屋</b>');
+  await pick(a, 'rest');
+  await statusIs(b, seat, '休息');
+  await pick(a, 'custom');
+  await statusIs(b, seat, '画 <b>小屋</b>');
+  await b.goto(server.url + '/?list');
+  await until(b, 'in the room list', () => document.querySelector('#room-list .presence')?.textContent === '小明 在线 · 画 <b>小屋</b>');
+});
+
+test('own statuses are cleaned: 20 characters, one emoji, nothing else', () => {
+  assert.deepEqual(cleanCustom({ words: ' a\nb ' + 'x'.repeat(40), emoji: 'hello 👩‍👩‍👧 🎨' }), { words: 'a b ' + 'x'.repeat(16), emoji: '👩‍👩‍👧' });
+  assert.deepEqual(cleanCustom({ words: 'reading', emoji: 'no' }), { words: 'reading', emoji: '💬' });
+  assert.deepEqual(cleanCustom({ emoji: '🎨' }), { words: '', emoji: '🎨' });
+  for (const bad of [null, 'text', {}, { words: 5, emoji: [] }, { words: '  ' }]) assert.equal(cleanCustom(bad), null);
+  assert.equal(cleanStatus('custom', null), 'here');
+  assert.equal(cleanStatus('toString'), 'here');
+});
+
+test('waves wait until the focus ends, and the sender is told', async () => {
+  const path = roomPath();
+  const a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  await friendHere(b);
+  const seat = await mySeat(a), friend = 1 - seat;
+  await a.click('#start');
+  await statusIs(b, seat, '专注中 · 晚点回');
+  await b.click('.person.wavable .hit');
+  await b.click('[data-kind=wave]');
+  await until(b, 'told it waits', () => document.getElementById('notice').textContent === '朋友专注结束后才会看到');
+  await until(a, 'the wave is kept', () => Object.keys(localStorage).some(key => key.endsWith(':held')));
+  assert.equal(await a.getAttribute(`#seat${friend}-scene`, 'data-wave'), null);
+  await a.reload(); // a new version may reload the page
+  await friendHere(a);
+  assert.equal(await a.getAttribute(`#seat${friend}-scene`, 'data-wave'), null);
+  await a.click('#start');
+  await until(a, 'shown afterwards', () => document.getElementById('notice').textContent === '专注时，朋友挥了 1 次手 👋');
+
+  // Asked for them at once: no waiting.
+  await a.click('#start');
+  await openPanel(a, 'view');
+  await a.click('[data-see=later][data-value=false]');
+  await statusIs(b, seat, '专注中');
+  await until(b, 'can wave again', () => !document.querySelector('[data-kind=wave]').disabled);
+  await b.click('.person.wavable .hit');
+  await b.click('[data-kind=wave]');
+  await a.waitForSelector(`#seat${friend}-scene[data-wave]`, { state: 'attached' });
+});
+
+test('what you see is chosen per status and stays on this device', async () => {
+  const page = await user();
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  await pick(page, 'laptop');
+  await openPanel(page, 'view');
+  assert.ok(await page.isHidden('[data-see=later]'), 'waves only wait during a focus');
+  await page.click('[data-see=time][data-value=false]');
+  assert.ok(await page.isHidden('#wall'));
+  await page.click('[data-see=room][data-value=false]');
+  assert.ok(await page.isHidden('#scene') && await page.isVisible('#plain'));
+  assert.equal(await page.textContent('#plain-mine'), '用电脑');
+  await pick(page, 'rest');
+  assert.ok(await page.isVisible('#scene') && await page.isHidden('#plain'));
+  await page.reload();
+  await roomReady(page);
+  await pick(page, 'laptop');
+  assert.ok(await page.isVisible('#plain'), 'remembered');
+  await page.click('#show-room');
+  assert.ok(await page.isVisible('#scene'));
+});
+
 test('what someone said before leaving stays with the one who is still here', async () => {
   const path = roomPath(), a = await user(), b = await user();
   await a.goto(server.url + path);
@@ -92,6 +181,17 @@ test('what someone said before leaving stays with the one who is still here', as
   await until(a, 'nothing said', i => 'pet' in document.getElementById('seat' + i + '-scene').dataset, seat);
   assert.equal(await a.getAttribute(scene, 'data-said'), null);
   assert.equal(await a.textContent(`#seat${seat}-sub`), '小红 离线');
+
+  await b.goto(server.url + path); // your own words are kept too, and the animal does nothing special
+  await friendHere(a);
+  await openPanel(b, 'status');
+  await b.fill('#own-words', '洗澡');
+  await b.click('#own-form .primary');
+  await statusIs(a, seat, '洗澡');
+  await b.goto('about:blank');
+  await until(a, 'own words', i => document.getElementById('seat' + i + '-scene').dataset.said === 'custom', seat);
+  assert.equal(await a.textContent(`${scene} .bubble-words`), '洗澡');
+  assert.match(await a.textContent(`#seat${seat}-sub`), /^小红 离线 · 说「洗澡」 · /);
 });
 
 test('you pick the animal that keeps you company, and it stays yours', async () => {
@@ -100,9 +200,9 @@ test('you pick the animal that keeps you company, and it stays yours', async () 
   await roomReady(a);
   const other = 1 - await mySeat(a), named = text => until(a, text, ([i, text]) => document.getElementById('seat' + i + '-name').textContent === text, [other, text]);
   await named('小猫');
-  await a.click('#look');
+  await openPanel(a, 'look');
   await a.click('#look-panel [data-pet=capybara]');
-  await a.click('#look-done');
+  await closePanel(a);
   await named('水豚');
   await a.reload();
   await named('水豚');
@@ -117,6 +217,7 @@ test('a sip shows on both screens for a moment, then the status is back', async 
   const seat = await mySeat(a), bubble = [`#seat${seat}-scene .bubble-emoji`];
   await pick(a, 'rest');
   await statusIs(b, seat, '休息');
+  await a.click('.person:not(.wavable) .hit');
   await a.click('#drink');
   assert.ok(await a.isDisabled('#drink'));
   for (const page of [a, b]) await until(page, 'a sip', ([at]) => document.querySelector(at).textContent === '🥤', bubble);
@@ -136,10 +237,10 @@ test('the clock shows only for a focus and its break, then the status comes back
 
   await page.click('#start');
   await page.waitForSelector('#timer:visible');
-  assert.ok(await page.isHidden('#status-row'), 'no status buttons while focusing');
+  assert.ok(await page.isHidden('#now'), 'no status button while focusing');
   await page.click('#start');
   await until(page, 'break', () => document.getElementById('phase').textContent === '休息中');
-  assert.ok(await page.isVisible('#timer') && await page.isVisible('#status-row'));
+  assert.ok(await page.isVisible('#timer') && await page.isVisible('#now'));
 
   // Two minutes after the break ended, an hour after the status was picked.
   await page.goto(server.url + '/?list');
@@ -149,7 +250,7 @@ test('the clock shows only for a focus and its break, then the status comes back
     localStorage.setItem('body-doubling:status', JSON.stringify({ kind: 'rest', since: Date.now() - 60 * 60_000 }));
   }, path);
   await page.goto(server.url + path);
-  await page.waitForSelector('[data-status=rest][aria-pressed=true]');
+  await page.waitForSelector('[data-status=rest][aria-pressed=true]', { state: 'attached' });
   assert.ok(await page.isHidden('#timer'));
   const times = await page.$$eval('.seat .left', els => els.filter(el => !el.hidden).map(el => el.textContent));
   assert.deepEqual(times, ['2 分钟'], 'focus and break time is not counted');
@@ -163,7 +264,7 @@ test('picking a status during a break ends the break', async () => {
   await page.click('#start');
   await until(page, 'break', () => document.getElementById('phase').textContent === '休息中');
   await pick(page, 'eat');
-  await page.waitForSelector('[data-status=eat][aria-pressed=true]');
+  await page.waitForSelector('[data-status=eat][aria-pressed=true]', { state: 'attached' });
   assert.ok(await page.isHidden('#timer'));
   assert.equal(await page.textContent('#start'), '开始专注');
 });

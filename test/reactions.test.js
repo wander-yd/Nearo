@@ -40,7 +40,7 @@ const heartPeak = (page, i) => page.evaluate(i => new Promise(resolve => {
 }), i);
 
 async function sendHeart() {
-  await a.locator('.seat.wavable').click();
+  await a.locator('.person.wavable .hit').click();
   await a.click('#react-menu [data-kind=heart]');
 }
 
@@ -64,7 +64,7 @@ test('during the cooldown both buttons are greyed and send nothing', async () =>
   await sleep(3100);
   const before = await b.evaluate(() => window.reactions);
   await sendHeart();
-  await a.locator('.seat.wavable').click();
+  await a.locator('.person.wavable .hit').click();
   const disabled = await a.$$eval('#react-menu button', buttons => buttons.map(button => button.disabled));
   assert.deepEqual(disabled, [true, true]);
   assert.equal(await a.$eval('#react-menu button', button => getComputedStyle(button).opacity), '0.35');
@@ -81,14 +81,14 @@ test('during the cooldown both buttons are greyed and send nothing', async () =>
 test('the menu works from the keyboard, also during the cooldown', async () => {
   await sleep(3100);
   const before = await b.evaluate(() => window.reactions);
-  await a.locator('.seat.wavable').focus();
+  await a.locator('.person.wavable .hit').focus();
   await a.keyboard.press('Enter');
   assert.equal(await a.evaluate(() => document.activeElement.dataset.kind), 'wave');
   await a.keyboard.press('ArrowRight');
   await a.keyboard.press('Enter');
   await until(b, 'keyboard heart', n => window.reactions === n, before + 1);
 
-  await a.locator('.seat.wavable').focus();
+  await a.locator('.person.wavable .hit').focus();
   await a.keyboard.press('Enter');
   assert.equal(await a.evaluate(() => document.activeElement.id), 'react-menu');
   await a.keyboard.press('Escape');

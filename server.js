@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import * as db from './db.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
+import { cleanCustom, cleanStatus } from './public/status.js';
 
 const duration = 25 * 60 * 1000;
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
@@ -20,14 +21,16 @@ const roomSecret = process.env.ROOM_SECRET || defaultSecret;
 if (roomSecret === defaultSecret) {
   console.warn('ROOM_SECRET is not set. Personal links work, but anyone who reads this code can work out the room for two public links. Set ROOM_SECRET to a long random string and never change it.');
 }
-const publicCode = self => createHash('sha256').update('nearo-link:' + self).digest('hex').slice(0, 16);
+const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
 const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
+  '/strings.js': ['strings.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
+  '/status.js': ['status.js', 'text/javascript'],
   ...Object.fromEntries(['shapes', 'places', 'furniture', 'people', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
@@ -60,10 +63,9 @@ function cleanName(value) {
 }
 const personId = /^[a-f0-9]{32}$/;
 
-// What a person says they are doing while no timer runs. Only the kind is ever
+// What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
-const statuses = ['here', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out'];
-const cleanStatus = value => (statuses.includes(value) ? value : 'here');
+const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
 function roomStatus(query) {
@@ -79,7 +81,7 @@ function roomStatus(query) {
       if (id === self) continue;
       if (!person.ws && !(person.away && person.end > now)) continue;
       if (!found || (person.ws && !found.online)) {
-        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws), name: person.name ?? '', status: cleanStatus(person.status) };
+        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws), name: person.name ?? '', ...statusOf(person) };
       }
     }
     result[code] = found;
@@ -166,8 +168,10 @@ function limited(request, key, max, windowMs) {
   return entry.count > max;
 }
 
+const tokenOf = request => /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+
 async function signedIn(request, response) {
-  const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+  const token = tokenOf(request);
   const account = token ? await db.accountFor(token) : null;
   if (!account) reply(response, 401);
   return account;
@@ -229,7 +233,9 @@ async function handleApi(request, response, path) {
     if (typeof friend !== 'string' || !/^[a-f0-9]{16}$/.test(friend)) return reply(response, 400);
     const mine = publicCode(data.self);
     if (mine === friend) return reply(response, 200, { own: true });
-    return reply(response, 200, { code: pairRoom(mine, friend) });
+    if (!db.enabled) return reply(response, 200, { code: pairRoom(mine, friend) });
+    const room = await db.sharedRoom(await db.accountFor(tokenOf(request)), mine, friend, pairRoom);
+    return reply(response, 200, room ? { code: room } : { own: true });
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
@@ -253,7 +259,8 @@ async function handleApi(request, response, path) {
     if (data === undefined) return;
     const code = String(data?.code ?? '').replace(/\D/g, '');
     if (code.length !== 8) return reply(response, 400);
-    const token = await db.claimPairCode(code, cleanRooms(data?.rooms));
+    const self = typeof data?.self === 'string' && personId.test(data.self) ? data.self : null;
+    const token = await db.claimPairCode(code, { rooms: cleanRooms(data?.rooms), self, token: tokenOf(request) });
     return token ? reply(response, 200, { token }) : reply(response, 404);
   }
 
@@ -364,23 +371,23 @@ function broadcast(room) {
       seat: person.seat,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, status: cleanStatus(friend.status) }
+        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
         : null,
       left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     });
   }
 }
 
-// What people said they were off to do when they left, for whoever stays: room code -> person -> { status, at, name }.
+// What people said they were off to do when they left, for whoever stays: room code -> person -> { status, custom, at, name }.
 // Only in memory, for a day at most.
 const said = new Map();
 function remember(code, id, person) {
-  const left = said.get(code) ?? new Map(), status = cleanStatus(person.status);
+  const left = said.get(code) ?? new Map();
   left.delete(id);
-  left.set(id, { status, at: person.seen, name: person.name ?? '' });
+  left.set(id, { ...statusOf(person), at: person.seen, name: person.name ?? '' });
   while (left.size > 2) left.delete(left.keys().next().value);
   said.delete(code);
-  if (left.size) said.set(code, left);
+  said.set(code, left);
   if (said.size > maxRooms) said.delete(said.keys().next().value);
 }
 
@@ -427,14 +434,16 @@ function join(ws, code, id, phone) {
       }
       return;
     }
-    const { end, away = false, name, look, status } = message ?? {};
+    const { end, away = false, name, look, status, custom, later } = message ?? {};
     if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
     if (typeof away !== 'boolean') return;
     person.end = end;
     person.away = away;
     person.name = cleanName(name);
     person.look = cleanLook(look);
-    person.status = cleanStatus(status);
+    person.status = cleanStatus(status, custom);
+    person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
+    person.later = later === true; // waves wait until their focus ends
     broadcast(room);
   });
   ws.on('close', () => {

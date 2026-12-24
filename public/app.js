@@ -1,102 +1,12 @@
 import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
+import { cleanCustom, cleanStatus, statuses } from '/status.js';
+import { browserLanguage, languages, strings } from '/strings.js';
 
-const strings = {
-  zh: {
-    title: 'Nearo', myRooms: '我的房间', enter: '进入', remove: '移除',
-    removeConfirm: name => '从你的列表中移除「' + name + '」？对方不受影响。',
-    nobody: '没人在', someone: '有人在线', roomName: '房间名字', roomN: n => '房间 ' + n,
-    pip: '小窗', invite: '复制我的链接', roomAria: '双人房间', reactMenu: '和朋友互动',
-    wave: '挥手', heart: '送爱心', drink: '喝口水', you: '你', friend: '朋友', myName: '你的名字',
-    youNamed: name => name + '（你）', namedHere: name => name + ' 在线',
-    statusAria: '你在做什么', statusHere: '在这里', statusRest: '休息', statusEat: '吃东西', statusCook: '煮饭', statusPhone: '玩手机', statusLaptop: '用电脑', statusSleep: '去睡觉', statusOut: '出门',
-    minutes: n => n + ' 分钟', hours: (h, m) => h + ' 小时' + (m ? ' ' + m + ' 分钟' : ''),
-    focus: '专注中', break: '休息中', phone: '离开了页面',
-    youTag: '（你）', startEarly: '提早开始专注',
-    pet: '小猫', cat: '吐司猫', capybara: '水豚', lookPet: '陪你的动物', petIdle: '陪着你', petFocus: '在你旁边睡觉', petBreak: '陪你玩', friendOffline: name => name + ' 离线', saidAt: (said, time) => ' · ' + said + ' · ' + time,
-    saidRest: '说要去休息', saidEat: '说要去吃东西', saidCook: '说要去煮饭', saidPhone: '说要玩手机', saidLaptop: '说要用电脑', saidSleep: '说要去睡觉', saidOut: '说要出门',
-    timerAria: '专注计时器', remaining: '剩余时间', start: '开始专注', stop: '结束专注',
-    together: '🔗 一起专注中', pipNote: '正在小窗中显示', pipBack: '收回',
-    join: '加入朋友的番茄钟', hint: '专注时保持这个页面开着', linkLabel: '你的链接',
-    full: '房间已满，你仍可单人专注。', otherTab: '房间已在另一个标签页或设备打开。',
-    linkDevice: '连接其他设备', pairTitle: '在另一台设备上扫描',
-    pairHint: '用另一台设备的相机扫描二维码，或在那台设备打开本网站的 /pair 页面，输入下面的配对码。',
-    pairExpires: time => time + ' 后过期', pairExpired: '配对码已过期。', pairAgain: '重新产生', pairDone: '完成',
-    claimTitle: '连接到你的账号', claimHint: '输入另一台设备上显示的 8 位配对码。', claimSubmit: '连接',
-    claimFail: '配对码不正确或已过期。', claimBusy: '尝试次数太多，请 10 分钟后再试。',
-    linking: '正在连接…', accountError: '暂时连不上服务器，请稍后再试。',
-    busy: '服务器忙，请稍后再试。', copied: '已复制你的链接',
-    copyMyLink: '复制我的链接', ownTitle: '这是你的链接',
-    updateLater: '有新版本，专注结束后会自动更新。',
-    welcomeTitle: '欢迎来到 Nearo', solo: '先自己专注',
-    welcomeHint: '把你的链接发给朋友，朋友打开后你们就会在同一个房间。也可以先自己专注。',
-    myLook: '我的形象', lookAria: '选择你的形象', lookDone: '完成',
-    lookSlot: '形象', slot0: '本人', slot1: 'Wander',
-    lookPreset: '现成造型', black: '黑猫', white: '白猫', wander: 'Wander',
-    lookHair: '发型', buzz: '寸头', short: '短发', long: '长发', messy: '蓬松',
-    lookHairColour: '发色', hair0: '黑色头发', hair1: '深棕色头发', hair2: '棕色头发', hair3: '灰棕色头发', hair4: '金色头发', hair5: '紫色头发',
-    lookTop: '衣服', hoodie: '连帽衫', jacket: '外套',
-    lookShirt: '颜色', shirt0: '绿色衣服', shirt1: '紫色衣服', shirt2: '蓝色衣服', shirt3: '橘色衣服', shirt4: '黑色衣服', shirt5: '白色衣服', shirt6: '炭灰色衣服',
-    lookHood: '帽子', hoodUp: '戴上', hoodDown: '放下',
-    lookExtras: '配件', ears: '猫耳', headphones: '耳机', ribbons: '飘带', charm: '小猫吊饰',
-    view: '画面', viewAria: '画面设置', turnAria: '怎么转', turnLeft: '向左转', turnRight: '向右转', near: '近看',
-    turnStep: '一格一格转', turnSmooth: '顺滑地转', turnFour: '四个方向',
-    saving: '省电模式', savingHint: '省电模式：房间平时静止，有变化才更新。',
-    ownHint: '把这个链接发给朋友。朋友打开后，你们会进入只属于你们俩的房间，以后每次都是同一个。',
-    opening: '正在打开房间…',
-    copyBelow: '复制下方链接发给朋友', pipFail: '无法打开小窗。',
-    switchTo: 'EN', switchLabel: 'Switch to English',
-  },
-  en: {
-    title: 'Nearo', myRooms: 'My rooms', enter: 'Open', remove: 'Remove',
-    removeConfirm: name => 'Remove "' + name + '" from your list? It won\'t affect the other person.',
-    nobody: 'Nobody here', someone: 'Someone\'s here', roomName: 'Room name', roomN: n => 'Room ' + n,
-    pip: 'Mini window', invite: 'Copy my link', roomAria: 'Two-person room', reactMenu: 'Say hi to your friend',
-    wave: 'Wave', heart: 'Send a heart', drink: 'Take a sip', you: 'You', friend: 'Friend', myName: 'Your name',
-    youNamed: name => name + ' (you)', namedHere: name => name + ' is here',
-    statusAria: 'What you are doing', statusHere: 'Here', statusRest: 'Resting', statusEat: 'Eating', statusCook: 'Cooking', statusPhone: 'On the phone', statusLaptop: 'On the laptop', statusSleep: 'Off to bed', statusOut: 'Heading out',
-    minutes: n => n + ' min', hours: (h, m) => h + ' h' + (m ? ' ' + m + ' min' : ''),
-    focus: 'Focusing', break: 'On a break', phone: 'Stepped away',
-    youTag: '(you)', startEarly: 'Start focus now',
-    pet: 'Kitty', cat: 'Toast cat', capybara: 'Capybara', lookPet: 'Who keeps you company', petIdle: 'Keeping you company', petFocus: 'Napping beside you', petBreak: 'Playing with you', friendOffline: name => name + ' is offline', saidAt: (said, time) => ' · ' + said + ' · ' + time,
-    saidRest: 'said: resting', saidEat: 'said: eating', saidCook: 'said: cooking', saidPhone: 'said: on the phone', saidLaptop: 'said: on the laptop', saidSleep: 'said: off to bed', saidOut: 'said: heading out',
-    timerAria: 'Focus timer', remaining: 'Time left', start: 'Start focus', stop: 'End focus',
-    together: '🔗 Focusing together', pipNote: 'Showing in the mini window', pipBack: 'Bring back',
-    join: 'Join their timer', hint: 'Keep this page open while you focus', linkLabel: 'Your link',
-    full: 'This room is full. You can still focus on your own.', otherTab: 'This room is open in another tab or device.',
-    linkDevice: 'Link another device', pairTitle: 'Scan on your other device',
-    pairHint: 'Scan the QR code with your other device\'s camera, or open /pair on this site there and enter the code below.',
-    pairExpires: time => 'Expires in ' + time, pairExpired: 'This code has expired.', pairAgain: 'New code', pairDone: 'Done',
-    claimTitle: 'Link to your account', claimHint: 'Enter the 8-digit code shown on your other device.', claimSubmit: 'Link',
-    claimFail: 'That code is wrong or has expired.', claimBusy: 'Too many tries. Please wait 10 minutes.',
-    linking: 'Linking…', accountError: 'Can\'t reach the server right now. Please try again later.',
-    busy: 'The server is busy. Please try again later.', copied: 'Your link is copied',
-    copyMyLink: 'Copy my link', ownTitle: 'This is your link',
-    updateLater: 'A new version is ready. It will load when your focus ends.',
-    welcomeTitle: 'Welcome to Nearo', solo: 'Focus on my own first',
-    welcomeHint: 'Send your link to a friend. When they open it, you two share a room. You can also start focusing on your own.',
-    myLook: 'My look', lookAria: 'Choose your look', lookDone: 'Done',
-    lookSlot: 'Look', slot0: 'Me', slot1: 'Wander',
-    lookPreset: 'Start from', black: 'Black cat', white: 'White cat', wander: 'Wander',
-    lookHair: 'Hair', buzz: 'Buzz cut', short: 'Short', long: 'Long', messy: 'Messy',
-    lookHairColour: 'Hair colour', hair0: 'Black hair', hair1: 'Dark brown hair', hair2: 'Brown hair', hair3: 'Grey-brown hair', hair4: 'Blond hair', hair5: 'Purple hair',
-    lookTop: 'Clothes', hoodie: 'Hoodie', jacket: 'Jacket',
-    lookShirt: 'Colour', shirt0: 'Green shirt', shirt1: 'Purple shirt', shirt2: 'Blue shirt', shirt3: 'Orange shirt', shirt4: 'Black shirt', shirt5: 'White shirt', shirt6: 'Charcoal shirt',
-    lookHood: 'Hood', hoodUp: 'Up', hoodDown: 'Down',
-    lookExtras: 'Extras', ears: 'Cat ears', headphones: 'Headphones', ribbons: 'Ribbons', charm: 'Cat charm',
-    view: 'View', viewAria: 'View settings', turnAria: 'How the room turns', turnLeft: 'Turn left', turnRight: 'Turn right', near: 'Closer',
-    turnStep: 'Step by step', turnSmooth: 'Smooth', turnFour: 'Four directions',
-    saving: 'Save power', savingHint: 'Save power: the room stays still and updates only when something changes.',
-    ownHint: 'Send this link to a friend. When they open it, you two get a room of your own, and it is the same room every time.',
-    opening: 'Opening the room…',
-    copyBelow: 'Copy the link below and send it to your friend', pipFail: 'Couldn\'t open the mini window.',
-    switchTo: '中文', switchLabel: '切换到中文',
-  },
-};
 const langKey = 'body-doubling:lang';
 let lang;
 try { lang = localStorage.getItem(langKey); } catch {}
-if (!(lang in strings)) lang = /^zh\b/i.test(navigator.language ?? '') ? 'zh' : 'en';
+if (!Object.hasOwn(strings, lang ?? '')) lang = browserLanguage(navigator.language);
 const t = (key, ...args) => {
   const value = strings[lang][key];
   return typeof value === 'function' ? value(...args) : value;
@@ -111,13 +21,18 @@ try { myName = cleanName(localStorage.getItem(myNameKey)); } catch {}
 
 // Fill text marked with data-i18n / data-i18n-label in a document.
 function applyStatic(doc = document) {
-  doc.documentElement.lang = lang === 'zh' ? 'zh-Hans' : 'en';
+  doc.documentElement.lang = languages[lang][1];
   for (const el of doc.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   for (const el of doc.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(el.dataset.i18nLabel));
   for (const el of doc.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
-  for (const el of doc.querySelectorAll('.lang-toggle')) {
-    el.textContent = t('switchTo');
-    el.setAttribute('aria-label', t('switchLabel'));
+  for (const el of doc.querySelectorAll('.langs')) {
+    if (!el.children.length) el.append(...Object.entries(languages).map(([code, [name, tag]]) => {
+      const button = doc.createElement('button');
+      Object.assign(button, { type: 'button', className: 'subtle', lang: tag, textContent: name });
+      button.dataset.lang = code;
+      return button;
+    }));
+    for (const button of el.children) button.setAttribute('aria-pressed', String(button.dataset.lang === lang));
   }
 }
 
@@ -130,7 +45,8 @@ function setLang(next) {
 }
 
 document.addEventListener('click', event => {
-  if (event.target.closest?.('.lang-toggle')) setLang(lang === 'zh' ? 'en' : 'zh');
+  const next = event.target.closest?.('[data-lang]')?.dataset.lang;
+  if (next && next !== lang) setLang(next);
 });
 applyStatic();
 
@@ -169,6 +85,8 @@ function nextName(rooms) {
 const tokenKey = 'body-doubling:token';
 let token = null;
 try { token = localStorage.getItem(tokenKey); } catch {}
+// Another tab of this browser made or joined an account.
+addEventListener('storage', event => { if (event.key === tokenKey) token = event.newValue; });
 const roomStoreKey = path => 'body-doubling:' + path;
 
 // The identity this browser uses in a room, created on first need.
@@ -280,6 +198,34 @@ function storedLook() {
   try { return cleanSaved(JSON.parse(localStorage.getItem(lookKey))); } catch { return null; }
 }
 
+// Looks this device had before it joined another account. They wait in the look
+// editor, only on this device, until the person removes them.
+const keptLooksKey = 'body-doubling:kept-looks';
+function keptLooks() {
+  let kept;
+  try { kept = JSON.parse(localStorage.getItem(keptLooksKey)); } catch {}
+  return { told: kept?.told === true, looks: (Array.isArray(kept?.looks) ? kept.looks : []).map(cleanLook).filter(Boolean) };
+}
+function saveKeptLooks(kept) {
+  try {
+    if (kept.looks.length) localStorage.setItem(keptLooksKey, JSON.stringify(kept));
+    else localStorage.removeItem(keptLooksKey);
+  } catch {}
+}
+const sameLook = (a, b) => JSON.stringify(cleanLook(a)) === JSON.stringify(cleanLook(b));
+// Ready-made looks are always one tap away, so they are not worth keeping.
+function keepLooks(saved) {
+  const { looks } = keptLooks();
+  for (const look of [cleanLook(saved), saved.other]) {
+    if (look && ![...Object.values(presets), ...looks].some(known => sameLook(known, look))) looks.push(look);
+  }
+  saveKeptLooks({ told: false, looks });
+}
+function forgetSyncedLooks() {
+  const saved = storedLook(), kept = keptLooks();
+  saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !sameLook(look, saved) && !sameLook(look, saved?.other)) });
+}
+
 function pushLook(look) {
   if (token && look) quietly(api('/api/me/look', { method: 'PUT', body: look }));
 }
@@ -289,6 +235,7 @@ function pushName(name) {
 }
 
 // Pull the account's rooms and name; the account wins for rooms it knows.
+// Returns true once this browser holds what the account has.
 async function syncAccount() {
   if (!token) return;
   let data;
@@ -337,12 +284,35 @@ async function syncAccount() {
   } else if (myName) {
     pushName(myName);
   }
+  return true;
 }
 
 let accountsOn = false;
 const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
   .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); })
   .catch(() => {});
+
+// Gives this browser an account of its own, with everything it has so far. Two
+// tabs opened together must not make one each, so they take turns.
+async function ensureAccount() {
+  await configReady;
+  if (token || !accountsOn) return;
+  const create = async () => {
+    try { token = localStorage.getItem(tokenKey); } catch {}
+    if (token) return;
+    const everything = () => ({ name: myName, rooms: loadRooms().map(roomPayload), self: selfId(), look: storedLook() });
+    const sent = everything();
+    const response = await api('/api/account', { method: 'POST', body: sent, auth: false });
+    if (!response.ok) throw new Error(response.status);
+    setToken((await response.json()).token);
+    // Whatever changed while the account was being made.
+    const now = everything(), changed = key => JSON.stringify(now[key]) !== JSON.stringify(sent[key]);
+    if (changed('name')) pushName(now.name);
+    if (changed('look')) pushLook(now.look);
+    if (changed('rooms')) for (const room of loadRooms()) pushRoom(room);
+  };
+  await (navigator.locks ? navigator.locks.request('nearo-account', create) : create());
+}
 
 function showOnly(view) {
   for (const id of ['room-view', 'rooms-view', 'pair-view', 'link-view']) document.getElementById(id).hidden = id !== view;
@@ -361,11 +331,13 @@ async function showPairClaim() {
     submit.disabled = true;
     status.textContent = t('linking');
     try {
-      const rooms = loadRooms().map(roomPayload);
-      const response = await api('/api/pair/claim', { method: 'POST', body: { code, rooms }, auth: false });
+      const rooms = loadRooms().map(roomPayload), before = storedLook();
+      const response = await api('/api/pair/claim', { method: 'POST', body: { code, rooms, self: selfId() } });
       if (response.ok) {
+        // Kept first: the account's look replaces this device's as soon as it syncs.
+        if (before) keepLooks(before);
         setToken((await response.json()).token);
-        await syncAccount();
+        if (await syncAccount()) forgetSyncedLooks();
         location.replace('/?list');
         return;
       }
@@ -419,12 +391,7 @@ function setupLinkDevice() {
     message.textContent = t('linking');
     expiry.textContent = '';
     try {
-      if (!token) {
-        const rooms = loadRooms().map(roomPayload);
-        const response = await api('/api/account', { method: 'POST', body: { name: myName, rooms, self: selfId(), look: storedLook() }, auth: false });
-        if (!response.ok) throw new Error(response.status);
-        setToken((await response.json()).token);
-      }
+      await ensureAccount();
       const response = await api('/api/pair', { method: 'POST' });
       if (response.status === 401) setToken(null);
       if (!response.ok) throw new Error(response.status);
@@ -507,7 +474,11 @@ function stateFor(deadline, now) {
 
 // ---- Statuses: what someone is doing while no timer runs.
 const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
-const cleanStatus = value => (Object.hasOwn(statusLabels, value ?? '') ? value : 'here');
+// person: { status, custom } as sent by the server, or your own.
+function statusText({ status, custom }) {
+  const kind = cleanStatus(status, custom), own = kind === 'custom' && cleanCustom(custom);
+  return own ? { kind, emoji: own.emoji, words: own.words, text: own.words || own.emoji } : { kind, emoji: statuses[kind], words: '', text: t(statusLabels[kind]) };
+}
 
 function elapsed(ms) {
   const minutes = Math.floor(ms / 60_000);
@@ -541,12 +512,7 @@ if (/^\/f\/[a-f0-9]{16}$/.test(location.pathname)) {
   const say = key => { message.dataset.i18n = key; message.textContent = t(key); };
   say('opening');
   try {
-    const response = await fetch('/api/friend', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ self: selfId(), friend: location.pathname.slice(3) }),
-      signal: AbortSignal.timeout(8000),
-    });
+    const response = await api('/api/friend', { method: 'POST', body: { self: selfId(), friend: location.pathname.slice(3) } });
     if (!response.ok) throw new Error(response.status);
     const data = await response.json();
     if (data.code) location.replace('/r/' + data.code);
@@ -599,6 +565,7 @@ if (location.pathname === '/') {
 function showRoomList(rooms) {
   showOnly('rooms-view');
   setupLinkDevice();
+  if (rooms.length) ensureAccount().catch(() => {});
   const setTitle = () => { document.title = t('myRooms') + ' · ' + t('title'); };
   setTitle();
   const list = document.getElementById('room-list');
@@ -663,9 +630,9 @@ function showRoomList(rooms) {
         if (other.away && state === 'focus') text = t('phone');
         else {
           text = other.name ? t('namedHere', other.name) : t('someone');
-          const status = cleanStatus(other.status);
+          const status = statusText(other);
           if (state !== 'idle') text += ' · ' + t(state);
-          else if (status !== 'here') text += ' · ' + t(statusLabels[status]);
+          else if (status.kind !== 'here') text += ' · ' + status.text;
         }
         if (state === 'focus') remaining = clock(other.end - now);
       }
@@ -709,7 +676,7 @@ function showRoomList(rooms) {
 // A room keeps the name it was given automatically ("Room 3") until someone
 // renames it by hand; while it is automatic it follows the friend's name.
 // Rooms saved before the auto flag count as automatic if they look like "Room N".
-const isAutoName = room => room.auto ?? /^(房间|Room) \d+$/.test(room.name);
+const isAutoName = room => room.auto ?? /^(房间|房間|Room) \d+$/.test(room.name);
 let nameFromFriend = () => {};
 let lastFriendName = () => '';
 
@@ -723,7 +690,8 @@ let lastFriendName = () => '';
   room.last = Date.now();
   saveRooms(rooms);
   roomIdentity(room.path);
-  pushRoom(room);
+  // Pushed again even when another tab made the account: its list may not have this room yet.
+  ensureAccount().then(() => pushRoom(room), () => {}); // without an account: next time, then
   try { localStorage.setItem(lastRoomKey, location.pathname); } catch {}
 
   const nameInput = document.getElementById('room-name');
@@ -741,7 +709,7 @@ let lastFriendName = () => '';
   // The friend's name is remembered so it still shows while they are offline.
   // On a device that never saw them, an automatic room name is their name too.
   lastFriendName = () => room.friend
-    || (isAutoName(room) && !/^(房间|Room) \d+$/.test(room.name) ? room.name : '');
+    || (isAutoName(room) && !/^(房间|房間|Room) \d+$/.test(room.name) ? room.name : '');
   nameFromFriend = friendName => {
     if (friendName && friendName !== room.friend) {
       room.friend = friendName;
@@ -776,12 +744,13 @@ let lastFriendName = () => '';
 }
 
 const isPhone = matchMedia('(pointer: coarse)').matches;
-const byId = id => document.getElementById(id);
+const stage = document.getElementById('stage'); // kept: it moves into the mini window and back
+const byId = id => document.getElementById(id) ?? stage.querySelector('#' + id);
 const timer = byId('timer');
+const wall = byId('wall');
 const phase = byId('phase'); // kept: byId cannot find it while the stage is in the mini window
 const start = byId('start');
 const notice = byId('notice');
-const hint = byId('hint');
 const join = byId('join');
 const together = byId('together');
 const link = byId('link');
@@ -822,19 +791,13 @@ nearButton.addEventListener('click', () => changeView({ near: !viewSettings.near
 byId('turn-left').addEventListener('click', () => room.quarter(1));
 byId('turn-right').addEventListener('click', () => room.quarter(-1));
 byId('saving').addEventListener('click', () => changeView({ saving: !viewSettings.saving }));
-byId('view-panel').addEventListener('click', event => {
+byId('menu-panel').addEventListener('click', event => {
   const mode = event.target.closest('[data-turn]')?.dataset.turn;
   if (mode) changeView({ mode });
-});
-byId('view').addEventListener('click', () => {
-  const panel = byId('view-panel');
-  panel.hidden = !panel.hidden;
-  byId('view').setAttribute('aria-expanded', String(!panel.hidden));
 });
 showViewSettings();
 
 const bubbleFor = { focus: '📖', break: '☕', phone: '📱', away: '🚶' };
-const statusBubbles = { here: '🙂', rest: '🛋️', eat: '🍜', cook: '🍲', phone: '📱', laptop: '💻', sleep: '🌙', out: '🧳' };
 
 // Cached up front: these nodes move into the floating window and back.
 const seats = [0, 1].map(index => ({
@@ -843,20 +806,13 @@ const seats = [0, 1].map(index => ({
   name: byId('seat' + index + '-name'),
   status: byId('seat' + index + '-status'),
   left: byId('seat' + index + '-left'),
+  hit: byId('seat' + index + '-scene').querySelector('.hit'),
+  tag: byId('seat' + index + '-scene').querySelector('.bubble-name'),
   bubble: byId('seat' + index + '-scene').querySelector('.bubble-emoji'),
+  words: byId('seat' + index + '-scene').querySelector('.bubble-words'),
+  later: byId('seat' + index + '-scene').querySelector('.bubble-later'),
   sub: byId('seat' + index + '-sub'),
-  who: document.querySelector('.seat-' + index + ' .who'),
 }));
-const myNameLabel = document.querySelector('.my-name');
-
-// Your name is edited in place in your own caption, whichever seat that is.
-function placeMyName() {
-  const { who, name } = seats[seat];
-  if (myNameLabel.parentNode !== who) who.append(myNameLabel);
-  name.hidden = true;
-  seats[1 - seat].name.hidden = false;
-}
-
 function timeOfDay(date = new Date()) {
   const hour = date.getHours();
   if (hour >= 7 && hour < 17) return 'day';
@@ -865,51 +821,77 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
+const poses = { custom: 'sit', here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
 const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
-let left = null; // what the friend said when they left: { status, at, name }
+let gone = null; // what the friend said when they left: { status, custom, at, name }
 const shown = [null, null]; // per seat, for the room
 
 const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of their status
 
 function updateScene(lampOn) {
   const time = timeOfDay();
+  stage.dataset.time = time;
   room.show({ time, lampOn: lampOn || time !== 'day', seats: shown });
 }
 
+// person: { name, tag, state, status, time, later }. The tag is the short name over their head.
 // status matters only while idle: a running timer or break shows instead.
-function updateSeat(index, name, state, status, time = '') {
-  const { scene, name: nameEl, status: statusEl, left, bubble } = seats[index];
+function updateSeat(index, { name, tag, state, status, time = '', later = false }) {
+  const { scene, hit, name: nameEl, status: statusEl, left, bubble, words } = seats[index];
   const idle = state === 'idle';
-  const pose = idle && status === 'phone' ? 'phone' : state;
+  const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status === 'here', mood: idle && status === 'sleep' ? 'sleepy' : undefined };
-  setText(bubble, Date.now() < drinksUntil[index] ? '🥤' : idle ? statusBubbles[status] : bubbleFor[state]);
+  shown[index] = { pose: idle ? poses[status.kind] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
+  const drinking = Date.now() < drinksUntil[index];
+  setText(bubble, drinking ? '🥤' : idle ? status.emoji : bubbleFor[state]);
+  setText(seats[index].tag, tag);
+  setText(words, idle && !drinking ? status.words : '');
+  seats[index].later.hidden = !later;
+  const text = (idle ? status.text : t(state)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
-  setText(statusEl, t(idle ? statusLabels[status] : state));
+  setText(statusEl, text);
+  if (hit.ariaLabel !== name + ' · ' + text) hit.ariaLabel = name + ' · ' + text;
   seats[index].sub.hidden = true;
   seats[index].seat.classList.remove('is-pet');
   left.hidden = !time;
   setText(left, time);
+  return text;
 }
 
 // While the friend is away, your animal sits in their chair and follows your state.
 // If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, name, status, left: timeLeft, sub, seat: card } = seats[index];
+  const { scene, hit, name, tag, status, left, bubble, words, later, sub, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
-  const said = left?.status in saidLabels ? left.status : '';
+  const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
   if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
-  if (said) setText(seats[index].bubble, statusBubbles[said]);
   shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
-  setText(name, t(myPet() === 'cat' ? 'pet' : 'capybara'));
+  const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
+  setText(tag, offline);
+  setText(bubble, said ? plan.emoji : '');
+  setText(words, said ? plan.words : '');
+  later.hidden = true;
+  const petName = t(myPet() === 'cat' ? 'pet' : 'capybara');
+  setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
-  const away = friendName || (said && t('friend'));
   sub.hidden = !away;
-  if (away) setText(sub, t('friendOffline', away) + (said ? t('saidAt', t(saidLabels[said]), new Date(left.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : ''));
-  timeLeft.hidden = true;
+  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  if (away) setText(sub, text);
+  const label = petName + (said && ' · ' + text);
+  if (hit.ariaLabel !== label) hit.ariaLabel = label;
+  left.hidden = true;
+  return said ? text : undefined;
+}
+
+// Both in one corner of the room: lean the two name tags apart so neither is covered.
+function spreadTags() {
+  const [a, b] = seats.map(({ scene }) => ({ at: scene.getBoundingClientRect(), tag: scene.querySelector('.bubble') }));
+  const close = Math.abs(a.at.left - b.at.left) < (a.tag.offsetWidth + b.tag.offsetWidth) / 2 + 4
+    && Math.abs(a.at.top - b.at.top) < Math.max(a.tag.offsetHeight, b.tag.offsetHeight) + 4;
+  seats[0].scene.dataset.lean = !close ? '' : a.at.left <= b.at.left ? 'left' : 'right';
+  seats[1].scene.dataset.lean = !close ? '' : a.at.left <= b.at.left ? 'right' : 'left';
 }
 
 // In the room a new version waits while you focus or use the mini window.
@@ -920,48 +902,62 @@ function render() {
   const now = Date.now();
   const state = stateFor(end, now);
   if (waitingVersion) {
-    if (state !== 'focus' && !pipWindow) return reloadFor(waitingVersion);
+    if (state !== 'focus' && !pipWindow && !openSheet) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
-  // The clock shows only during a focus and its break; otherwise you are just together.
+  // The timer shows only during a focus and its break; otherwise you are just together.
+  stage.dataset.state = state;
   timer.hidden = state === 'idle';
+  wall.hidden = state !== 'idle';
   if (state !== 'idle') setText(timer, clock(state === 'focus' ? end - now : end + breakLength - now));
-  statusRow.hidden = state === 'focus';
+  else setText(wall, new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
   for (const button of statusButtons) {
     const pressed = String(state === 'idle' && button.dataset.status === myStatus.kind);
     if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
   }
   setText(phase, state === 'idle' ? '' : t(state));
   setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
-  placeMyName();
+  const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
+  setText(byId('now-emoji'), mine.emoji);
+  setText(byId('now-label'), mine.kind === 'custom' ? mine.words : mine.text);
   // Only you see how long. Time spent in a focus and its break does not count.
   const since = Math.max(myStatus.since, end ? end + breakLength : 0);
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
-  updateSeat(seat, myName ? t('youNamed', myName) : t('you'), state, myStatus.kind, myTime);
-  hint.hidden = !(isPhone && state === 'focus');
+  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), tag: t('you'), state, status: mine, time: myTime });
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' ? clock(friend.end - now) : '';
-  if (friendHere) updateSeat(1 - seat, cleanName(friend?.name) || lastFriendName() || t('friend'), friendState, cleanStatus(friend.status), friendLeft);
-  else updatePet(1 - seat, state, cleanName(friend?.name) || cleanName(left?.name) || lastFriendName());
+  const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
+  const friendText = friendHere
+    ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
+    : updatePet(1 - seat, state, friendName) ?? t('nobody');
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
+  showWhatYouSee(state, mine);
+  setText(plain.me, t('you'));
+  setText(plain.mine, mine.words && state === 'idle' ? mine.emoji + ' ' + myText : myText);
+  setText(plain.friend, friendName || t('friend'));
+  setText(plain.theirs, friendText + (friendLeft && ' · ' + friendLeft));
+  giveHeld(state);
   if (friend) nameFromFriend(cleanName(friend.name));
   applyLook(seat, myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
   const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
+  if (join.hidden && canJoin) stir(); // a chance to join is worth showing the buttons for
   join.hidden = !canJoin;
   if (canJoin) setText(byId('join-left'), friendLeft);
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
     && friend.end > now && Math.abs(friend.end - end) < 1000);
   updateWavable(friendHere && friend.online);
+  phase.hidden = !together.hidden;
   updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
+  spreadTags();
+  if (openCard >= 0) placeCard();
 }
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
 let lastReact = 0;
-const menu = byId('react-menu');
-let menuSeat = -1;
+const menu = byId('react-menu'), myMenu = byId('my-menu');
 
 // After a wave or heart, both buttons are disabled for 3 seconds so the
 // cooldown is visible instead of taps being silently ignored.
@@ -991,65 +987,64 @@ function playReaction(index, kind) {
 }
 
 function updateWavable(canWave) {
-  seats.forEach(({ seat: el }, index) => {
+  seats.forEach(({ seat: el, scene, hit }, index) => {
     const on = canWave && index === 1 - seat;
     if (el.classList.contains('wavable') === on) return;
     el.classList.toggle('wavable', on);
-    seats[index].scene.classList.toggle('wavable', on);
-    if (on) {
-      el.tabIndex = 0;
-      el.setAttribute('role', 'button');
-      el.setAttribute('aria-haspopup', 'menu');
-      el.setAttribute('data-i18n-label', 'reactMenu');
-      el.setAttribute('aria-label', t('reactMenu'));
-    } else {
-      if (menuSeat === index) closeMenu(false);
-      el.removeAttribute('tabindex');
-      el.removeAttribute('role');
-      el.removeAttribute('aria-haspopup');
-      el.removeAttribute('aria-label');
-      el.removeAttribute('data-i18n-label');
-    }
+    scene.classList.toggle('wavable', on);
+    if (on) hit.setAttribute('aria-haspopup', 'menu');
+    else hit.removeAttribute('aria-haspopup');
+    if (openCard === index) closeCard(false);
   });
 }
 
-function onOutside(event) {
-  // Taps on the seat itself are handled by its click toggle.
-  const spot = seats[menuSeat];
-  if (!spot?.seat.contains(event.target) && !spot?.scene.contains(event.target)) closeMenu(false);
+// ---- The small card over a person: who they are, what they do, and what you can do.
+let openCard = -1;
+
+function placeCard() {
+  const { seat: card, scene, hit } = seats[openCard], home = stage.getBoundingClientRect();
+  const body = hit.getBoundingClientRect(), tag = scene.querySelector('.bubble').getBoundingClientRect();
+  const top = (tag.height ? tag.top : body.top) - home.top - card.offsetHeight - 8, half = card.offsetWidth / 2 + 8;
+  card.style.left = Math.max(half, Math.min(home.width - half, body.left + body.width / 2 - home.left)) + 'px';
+  // No room above: go below, so the card never covers a face.
+  card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 8)) + 'px';
 }
 
-function openMenu(index) {
-  if (!seats[index].seat.classList.contains('wavable')) return;
-  seats[index].seat.append(menu);
-  menu.hidden = false;
-  menuSeat = index;
-  seats[index].seat.setAttribute('aria-expanded', 'true');
-  menu.ownerDocument.addEventListener('pointerdown', onOutside, true);
+function showCard(index) {
+  closeCard(false);
+  const { seat: card, hit } = seats[index];
+  if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
+  else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; }
+  openCard = index;
+  card.classList.add('open');
+  hit.setAttribute('aria-expanded', 'true');
+  placeCard();
   updateCooldown();
-  (menu.querySelector('button:not(:disabled)') ?? menu).focus();
+  if (index === seat) (myMenu.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
+  else if (!menu.hidden) (menu.querySelector('button:not(:disabled)') ?? menu).focus({ preventScroll: true });
 }
 
-function closeMenu(refocus) {
-  if (menuSeat < 0) return;
-  const el = seats[menuSeat].seat;
-  menu.ownerDocument.removeEventListener('pointerdown', onOutside, true);
-  menu.hidden = true;
-  el.removeAttribute('aria-expanded');
-  menuSeat = -1;
-  if (refocus) el.focus();
+function closeCard(refocus) {
+  if (openCard < 0) return;
+  const { seat: card, hit } = seats[openCard];
+  menu.hidden = myMenu.hidden = true;
+  card.classList.remove('open');
+  hit.setAttribute('aria-expanded', 'false');
+  openCard = -1;
+  if (refocus) hit.focus({ preventScroll: true });
 }
 
 function react(kind) {
-  const index = menuSeat;
-  closeMenu(true);
+  const index = openCard;
+  closeCard(true);
   if (index < 0 || !seats[index].seat.classList.contains('wavable')) return;
   const now = Date.now();
   if (now - lastReact < reactCooldown || ws?.readyState !== WebSocket.OPEN) return;
   lastReact = now;
   updateCooldown();
   ws.send(JSON.stringify({ react: kind }));
-  playReaction(seat, kind);
+  if (friendWaits(now)) showNotice('waitsForFriend');
+  else playReaction(seat, kind);
 }
 
 menu.addEventListener('click', event => {
@@ -1061,25 +1056,15 @@ menu.addEventListener('keydown', event => {
   event.stopPropagation();
   const items = [...menu.querySelectorAll('button')];
   const at = items.indexOf(event.target);
-  if (event.key === 'Escape') closeMenu(true);
+  if (event.key === 'Escape') closeCard(true);
   else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     event.preventDefault();
     items[(at + (event.key === 'ArrowRight' ? 1 : items.length - 1)) % items.length].focus();
   }
 });
 
-seats.forEach(({ seat: el, scene }, index) => {
-  const toggle = () => {
-    if (menuSeat === index) closeMenu(false);
-    else openMenu(index);
-  };
-  el.addEventListener('click', toggle);
-  scene.querySelector('.hit').addEventListener('click', toggle);
-  el.addEventListener('keydown', event => {
-    if (event.target !== el || (event.key !== 'Enter' && event.key !== ' ')) return;
-    event.preventDefault();
-    openMenu(index);
-  });
+seats.forEach(({ hit }, index) => {
+  hit.addEventListener('click', () => { if (openCard === index) closeCard(true); else showCard(index); });
 });
 
 let wakeLock = null;
@@ -1106,6 +1091,9 @@ function isAway() {
   return isPhone && document.hidden && end > Date.now();
 }
 
+// Their waves wait until their focus ends, because they asked for that.
+const friendWaits = now => Boolean(friend?.later) && stateFor(friend.end, now) === 'focus';
+
 function friendStateAt(now) {
   const state = stateFor(friend?.end, now);
   return friend?.away && state === 'focus' ? 'phone' : state;
@@ -1113,19 +1101,29 @@ function friendStateAt(now) {
 
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind }));
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later }));
 }
 
 // ---- Your own status. It stays until you change it, also after a reload.
+// custom: your own words and emoji, kept for next time while you do something else.
 const statusKey = 'body-doubling:status';
-const statusRow = byId('status-row');
+const statusRow = byId('status-row'), ownStatus = byId('own-status'), ownEmoji = byId('own-emoji'), ownWords = byId('own-words');
 const statusButtons = [...statusRow.querySelectorAll('button')];
-let myStatus = { kind: 'here', since: Date.now() };
+let myStatus = { kind: 'here', since: Date.now(), custom: null };
 try {
   const kept = JSON.parse(localStorage.getItem(statusKey));
-  if (Number.isSafeInteger(kept?.since) && !['sleep', 'out'].includes(kept.kind)) myStatus = // opening the page again means you are back
-    { kind: cleanStatus(kept.kind), since: Math.min(kept.since, Date.now()) };
+  if (Number.isSafeInteger(kept?.since)) myStatus = { kind: ['sleep', 'out'].includes(kept.kind) ? 'here' : cleanStatus(kept.kind, kept.custom), // opening the page again means you are back
+     since: Math.min(kept.since, Date.now()), custom: cleanCustom(kept.custom) };
 } catch {}
+function showOwnStatus() {
+  const { custom } = myStatus;
+  ownStatus.hidden = !custom;
+  if (!custom) return;
+  ownStatus.textContent = (custom.emoji + ' ' + custom.words).trim();
+  ownEmoji.value = custom.emoji;
+  ownWords.value = custom.words;
+}
+showOwnStatus();
 
 // A sip is a moment, not a status: you keep doing what you were doing.
 const drink = byId('drink');
@@ -1136,17 +1134,91 @@ drink.addEventListener('click', () => {
   playReaction(seat, 'drink');
 });
 
-statusRow.addEventListener('click', event => {
-  const kind = event.target.closest('button')?.dataset.status;
-  if (!kind) return;
-  const now = Date.now();
+function pickStatus(kind, custom = myStatus.custom) {
+  const now = Date.now(), same = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
   if (stateFor(end, now) === 'break') end = 0; // picking a status ends the break
-  else if (kind === myStatus.kind) return;
-  myStatus = { kind, since: now };
+  if (!same) myStatus = { kind, since: now, custom };
   try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+  showOwnStatus();
+  closeSheet();
   publish();
   render();
+}
+statusRow.addEventListener('click', event => {
+  const kind = event.target.closest('button')?.dataset.status;
+  if (kind) pickStatus(kind);
 });
+byId('status-panel').addEventListener('click', event => {
+  const emoji = event.target.closest('[data-emoji]')?.dataset.emoji;
+  if (emoji) ownEmoji.value = emoji;
+});
+byId('own-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const custom = cleanCustom({ emoji: ownEmoji.value, words: ownWords.value });
+  if (custom) pickStatus('custom', custom);
+  else ownWords.focus();
+});
+
+// ---- What you see: the room, the time, and whether waves wait until your focus ends.
+// Each status, and focusing, remembers its own choice. Only on this device.
+const seenKey = 'body-doubling:seen';
+let seenBy = {};
+try { seenBy = JSON.parse(localStorage.getItem(seenKey)) ?? {}; } catch {}
+const seen = kind => {
+  const kept = Object.hasOwn(seenBy, kind) ? seenBy[kind] : null;
+  return { room: kept?.room !== false, time: kept?.time !== false, later: kind === 'focus' && kept?.later !== false };
+};
+const seenKind = () => (stateFor(end, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
+const plain = { box: byId('plain'), me: byId('plain-me'), mine: byId('plain-mine'), friend: byId('plain-friend'), theirs: byId('plain-theirs') };
+const seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], laterRow = document.querySelector('[data-see=later]').parentNode;
+
+function showWhatYouSee(state, status) {
+  const now = seen(seenKind());
+  if (plain.box.hidden !== now.room) {
+    plain.box.hidden = now.room;
+    if (!now.room) closeCard(false);
+  }
+  stage.classList.toggle('no-room', !now.room); // hidden, the room also stops drawing
+  stage.classList.toggle('no-time', !now.time);
+  laterRow.hidden = state !== 'focus';
+  setText(seeTitle, t('seeing', state === 'focus' ? t('focusing') : status.text));
+  for (const button of seeButtons) button.setAttribute('aria-pressed', String(String(now[button.dataset.see]) === button.dataset.value));
+}
+function see(change) {
+  const kind = seenKind();
+  seenBy = { ...seenBy, [kind]: { ...seen(kind), ...change } };
+  try { localStorage.setItem(seenKey, JSON.stringify(seenBy)); } catch {}
+  publish();
+  render();
+}
+byId('view-panel').addEventListener('click', event => {
+  const { see: part, value } = event.target.closest('[data-see]')?.dataset ?? {};
+  if (part) see({ [part]: value === 'true' });
+});
+byId('all-off').addEventListener('click', () => see({ room: false, time: false, later: true }));
+byId('show-room').addEventListener('click', () => see({ room: true }));
+
+// Waves and hearts that arrived while you did not want to be disturbed. Kept in the
+// browser: a new version may reload the page the moment the focus ends.
+const heldKey = roomKey + ':held';
+let held = { wave: 0, heart: 0 };
+try {
+  const kept = JSON.parse(localStorage.getItem(heldKey));
+  for (const kind of ['wave', 'heart']) if (Number.isSafeInteger(kept?.[kind])) held[kind] = kept[kind];
+} catch {}
+function hold(kind) {
+  held[kind]++;
+  try { localStorage.setItem(heldKey, JSON.stringify(held)); } catch {}
+}
+function giveHeld(state) {
+  if (!(held.wave || held.heart) || (state === 'focus' && seen('focus').later)) return;
+  const { wave, heart } = held;
+  held = { wave: 0, heart: 0 };
+  try { localStorage.removeItem(heldKey); } catch {}
+  notify(t('held', wave, heart), 9000);
+  if (wave) playReaction(1 - seat, 'wave');
+  if (heart) playReaction(1 - seat, 'heart');
+}
 
 // ---- Looks. Kept in this browser; the one you wear is sent to the friend.
 // savedLooks is null until someone picks a look: their seat keeps its default until then.
@@ -1193,7 +1265,7 @@ const lookButtons = lookRows.flatMap(([part, label, choices]) => {
   row.dataset.i18nLabel = label;
   list.className = 'look-choices';
   row.append(title, list);
-  byId('look-done').before(row);
+  lookPanel.append(row);
   return choices.map(([value, text, colour]) => {
     const button = document.createElement('button');
     button.className = colour ? 'swatch' : 'subtle small';
@@ -1203,6 +1275,28 @@ const lookButtons = lookRows.flatMap(([part, label, choices]) => {
     return { button, part, value };
   });
 });
+// Looks this device had before joining the account. Tapping one swaps it with
+// the look being worn, so neither is lost.
+const keptRow = document.createElement('div');
+keptRow.className = 'look-row';
+keptRow.id = 'kept-looks';
+keptRow.setAttribute('role', 'group');
+keptRow.dataset.i18nLabel = 'lookKept';
+lookPanel.querySelector('.look-row').after(keptRow); // under the two looks
+function showKeptLooks() {
+  const { looks } = keptLooks();
+  keptRow.hidden = !looks.length;
+  const title = Object.assign(document.createElement('span'), { className: 'look-title', textContent: t('lookKept') });
+  const list = Object.assign(document.createElement('div'), { className: 'look-choices' });
+  list.append(...looks.map((look, i) => {
+    const button = Object.assign(document.createElement('button'), { className: 'subtle small', textContent: t('keptN', i + 1) });
+    button.dataset.kept = i;
+    return button;
+  }), Object.assign(document.createElement('button'), { className: 'subtle small', id: 'kept-remove', textContent: t('keptRemove') }));
+  keptRow.replaceChildren(title, list);
+}
+langListeners.push(showKeptLooks);
+showKeptLooks();
 applyStatic();
 
 const wearing = () => myLook ?? seatDefaults[seat].look;
@@ -1215,16 +1309,29 @@ function showLookChoice() {
     if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
   }
 }
-function dress(open) {
-  lookPanel.hidden = !open;
-  byId('look').setAttribute('aria-expanded', String(open));
-  document.querySelector('.room').classList.toggle('dressing', open);
-  room.changeSettings({ dressing: open ? seat : null });
+// The room comes close to you while you choose, and goes back afterwards.
+function dress(on) {
+  stage.classList.toggle('dressing', on);
+  room.changeSettings({ dressing: on ? seat : null });
   showLookChoice();
-  if (open) byId('scene').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
-byId('look').addEventListener('click', () => dress(lookPanel.hidden));
-byId('look-done').addEventListener('click', () => { dress(false); byId('look').focus(); });
+byId('look-done').addEventListener('click', () => closeSheet(true));
+keptRow.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const kept = keptLooks();
+  if (button.id === 'kept-remove') {
+    if (!confirm(t('keptConfirm'))) return;
+    saveKeptLooks({ ...kept, looks: [] });
+    showKeptLooks();
+    return byId('look-done').focus();
+  }
+  const i = Number(button.dataset.kept), look = kept.looks[i];
+  if (!look) return;
+  kept.looks[i] = cleanLook(wearing());
+  saveKeptLooks(kept);
+  wear({ ...look, slot: savedLooks?.slot ?? 0, other: savedLooks?.other ?? null });
+});
 lookPanel.addEventListener('click', event => {
   const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
   if (!choice) return;
@@ -1236,17 +1343,22 @@ lookPanel.addEventListener('click', event => {
   }
   const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
   const look = wearing();
-  if (part === 'slot') savedLooks = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
-  else if (part === 'preset') savedLooks = { ...presets[value], slot, other };
-  else if (part === 'extras') savedLooks = { ...look, extras: extras.filter(name => look.extras.includes(name) !== (name === value)), slot, other };
-  else savedLooks = { ...look, [part]: value, slot, other };
+  let next;
+  if (part === 'slot') next = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
+  else if (part === 'preset') next = { ...presets[value], slot, other };
+  else if (part === 'extras') next = { ...look, extras: extras.filter(name => look.extras.includes(name) !== (name === value)), slot, other };
+  else next = { ...look, [part]: value, slot, other };
+  wear(next);
+});
+function wear(next) {
+  savedLooks = next;
   myLook = cleanLook(savedLooks);
   try { localStorage.setItem(lookKey, JSON.stringify(savedLooks)); } catch {}
   pushLook(savedLooks);
   publish();
   render();
   showLookChoice();
-});
+}
 
 let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
 function connect() {
@@ -1267,16 +1379,19 @@ function connect() {
       if (Number.isSafeInteger(message.now)) clockOff = message.now - Date.now();
       if ((message.seat === 0 || message.seat === 1) && message.seat !== seat) {
         seat = message.seat;
-        if (!lookPanel.hidden) dress(true);
+        if (openSheet === lookPanel) dress(true);
+        closeCard(false);
       }
       const came = met && !friend?.online && message.friend?.online;
       met = true;
       friend = message.friend;
-      left = message.left ?? null;
+      gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
       render();
     } else if (message.type === 'react') {
-      playReaction(1 - seat, message.kind);
+      const { kind } = message;
+      if (kind in held && seenKind() === 'focus' && seen('focus').later) hold(kind);
+      else playReaction(1 - seat, kind);
     }
   });
   ws.addEventListener('close', event => {
@@ -1295,8 +1410,10 @@ function connect() {
 start.addEventListener('click', () => {
   const now = Date.now();
   end = end > now ? now : now + duration;
+  closeCard(false);
   publish();
   render();
+  if (isPhone && end > now) showNotice('hint');
 });
 
 join.addEventListener('click', () => {
@@ -1308,12 +1425,21 @@ join.addEventListener('click', () => {
 
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
-function showNotice(key) {
+// Short messages over the room. These stay until something else is said; the rest fade.
+const lasting = ['full', 'otherTab', 'busy', 'updateLater', 'copyBelow'];
+let noticeTimer = 0;
+function notify(text, ms = 4500) {
+  delete notice.dataset.i18n;
+  notice.textContent = text;
+  notice.classList.add('shown');
+  clearTimeout(noticeTimer);
+  if (ms) noticeTimer = setTimeout(() => notice.classList.remove('shown'), ms);
+}
+function showNotice(key, ms) {
+  notify(t(key), lasting.includes(key) ? 0 : ms);
   notice.dataset.i18n = key;
-  notice.textContent = t(key);
 }
 
-const stage = byId('stage');
 const stageHome = stage.parentNode;
 const stageNext = stage.nextSibling;
 const pipButton = byId('pip');
@@ -1321,7 +1447,8 @@ const pipNote = byId('pip-note');
 let pipWindow = null;
 
 function restoreStage() {
-  closeMenu(false);
+  closeCard(false);
+  closeSheet();
   stageHome.insertBefore(stage, stageNext);
   pipNote.hidden = true;
   pipButton.hidden = false;
@@ -1340,14 +1467,15 @@ async function openPip() {
   }
   win.document.title = t('title');
   win.document.body.className = 'mini';
-  closeMenu(false);
-  dress(false);
+  closeCard(false);
+  closeSheet();
   win.document.body.append(stage);
   pipWindow = win;
   room.moved();
   applyStatic(win.document);
   pipNote.hidden = false;
   pipButton.hidden = true;
+  stir();
   win.addEventListener('pagehide', restoreStage);
 }
 
@@ -1358,6 +1486,86 @@ if ('documentPictureInPicture' in window && !isPhone) {
   }));
   byId('pip-back').addEventListener('click', () => pipWindow?.close());
 }
+
+// ---- The controls hide by themselves. A tap brings them back, a tap on an empty
+// place puts them away at once, and dragging only turns the room.
+let openSheet = null, opener = null, calm = 0, press = null;
+const awake = () => stage.classList.contains('awake');
+const tapHintKey = 'body-doubling:knows-tap';
+
+function stir() {
+  stage.classList.add('awake');
+  clearTimeout(calm);
+  if (!window.keepControls) calm = setTimeout(() => { if (openSheet) stir(); else rest(); }, 5000); // keepControls: for tests
+}
+function rest() {
+  clearTimeout(calm);
+  closeCard(false);
+  closeSheet();
+  if (pipWindow) return; // the mini window always shows its few buttons
+  stage.classList.remove('awake');
+  try {
+    if (localStorage.getItem(tapHintKey)) return;
+    localStorage.setItem(tapHintKey, '1');
+  } catch {}
+  if (!notice.classList.contains('shown')) showNotice('tapHint');
+}
+
+function showSheet(name, from) {
+  const next = byId(name + '-panel');
+  closeCard(false);
+  closeSheet();
+  openSheet = next;
+  opener = from?.closest('.sheet, .seat') ? byId('menu') : from;
+  openSheet.hidden = false;
+  openSheet.scrollTop = 0;
+  stage.classList.add('sheeted');
+  opener?.setAttribute('aria-expanded', 'true');
+  if (openSheet === lookPanel) dress(true);
+  openSheet.focus({ preventScroll: true });
+}
+function closeSheet(refocus) {
+  if (!openSheet) return;
+  if (openSheet === lookPanel) dress(false);
+  openSheet.hidden = true;
+  openSheet = null;
+  stage.classList.remove('sheeted');
+  opener?.setAttribute('aria-expanded', 'false');
+  if (refocus) opener?.focus({ preventScroll: true });
+}
+
+stage.addEventListener('pointerdown', event => { press = { x: event.clientX, y: event.clientY }; }, true);
+stage.addEventListener('click', event => {
+  const slipped = event.detail && press && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 6;
+  if (slipped && event.target.closest('#scene')) return; // turning the room
+  const asleep = !awake();
+  stir();
+  if (!asleep) return;
+  event.stopPropagation(); // the first tap only brings the buttons back
+  event.preventDefault();
+}, true);
+stage.addEventListener('click', event => {
+  const { target } = event;
+  if (!target.isConnected || target.closest('.sheet button, .sheet input, .sheet label') && !target.closest('[data-close], [data-open]')) return;
+  if (target.closest('[data-close]')) return closeSheet(true);
+  const button = target.closest('[data-open]');
+  if (button) return openSheet === byId(button.dataset.open + '-panel') ? closeSheet(true) : showSheet(button.dataset.open, button);
+  if (!target.closest('button, .sheet, .seat, .bar')) rest();
+});
+stage.addEventListener('input', stir);
+// With a keyboard the buttons must be there to be reached.
+for (const place of [document, stage]) place.addEventListener('keydown', event => {
+  if (byId('room-view').hidden) return;
+  stir();
+  if (event.key !== 'Escape') return;
+  if (openCard >= 0) closeCard(true);
+  else closeSheet(true);
+});
+// iPhones lay the keyboard over the page: lift the panels above it.
+window.visualViewport?.addEventListener('resize', () => {
+  const { height, offsetTop, scale } = visualViewport;
+  stage.style.setProperty('--keyboard', scale > 1.01 ? '0px' : Math.max(0, Math.round(innerHeight - height - offsetTop)) + 'px');
+});
 
 document.addEventListener('visibilitychange', () => {
   publish();
@@ -1373,5 +1581,13 @@ langListeners.push(() => {
   render();
 });
 render();
+stir();
+{
+  const kept = keptLooks();
+  if (kept.looks.length && !kept.told) {
+    showNotice('keptTold', 12_000);
+    saveKeptLooks({ ...kept, told: true });
+  }
+}
 setInterval(render, 250);
 connect();
