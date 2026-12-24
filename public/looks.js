@@ -36,8 +36,35 @@ export function cleanLook(look) {
   };
 }
 
-// What is saved: the look being worn, which of the two saved looks that is, and the other one.
+// Up to four outfits. Each knows where it came from, which is its name until its owner types one.
+export const MOST_OUTFITS = 4;
+export const NAME_LENGTH = 12;
+const sources = ['me', ...Object.keys(presets)];
+export function cleanOutfit(outfit, from = 'me') {
+  const look = cleanLook(outfit);
+  return look && {
+    ...look,
+    from: sources.includes(outfit.from) ? outfit.from : from,
+    name: typeof outfit.name === 'string' ? [...outfit.name.replace(/\p{C}/gu, '').trim()].slice(0, NAME_LENGTH).join('') : '',
+  };
+}
+
+// What is saved: the look being worn, all outfits, and which of them (slot) is the one worn.
+// Before there were outfits it was the look, a slot (0 yourself, 1 Wander) and the other look.
 export function cleanSaved(saved) {
   const look = cleanLook(saved);
-  return look && { ...look, slot: saved.slot === 1 ? 1 : 0, other: cleanLook(saved.other) };
+  if (!look) return null;
+  let outfits, slot = 0;
+  if (Array.isArray(saved.outfits)) {
+    const kept = saved.outfits.slice(0, MOST_OUTFITS).map((outfit, i) => ({ outfit: cleanOutfit(outfit), worn: i === saved.slot })).filter(({ outfit }) => outfit);
+    outfits = kept.map(({ outfit }) => outfit);
+    slot = Math.max(0, kept.findIndex(({ worn }) => worn));
+  } else {
+    const second = saved.slot === 1, worn = cleanOutfit({ ...look, from: second ? 'wander' : 'me' });
+    const other = cleanOutfit(cleanLook(saved.other) ?? (second ? null : presets.wander), second ? 'me' : 'wander');
+    outfits = second ? [other, worn].filter(Boolean) : [worn, other];
+    slot = outfits.indexOf(worn);
+  }
+  outfits[slot] = { from: 'me', name: '', ...outfits[slot], ...look };
+  return { ...look, slot, outfits };
 }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { cleanLook } from '../public/looks.js';
-import { launch, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until, pickLook } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run account tests';
@@ -61,8 +61,8 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   const room = await open(one, roomPath());
   await roomReady(room);
   await openPanel(room, 'look');
-  await room.click('#look-panel [data-hair=long]');
-  await room.click('[data-shirt="2"]');
+  await pickLook(room, 'hair', 'long');
+  await pickLook(room, 'shirt', '2');
   await room.close();
   await link(one, two);
 
@@ -78,8 +78,8 @@ test('a linked device takes the account\'s look and personal link', { skip }, as
   assert.equal(await seatLook(page, await ownSeat(page)), 'long #7fa6c9');
   // The page closes right after the change: the save has to outlive it (keepalive).
   await openPanel(page, 'look');
-  await page.click('#look-panel [data-hair=short]');
-  await page.click('[data-shirt="3"]');
+  await pickLook(page, 'hair', 'short');
+  await pickLook(page, 'shirt', '3');
   await page.close();
   const token = await (await open(one, '/?list')).evaluate(() => localStorage.getItem('body-doubling:token'));
   const saved = async () => (await (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json()).look;
@@ -158,8 +158,8 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
 
   await openPanel(page, 'look');
   await holdFirst('/api/me/look', async () => {
-    await page.click('[data-shirt="1"]');
-    await page.click('[data-shirt="3"]');
+    await pickLook(page, 'shirt', '1');
+    await pickLook(page, 'shirt', '3');
   });
   assert.equal((await account()).look.shirt, 3);
 
@@ -181,7 +181,7 @@ test('when saves arrive out of order, the last change wins', { skip }, async () 
   const other = await open(two, path);
   await roomReady(other);
   await openPanel(other, 'look');
-  await other.click('[data-shirt="0"]');
+  await pickLook(other, 'shirt', '0');
   for (let i = 0; i < 40 && (await account()).look.shirt !== 0; i++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal((await account()).look.shirt, 0);
 });
@@ -229,8 +229,8 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   const mine = await open(one, roomPath());
   await roomReady(mine);
   await openPanel(mine, 'look');
-  await mine.click('#look-panel [data-hair=long]');
-  await mine.click('[data-shirt="2"]');
+  await pickLook(mine, 'hair', 'long');
+  await pickLook(mine, 'shirt', '2');
   await until(mine, 'an account', () => localStorage.getItem('body-doubling:token'));
   await mine.close();
 
@@ -238,8 +238,8 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   let other = await open(two, ownRoom);
   await roomReady(other);
   await openPanel(other, 'look');
-  await other.click('#look-panel [data-hair=short]');
-  await other.click('[data-shirt="3"]');
+  await pickLook(other, 'hair', 'short');
+  await pickLook(other, 'shirt', '3');
   await until(other, 'an account', () => localStorage.getItem('body-doubling:token'));
   const oldSelf = await get(other, 'self');
   await other.close();
@@ -256,10 +256,11 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   assert.notEqual(newSelf, oldSelf);
   assert.equal(await seatLook(other, await ownSeat(other)), 'long #7fa6c9', 'wears the account\'s look');
   await openPanel(other, 'look');
+  await other.click('[data-do=new]');
   await other.click('[data-kept="0"]');
   assert.equal(await seatLook(other, await ownSeat(other)), 'short #e0a066', 'the device\'s look comes back');
   await other.screenshot({ path: 'test-output/kept-look.png' });
-  await other.click('[data-kept="0"]');
+  await other.click('[data-outfit="0"]');
   assert.equal(await seatLook(other, await ownSeat(other)), 'long #7fa6c9', 'and the account\'s was not lost');
   assert.equal(await other.evaluate(p => JSON.parse(localStorage.getItem('body-doubling:rooms')).some(room => room.path === p), ownRoom), true);
 
