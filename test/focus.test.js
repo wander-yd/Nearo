@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { cleanRhythm, cleanTurn, fitsHour, restAfter, stateOf, stopAt, turnFor } from '../public/turns.js';
+import { cleanRhythm, cleanTurn, fitsHour, noTurn, quiet, restAfter, stateOf, stopAt, turnFor } from '../public/turns.js';
 import { launch, newUser, output, panelStill, roomPath, roomReady, shiftTurn, sleep, startFocus, startServer, toBreak, until } from './helpers.js';
 
 const minute = 60_000;
@@ -37,7 +37,7 @@ test('following the hour, the break is at the same time for everyone', () => {
 
 test('turns and rhythms from storage or the network are checked', () => {
   const now = Date.now();
-  assert.deepEqual(cleanTurn({ end: now }, now), { end: now, up: 0, rest: 5 * minute }, 'as an older page sends it');
+  assert.deepEqual(cleanTurn({ end: now }, now), { end: now, up: 0, rest: 5 * minute, from: 0 }, 'as an older page sends it');
   assert.equal(cleanTurn({ end: now + 200 * minute }, now), null);
   assert.equal(cleanTurn({ end: 'x' }, now), null);
   assert.equal(cleanTurn({ end: now, rest: 1e12 }, now).rest, 5 * minute);
@@ -47,6 +47,20 @@ test('turns and rhythms from storage or the network are checked', () => {
   assert.deepEqual([10, 25, 40, 90].map(n => restAfter(n * minute) / minute), [5, 5, 8, 10]);
   const turn = { end: now, up: 0, rest: 10 * minute };
   assert.deepEqual([-1, 9 * minute, 10 * minute].map(ms => stateOf(turn, now + ms)), ['focus', 'break', 'idle']);
+});
+
+test('the music stops for short pauses and for the break', () => {
+  const start = 1e12, at = (turn, minutes, how = {}) => quiet(turn, start + minutes * minute, { breaks: true, small: true, every: 14, stop: 1, ...how });
+  const fifty = turnFor([50, 10], start, false), silent = (turn, how) => Array.from({ length: 60 }, (_, m) => m).filter(m => at(turn, m, how).until);
+  assert.deepEqual(silent(fifty), [14, 29, 44, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59]);
+  assert.deepEqual(silent(fifty, { breaks: false }), [14, 29, 44]);
+  assert.deepEqual(silent(fifty, { small: false }), [50, 51, 52, 53, 54, 55, 56, 57, 58, 59]);
+  assert.deepEqual(silent(turnFor([30, 5], start, false)), [14, 30, 31, 32, 33, 34], 'no pause right before the break');
+  assert.equal(at(fifty, 14.5).until, start + 15 * minute);
+  assert.equal(at(fifty, 15).next, start + 29 * minute);
+  assert.deepEqual(silent({ ...fifty, from: 0 }, { breaks: false }), [], 'nobody said when it began');
+  assert.deepEqual(silent(turnFor([0, 0], start), {}).slice(0, 3), [14, 29, 44]);
+  assert.deepEqual(at(noTurn, 14), { until: 0, next: 0 });
 });
 
 test('a longer rhythm reaches the friend, who can focus along', async () => {
