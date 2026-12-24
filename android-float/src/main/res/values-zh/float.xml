@@ -1,0 +1,22 @@
+<resources>
+  <string name="float_start">浮動</string>
+  <string name="float_stop">關閉</string>
+  <string name="float_allow">允許顯示在其他 app 上</string>
+  <string name="float_battery">電池：無限制</string>
+  <string name="float_on">Nearo 正在浮動</string>
+  <string name="float_touch">恢復可以點</string>
+  <string name="float_live">即時 3D</string>
+  <string name="float_saver">省電</string>
+  <string name="float_floor">沒有牆</string>
+  <string name="float_cabin">整間小屋</string>
+  <string name="float_duo">兩個人</string>
+  <string name="float_focus">專注</string>
+  <string name="float_rest">休息</string>
+  <string name="float_eat">吃飯</string>
+  <string name="float_away">Ebby 不在</string>
+  <string name="float_size">大小</string>
+  <string name="float_opacity">透明度</string>
+  <string name="float_through">點穿</string>
+  <string name="float_left">向左轉</string>
+  <string name="float_right">向右轉</string>
+</resources>

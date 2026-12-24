@@ -1,0 +1,22 @@
+<resources>
+  <string name="float_start">Float</string>
+  <string name="float_stop">Close</string>
+  <string name="float_allow">Allow over other apps</string>
+  <string name="float_battery">Battery: no limits</string>
+  <string name="float_on">Nearo is floating</string>
+  <string name="float_touch">Touchable again</string>
+  <string name="float_live">Live 3D</string>
+  <string name="float_saver">Power saving</string>
+  <string name="float_floor">No walls</string>
+  <string name="float_cabin">Cabin</string>
+  <string name="float_duo">Just us</string>
+  <string name="float_focus">Focus</string>
+  <string name="float_rest">Rest</string>
+  <string name="float_eat">Eat</string>
+  <string name="float_away">Ebby away</string>
+  <string name="float_size">Size</string>
+  <string name="float_opacity">Opacity</string>
+  <string name="float_through">Tap through</string>
+  <string name="float_left">Turn left</string>
+  <string name="float_right">Turn right</string>
+</resources>
