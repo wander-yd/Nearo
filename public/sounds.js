@@ -34,6 +34,9 @@ const alerts = { end: 'end-bowl', back: 'back-bowl', wave: 'wave-wood', heart: '
 const actions = { walk: 'steps-soft', sit: 'sit-chair', drink: ['drink-tea', 'drink-gulp'], cook: 'cook-pot', page: 'ear-page-turn' };
 const SWITCH = 'kit-click-rocker-soft';
 
+// The two halves of the player, each with its own volume and pause.
+const parts = ['music', 'room'];
+
 const share = value => typeof value === 'number' && value >= 0 && value <= 1;
 function cleanMix(mix) {
   if (!mix || typeof mix !== 'object') return null;
@@ -46,7 +49,7 @@ function cleanMix(mix) {
 }
 export function cleanSounds(kept) {
   return {
-    volume: share(kept?.volume) ? kept.volume : .7,
+    volume: Object.fromEntries(parts.map(part => [part, [kept?.volume?.[part], kept?.volume].find(share) ?? .7])), // it was one number for both
     alerts: kept?.alerts === true,
     actions: kept?.actions === true,
     song: songs.includes(kept?.song) ? kept.song : null,
@@ -57,16 +60,21 @@ export function cleanSounds(kept) {
 
 // changed: called whenever the panel should be drawn again.
 export function createSounds(changed = () => {}) {
-  let set, playing = false, focusing = false, turn = 0;
+  let set, focusing = false, turn = 0;
   try { set = JSON.parse(localStorage.getItem(key)); } catch {}
   set = cleanSounds(set);
   // A new version reloads the page by itself; what was playing goes on.
-  try { playing = sessionStorage.getItem(playingKey) === '1'; } catch {}
+  const playing = { music: false, room: false };
+  try {
+    const kept = sessionStorage.getItem(playingKey) ?? '';
+    for (const part of parts) playing[part] = kept === '1' || kept.includes(part); // '1': kept by a version with one pause for both
+  } catch {}
+  playing.music &&= Boolean(set.song);
+  playing.room &&= set.calm.on.length > 0 || Boolean(set.focus?.on.length);
   const keep = () => {
     try {
       localStorage.setItem(key, JSON.stringify(set));
-      if (playing) sessionStorage.setItem(playingKey, '1');
-      else sessionStorage.removeItem(playingKey);
+      sessionStorage.setItem(playingKey, parts.filter(part => playing[part]).join());
     } catch {}
   };
   const mix = () => (focusing && set.focus) || set.calm;
@@ -76,15 +84,20 @@ export function createSounds(changed = () => {}) {
   const fileOf = kind => mix().file[kind] ?? kinds[kind][0];
 
   // ---- The player.
-  let context = null, master, sleep = 0;
+  let context = null, sleep = 0;
+  const volumes = {}; // music and room, and one for the alerts
+  // Alerts follow the louder one, so turning only the rain or the music down does not hide them.
+  const loudness = () => ({ ...set.volume, alerts: Math.max(...Object.values(set.volume)) });
   const loaded = new Map(), live = new Set(), beds = new Map();
   function wake() {
     if (!context) {
       try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch {} // iPhone: play along with other apps
       context = new AudioContext();
-      master = context.createGain();
-      master.gain.value = set.volume;
-      master.connect(context.destination);
+      for (const [part, volume] of Object.entries(loudness())) {
+        volumes[part] = context.createGain();
+        volumes[part].gain.value = volume;
+        volumes[part].connect(context.destination);
+      }
     }
     clearTimeout(sleep);
     return context.resume();
@@ -105,12 +118,12 @@ export function createSounds(changed = () => {}) {
     }
     return loaded.get(file);
   }
-  // Plays a file; ended is called when it is over by itself or could not be played.
-  function play(file, { level = 1, ended = () => {}, alert = false } = {}) {
+  // Plays a file; part: whose volume it follows; ended is called when it is over by itself or could not be played.
+  function play(file, { part, level = 1, ended = () => {} }) {
     const loop = loops[file], ready = wake(), gain = context.createGain(), sources = [];
     let over = false;
     const sound = {
-      alert,
+      alert: part === 'alerts',
       level: value => gain.gain.setTargetAtTime(value, context.currentTime, .1),
       stop() {
         if (over) return;
@@ -129,7 +142,7 @@ export function createSounds(changed = () => {}) {
     };
     sound.file = file;
     live.add(sound);
-    gain.connect(master);
+    gain.connect(volumes[part]);
     // Before the first tap on the page a browser plays nothing. A loop waits for
     // that; a short sound would come too late, so it is dropped.
     ready.catch(() => {});
@@ -157,6 +170,7 @@ export function createSounds(changed = () => {}) {
     const bed = { file, level };
     beds.set(name, bed);
     bed.sound = play(file, {
+      part: name === 'song' ? 'music' : 'room',
       level,
       ended(failed) { // writing, typing and purring pause for a moment, then go on
         setTimeout(() => { if (beds.get(name) === bed) lay(name, file, bed.level); }, failed ? 15_000 : name === 'cat' ? 400 : 2500);
@@ -165,10 +179,8 @@ export function createSounds(changed = () => {}) {
   }
   function sync() {
     const wanted = new Map();
-    if (playing) {
-      for (const kind of mix().on) wanted.set(kind, [fileOf(kind), levelOf(kind) * 1.4]);
-      if (set.song) wanted.set('song', [set.song, 1]);
-    }
+    if (playing.room) for (const kind of mix().on) wanted.set(kind, [fileOf(kind), levelOf(kind) * 1.4]);
+    if (playing.music && set.song) wanted.set('song', [set.song, 1]);
     for (const [name, bed] of beds) {
       if (wanted.get(name)?.[0] === bed.file) continue;
       beds.delete(name);
@@ -191,22 +203,21 @@ export function createSounds(changed = () => {}) {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && live.size) context.suspend().then(() => context.resume()).catch(() => {});
   });
-  if (playing) sync();
+  if (playing.music || playing.room) sync();
 
   return {
     // What the panel shows.
     state: () => ({
-      playing, focusing, song: set.song, volume: set.volume, alerts: set.alerts, actions: set.actions,
+      playing: { ...playing }, focusing, song: set.song, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
     toggle(kind) {
       const on = mix().on.includes(kind);
-      if (on && !playing) playing = true; // it was only paused
+      if (on && !playing.room) playing.room = true; // it was only paused
       else {
         const own = ownMix();
         own.on = on ? own.on.filter(name => name !== kind) : [...own.on, kind];
-        if (!on) playing = true;
-        else if (!own.on.length && !set.song) playing = false;
+        playing.room = own.on.length > 0;
       }
       update();
     },
@@ -215,36 +226,38 @@ export function createSounds(changed = () => {}) {
       const own = ownMix();
       for (const [part, value] of Object.entries(change)) own[part][kind] = value;
       if (!own.on.includes(kind)) own.on.push(kind);
-      playing = true;
+      playing.room = true;
       update();
     },
     pickSong(song) {
-      const off = song === set.song && playing;
-      set.song = off ? null : song;
-      playing = !off || mix().on.length > 0;
-      play(SWITCH);
+      playing.music = song !== set.song || !playing.music; // the one that plays is only paused
+      set.song = song;
+      play(SWITCH, { part: 'music' });
       update();
     },
     skip(step) {
       const at = songs.indexOf(set.song);
       set.song = songs[at < 0 ? (step > 0 ? 0 : songs.length - 1) : (at + step + songs.length) % songs.length];
-      playing = true;
+      playing.music = true;
       update();
     },
-    pause() {
-      playing = !playing;
-      if (playing && !set.song && !mix().on.length) ownMix().on.push('fire'); // nothing chosen yet
+    // part: 'music' or 'room'.
+    pause(part) {
+      playing[part] = !playing[part];
+      // Nothing chosen yet.
+      if (part === 'music') set.song ??= songs[0];
+      else if (playing.room && !mix().on.length) ownMix().on.push('fire');
       update();
     },
-    setVolume(volume) {
-      set.volume = volume;
-      master?.gain.setTargetAtTime(volume, context.currentTime, .05);
+    setVolume(part, volume) {
+      set.volume[part] = volume;
+      if (context) for (const [name, value] of Object.entries(loudness())) volumes[name].gain.setTargetAtTime(value, context.currentTime, .05);
       keep();
     },
     // which: 'alerts' or 'actions'. Turning one on lets you hear an example.
     allow(which) {
       set[which] = !set[which];
-      if (set[which]) play(which === 'alerts' ? alerts.wave : actions.page);
+      if (set[which]) which === 'alerts' ? play(alerts.wave, { part: 'alerts' }) : play(actions.page, { part: 'room' });
       keep();
       changed();
     },
@@ -254,12 +267,12 @@ export function createSounds(changed = () => {}) {
       sync();
     },
     // Something to notice. During a focus app.js decides whether it may be heard.
-    alert(name) { if (set.alerts) play(alerts[name], { alert: true }); },
+    alert(name) { if (set.alerts) play(alerts[name], { part: 'alerts' }); },
     // Someone does something in the room. Never during a focus. Returns { stop }.
     action(name) {
       if (!set.actions || focusing) return null;
       const files = [actions[name]].flat();
-      return play(files[turn++ % files.length], { level: .8 });
+      return play(files[turn++ % files.length], { part: 'room', level: .8 });
     },
     ringing: () => [...live].some(sound => sound.alert),
   };
