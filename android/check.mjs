@@ -27,6 +27,9 @@ async function until(label, check, timeout = 60_000) {
 const onTop = () => /topResumedActivity.*app\.nearo/.test(shell('dumpsys activity activities'));
 const appVersion = () => /versionCode=(\d+)/.exec(shell('dumpsys package app.nearo'))[1];
 
+// How far the page starts below the top of the screen; measured once, with no keyboard open.
+let top = 0;
+
 // Talks to the page inside the app through its debugging socket.
 async function connect() {
   const pid = await until('the app to run', () => shell('pidof app.nearo').trim());
@@ -52,9 +55,10 @@ async function connect() {
     return result.value;
   };
   const tap = async selector => {
-    const { x, y } = await run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const { x, y } = await run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: (r.x + r.width / 2) * devicePixelRatio, y: (r.y + r.height / 2) * devicePixelRatio + ${top} }; })()`);
+    // A real finger, so that keyboard focus and "was this a tap?" are real too.
+    shell(`input tap ${Math.round(x)} ${Math.round(y)}`);
+    await sleep(700);
   };
   return { run, tap, close: () => socket.close() };
 }
@@ -76,6 +80,10 @@ try {
   page = await connect();
   await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
   await sleep(1500);
+  const navigation = Number(/type=navigationBars[^\n]*?frame=\[0,(\d+)\]/.exec(shell('dumpsys window'))[1]);
+  top = navigation - Math.round(await page.run('innerHeight * devicePixelRatio'));
+  console.log('page starts at', top, 'of', navigation);
+  assert.ok(top >= 0 && top < 200, 'a sensible top: ' + top);
   shot('1-code');
   say('starts without any browser on the phone, at the 8-digit code');
 
@@ -87,6 +95,8 @@ try {
   const { code } = await (await fetch(server.url + '/api/pair', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })).json();
   await page.tap('#pair-input');
   shell('input text ' + code);
+  await until('the typed code', () => page.run(`document.getElementById('pair-input').value.replace(/\\D/g, '').length === 8`), 10_000);
+  shot('1-typing');
   await page.tap('#pair-submit');
   await until('the linked room list', () => page.run(`location.search === '?list' && document.querySelectorAll('#room-list li').length > 0`));
   say('linking with the code works');
