@@ -8,9 +8,9 @@ import WebSocket from 'ws';
 import { copyApp, output, roomPath, sleep, startServer } from '../test/helpers.js';
 
 const [first, second] = process.argv.slice(2);
-const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1e8 });
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1e8, timeout: 60_000 });
 const shell = command => adb('shell', command);
-const shot = name => writeFileSync(join(output, 'android-' + name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8 }));
+const shot = name => writeFileSync(join(output, 'android-' + name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8, timeout: 30_000 }));
 const say = text => console.log('ok - ' + text);
 // The rest still runs when one part fails, so one run shows every problem.
 const failures = [];
@@ -34,7 +34,7 @@ let top = 0;
 async function connect() {
   const pid = await until('the app to run', () => shell('pidof app.nearo').trim());
   adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + pid);
-  const target = await until('the page', async () => (await (await fetch('http://localhost:9333/json')).json()).find(item => item.type === 'page'));
+  const target = await until('the page', async () => (await (await fetch('http://localhost:9333/json', { signal: AbortSignal.timeout(5000) })).json()).find(item => item.type === 'page'));
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.on('open', resolve); socket.on('error', reject); });
   let id = 0;
@@ -47,6 +47,7 @@ async function connect() {
       message.error ? reject(new Error(message.error.message)) : resolve(message.result);
     };
     socket.on('message', listen);
+    setTimeout(() => { socket.off('message', listen); reject(new Error('no answer from the page')); }, 15_000).unref();
     socket.send(JSON.stringify({ id: own, method, params }));
   });
   const run = async expression => {
@@ -169,10 +170,12 @@ try {
   await page.run(`(() => { const k = 'body-doubling:' + location.pathname, v = JSON.parse(localStorage.getItem(k)); v.end = 0; localStorage.setItem(k, JSON.stringify(v)); location.reload(); })()`);
   await until('the new site', () => page.run(`document.querySelector('meta[name=nearo-version]').content === ${JSON.stringify(version)}`), 120_000);
   say('a changed site shows without reinstalling');
+  console.log('timer now:', await page.run(`localStorage.getItem('body-doubling:' + location.pathname) + ' at ' + Date.now()`));
   page.close();
   shell('am force-stop app.nearo');
   shell('am start -W -n app.nearo/.MainActivity');
   await sleep(8000);
+  console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
   assert.equal(appVersion(), '1', 'nothing is installed while Nearo is on screen');
   shell('input keyevent 3'); // home
   await until('version 2', () => appVersion() === '2', 40_000);
@@ -190,7 +193,7 @@ try {
   console.log(error.stack);
   try { shot('failed'); } catch {}
   try { console.log('page:', await page.run(`location.href + ' | ' + document.body.innerText.slice(0, 600)`)); } catch {}
-  try { console.log(adb('logcat', '-d', '-t', '300')); } catch {}
+  try { console.log(adb('logcat', '-d').split('\n').filter(line => /nearo|PackageInstaller|AndroidRuntime/i.test(line)).slice(-120).join('\n')); } catch {}
   throw error;
 } finally {
   page?.close();
