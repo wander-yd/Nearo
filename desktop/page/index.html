@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>Nearo</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+#room { position: absolute; inset: 0; display: grid; place-items: center; }
+canvas { display: block; image-rendering: pixelated; }
+i { position: absolute; pointer-events: none; }
+</style>
+<div id="room"><canvas></canvas><i id="seat0-scene"></i><i id="seat1-scene"></i></div>
+<script>
+// What the program asked for: ?look=cabin|floor|duo &state=… &saver=1. Read before the room is built.
+const asked = new URLSearchParams(location.search);
+window.desk = { look: asked.get('look') || 'floor', state: asked.get('state') || 'focus', saver: asked.get('saver') === '1', version: asked.get('v') || '1' };
+document.documentElement.style.opacity = asked.get('opacity') || 1;
+desk.angle = Number(localStorage.getItem('angle-' + desk.look)) || (desk.look === 'duo' ? Math.PI / 2 : Math.PI / 4);
+window.roomForce = 'live';
+</script>
+<script type="module" src="/desk.js"></script></html>
