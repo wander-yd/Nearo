@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
+import { cleanJpeg } from './jpeg.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 
@@ -34,6 +35,7 @@ const sources = Object.entries({
   '/looks.js': ['looks.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
   '/album.js': ['album.js', 'text/javascript'],
+  '/photos.js': ['photos.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
   '/sounds.js': ['sounds.js', 'text/javascript'],
@@ -140,6 +142,25 @@ function readJson(request, response, limit = 8192) {
   });
 }
 
+// Resolves to the body as bytes, or undefined after replying with an error.
+function readBytes(request, response, limit) {
+  return new Promise(resolve => {
+    const chunks = [];
+    let size = 0;
+    request.on('data', chunk => {
+      if (size > limit) return;
+      size += chunk.length;
+      if (size <= limit) return chunks.push(chunk);
+      reply(response, 413);
+      request.destroy();
+      resolve(undefined);
+    });
+    request.on('end', () => { if (size <= limit) resolve(Buffer.concat(chunks)); });
+    request.on('error', () => resolve(undefined));
+    request.on('close', () => resolve(undefined)); // the phone lost its connection halfway
+  });
+}
+
 const cleanRoomName = value => cleanName(typeof value === 'string' ? value : '').slice(0, 30);
 
 // Rooms as sent by a browser; anything malformed is dropped.
@@ -231,6 +252,17 @@ async function inviteFrom(code) {
   if (!from) overLimit(...wrongInvites);
   return from;
 }
+
+// Photos are deleted a day after the last one came. When the server slept through
+// that, they go at the next start; nothing older than a day is ever handed out.
+const maxPhoto = 1_500_000;
+let expiry = 0;
+function expirePhotos() {
+  clearTimeout(expiry);
+  expiry = setTimeout(() => db.dropOldPhotos().catch(() => {}), 24 * 60 * 60_000 + 60_000);
+  expiry.unref();
+}
+if (db.enabled) db.dropOldPhotos().then(expirePhotos, () => {});
 
 // Tells both people and answers the one who agreed.
 function paired(response, { problem, room, people }) {
@@ -419,6 +451,36 @@ async function handleApi(request, response, path) {
     await db.refuseAsk(account, asked[1]);
     return reply(response, 204);
   }
+  if (path === '/api/photos') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, { photos: await db.photos(account) });
+  }
+  const photo = /^\/api\/photos\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(path)?.[1];
+  if (photo) {
+    if (method === 'GET') {
+      const data = await db.photo(account, photo);
+      if (!data) return reply(response, 404);
+      response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return response.end(data);
+    }
+    if (method === 'PUT') {
+      if (overLimit('photo ' + account, 60, 60 * 60_000)) return reply(response, 429);
+      const body = await readBytes(request, response, maxPhoto);
+      if (body === undefined) return;
+      const data = cleanJpeg(body);
+      if (!data) return reply(response, 400);
+      const result = await db.addPhoto(account, photo, data);
+      if (result !== 'ok') return reply(response, 409, { problem: result });
+      expirePhotos();
+    } else if (method === 'POST') { // seen, and maybe a heart or a wave
+      const data = await readJson(request, response);
+      if (data === undefined) return;
+      if (!await db.answerPhoto(account, photo, { heart: data?.heart === true, wave: data?.wave === true })) return reply(response, 404);
+    } else if (method === 'DELETE') await db.removePhoto(account, photo);
+    else return reply(response, 405);
+    tell([account, await db.partnerOf(account)], 'photos');
+    return reply(response, 204);
+  }
   if (path === '/api/me/name') {
     if (method !== 'PUT') return reply(response, 405);
     const data = await readJson(request, response);
@@ -605,11 +667,12 @@ function closeRoom(code, reason, words, matches = () => true) {
 }
 
 // Their open pages look up what changed.
-function tellPairing(accounts) {
+function tell(accounts, type) {
   for (const room of rooms.values()) {
-    for (const person of room.values()) if (person.ws && accounts.includes(person.account)) send(person.ws, { type: 'pairing' });
+    for (const person of room.values()) if (person.ws && person.account && accounts.includes(person.account)) send(person.ws, { type });
   }
 }
+const tellPairing = accounts => tell(accounts, 'pairing');
 
 // account is null without one; closed is true for a home.
 function join(ws, code, id, phone, account, closed) {
