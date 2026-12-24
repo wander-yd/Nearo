@@ -22,9 +22,11 @@ export function cap(size, detail, rough, roll, keep) {
   g.setAttribute('position', new T.Float32BufferAttribute(out, 3));
   return g;
 }
-// Loose hair, with an opening for the face. pixels.js draws the fringe edge.
+// Loose hair, with an opening for the face that closes towards the ears, so no skin shows at the
+// temples from the side. pixels.js draws the fringe edge.
+const temple = (x, z) => .5 - Math.max(0, Math.atan2(Math.abs(x), z) - .8) * 1.45;
 export const looseCap = (short, roll, size = 1.03, rough = .07) => cap(size, 3, rough, roll, (x, y, z) => (z > .12
-  ? y >= (short ? .48 + .06 * Math.sin(x * 9) : .5) || Math.abs(x) >= .93
+  ? y >= Math.min(short ? .48 + .06 * Math.sin(x * 9) : .5, temple(x, z))
   : y >= (short ? -.45 : -.6)));
 
 // ---- hair. lock(x, y, z, length, width, tiltX, tiltZ, name): one pointed strand on the head.

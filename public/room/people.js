@@ -70,7 +70,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   const face = new T.IcosahedronGeometry(.93, 3);
   face.scale(1.02, .9, .94);
   part(face, SKIN, [0, HEAD, 0], 'head', head, { keepNormals: true });
-  for (const s of [-1, 1]) part(new T.IcosahedronGeometry(.17, 0), SKIN, [s * .95, HEAD - .12, 0], 'ear' + s, head);
+  if (look.hair === 'buzz') for (const s of [-1, 1]) part(new T.IcosahedronGeometry(.17, 0), SKIN, [s * .95, HEAD - .12, 0], 'ear' + s, head); // longer hair covers them
   const lock = (x, y, z, length, width, tiltX, tiltZ, name = 'hair', colour = hair) => {
     const g = new T.ConeGeometry(width, length, 5);
     g.scale(1, 1, .55);
