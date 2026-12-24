@@ -103,7 +103,14 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     if (pictures) { if (!drawPictures(a, enlarge)) return false; } else {
       live.draw({ angle: a, near: near(), around: around(), width: W / enlarge, height: H / enlarge, rough, shadows });
       fit(live.canvas.width, live.canvas.height, enlarge);
+      ink.clearRect(0, 0, picture.width, picture.height);
       ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);
+    }
+    if (now.light < 1) { // the lamp turned down: only the cabin gets darker, not the sky around it
+      ink.globalCompositeOperation = 'source-atop';
+      ink.fillStyle = `rgba(10, 8, 26, ${(.62 * (1 - now.light)).toFixed(3)})`;
+      ink.fillRect(0, 0, picture.width, picture.height);
+      ink.globalCompositeOperation = 'source-over';
     }
     const size = enlarge / dpr, looking = camera(a, near(), around());
     tops.forEach((top, i) => {

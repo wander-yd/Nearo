@@ -1,10 +1,11 @@
 // Pairing two accounts, their shared home and the old rooms. Needs Postgres:
 // set TEST_DATABASE_URL, otherwise these tests are skipped.
 import { after, before, test } from 'node:test';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { launch, newUser, openPanel, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, output, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run pairing tests';
@@ -79,7 +80,8 @@ test('from the first visit to a shared home and back', { skip }, async () => {
   assert.ok(await a.isHidden('#pairing-panel'), 'the invitation to pair opens by itself only once');
   await openPanel(a, 'menu');
   assert.equal(await a.textContent('#pairing'), '还没有配对');
-  assert.ok(await a.isHidden('#room-name'), 'a home needs no name');
+  assert.equal(await a.getAttribute('#room-name-row', 'hidden'), '', 'a home needs no name');
+  await a.screenshot({ path: join(output, 'menu-home.png') });
   await a.click('#pairing');
   await a.click('#pairing-body >> text=邀请对方');
   const code = (await a.textContent('#invite-code')).replace(/\D/g, '');

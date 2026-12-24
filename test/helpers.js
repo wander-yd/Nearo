@@ -114,13 +114,20 @@ export async function until(page, label, fn, arg, timeout = 8000) {
 export const roomReady = page => until(page, 'the room to start', () =>
   !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== '');
 
-// Opens a panel of the room page the way a person does: 'status', 'view', 'sound', 'menu', 'look' or 'album'.
+// Opens a panel of the room page the way a person does: 'status', 'view', 'sound', 'menu', or one
+// that opens from the menu.
 export async function openPanel(page, name) {
   if (await page.isVisible('#' + name + '-panel')) return;
   await closePanel(page);
-  if (name === 'look' || name === 'album') await page.click('#menu');
-  await page.click({ status: '#now', view: '#view', sound: '#sound', menu: '#menu', look: '#look', album: '#album-entry' }[name]);
+  const button = { status: '#now', view: '#view', sound: '#sound', menu: '#menu' }[name];
+  if (!button) await page.click('#menu');
+  await page.click(button ?? `#menu-panel [data-open=${name}]`);
+  await panelStill(page);
 }
+// Lets an opening panel finish its slide: a click on something that still moves can end up on its neighbour.
+export const panelStill = page => page.evaluate(() => {
+  for (const slide of document.getAnimations()) if (['up', 'across'].includes(slide.animationName)) slide.finish();
+});
 export async function closePanel(page) {
   const close = page.locator('.sheet:visible :is([data-close], #look-done)');
   if (await close.count()) await close.click();
@@ -132,7 +139,7 @@ export async function pickStatus(page, kind) {
 
 // Sets the name a person shows to their friend.
 export async function setMyName(page, name) {
-  await openPanel(page, 'menu');
+  await openPanel(page, 'me');
   await page.fill('#my-name', name);
   await page.press('#my-name', 'Enter');
   await closePanel(page);

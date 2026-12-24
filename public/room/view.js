@@ -9,7 +9,7 @@ import { atDesk, camera, seats, spotFor, spots, CAT, FULL, SHEET } from './place
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
 export const canvas = document.createElement('canvas');
-const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: false });
+const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: true });
 renderer.outputColorSpace = T.LinearSRGBColorSpace;
 renderer.setPixelRatio(1);
 renderer.setClearColor(0, 0);
@@ -159,13 +159,10 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   pixels.draw(scene, view3, detail.value, level === 2 && plain);
 }
 
-const SKY = { day: '#cfe3ee', evening: '#7a4f66', night: '#0d1230' };
-export const skyColour = time => SKY[time];
 export function setLight(time, lampOn) {
   light(time, lampOn);
   paint.time.value = ['night', 'evening', 'day'].indexOf(time);
   paint.lampOn.value = lampOn;
-  pixels.show.uniforms.bg.value.setFromColor(new T.Color(SKY[time]));
 }
 
 // ---- finds a way of drawing that really shows a picture on this device:

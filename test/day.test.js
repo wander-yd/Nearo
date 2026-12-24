@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { catchUp, cleanSpans, midnight, totals } from '../public/day.js';
 import { onRings } from '../public/day-wheel.js';
-import { launch, newUser, openPanel, output, pickStatus, roomPath, roomReady, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, output, panelStill, pickStatus, roomPath, roomReady, startServer, until } from './helpers.js';
 
 const minute = 60_000, hour = 60 * minute;
 const start = midnight(Date.now(), 9); // nine in the morning
@@ -66,6 +66,7 @@ test('the clock on the wall opens your day, and nothing about it leaves the brow
   await until(page, 'the clock on the wall', () => !document.querySelector('[data-object=clock]').hidden, undefined, 20_000);
   await page.click('[data-object=clock]');
   await page.waitForSelector('#day-panel:visible');
+  await panelStill(page);
   const rows = () => page.$$eval('.day-list li', items => items.map(item => item.innerText.replace(/\s+/g, ' ').trim()));
   assert.deepEqual(await rows(), ['📖 专注 25 分钟', '🛋️ 休息 5 分钟', '🍜 吃东西 22 分钟']);
   await page.locator('.day-piece').nth(1).click();

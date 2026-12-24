@@ -1179,7 +1179,9 @@ function hearTime(state, now) {
 const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing });
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
-  byId('saving').setAttribute('aria-pressed', String(viewSettings.saving));
+  setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
+  byId('saving').setAttribute('aria-checked', String(viewSettings.saving));
+  stage.toggleAttribute('data-saving', viewSettings.saving);
   nearButton.setAttribute('aria-pressed', String(viewSettings.near));
 }
 function changeView(next) {
@@ -1192,7 +1194,7 @@ nearButton.addEventListener('click', () => changeView({ near: !viewSettings.near
 byId('turn-left').addEventListener('click', () => room.quarter(1));
 byId('turn-right').addEventListener('click', () => room.quarter(-1));
 byId('saving').addEventListener('click', () => changeView({ saving: !viewSettings.saving }));
-byId('menu-panel').addEventListener('click', event => {
+byId('turn-panel').addEventListener('click', event => {
   const mode = event.target.closest('[data-turn]')?.dataset.turn;
   if (mode) changeView({ mode });
 });
@@ -1214,7 +1216,33 @@ const seats = [0, 1].map(index => ({
   later: byId('seat' + index + '-scene').querySelector('.bubble-later'),
   sub: byId('seat' + index + '-sub'),
 }));
+// ---- The light, weather and time of day outside. Only on this device.
+const airKey = 'body-doubling:air';
+const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'] };
+const air = { light: 100, weather: 'clear', time: 'auto' };
+try {
+  const kept = JSON.parse(localStorage.getItem(airKey));
+  if (kept?.light >= 0 && kept.light <= 100) air.light = Number(kept.light);
+  for (const part of ['weather', 'time']) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
+} catch {}
+const airButtons = [...stage.querySelectorAll('[data-weather], .seg [data-time]')], lightInput = byId('light');
+function showAir() {
+  lightInput.value = air.light;
+  lightInput.style.setProperty('--at', air.light + '%');
+  for (const button of airButtons) button.setAttribute('aria-pressed', String(button.dataset.weather ? button.dataset.weather === air.weather : button.dataset.time === air.time));
+}
+function changeAir(next) {
+  Object.assign(air, next);
+  try { localStorage.setItem(airKey, JSON.stringify(air)); } catch {}
+  showAir();
+  render();
+}
+lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.value) }));
+for (const button of airButtons) button.addEventListener('click', () => changeAir(button.dataset.weather ? { weather: button.dataset.weather } : { time: button.dataset.time }));
+showAir();
+
 function timeOfDay(date = new Date()) {
+  if (air.time !== 'auto') return air.time;
   const hour = date.getHours();
   if (hour >= 7 && hour < 17) return 'day';
   if (hour >= 17 && hour < 19) return 'evening';
@@ -1232,9 +1260,10 @@ const drinksUntil = [0, 0]; // while someone takes a sip, it shows instead of th
 function updateScene(lampOn) {
   const time = timeOfDay();
   stage.dataset.time = time;
+  stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: lampOn || time !== 'day', seats: shown });
+  room.show({ time, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
@@ -1340,6 +1369,9 @@ function render() {
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
+  setText(byId('me-name'), myName || t('you'));
+  setText(byId('me-sub'), friendHere ? t('withFriend', friendName || t('friend')) : t('alone'));
+  setText(byId('lang-value'), languages[lang][0]);
   setText(plain.me, t('you'));
   setText(plain.mine, mine.words && state === 'idle' ? mine.emoji + ' ' + myText : myText);
   setText(plain.friend, friendName || t('friend'));
@@ -1527,7 +1559,12 @@ function showOwnStatus() {
   const { custom } = myStatus;
   ownStatus.hidden = !custom;
   if (!custom) return;
-  ownStatus.textContent = (custom.emoji + ' ' + custom.words).trim();
+  const face = document.createElement('span'), words = document.createElement('span');
+  face.textContent = custom.emoji;
+  face.ariaHidden = 'true';
+  words.className = 'label';
+  words.textContent = custom.words;
+  ownStatus.replaceChildren(face, words);
   ownEmoji.value = custom.emoji;
   ownWords.value = custom.words;
 }
@@ -1578,7 +1615,7 @@ const seen = kind => {
 };
 const seenKind = () => (stateFor(end, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
 const plain = { box: byId('plain'), me: byId('plain-me'), mine: byId('plain-mine'), friend: byId('plain-friend'), theirs: byId('plain-theirs') };
-const seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], laterRow = document.querySelector('[data-see=later]').parentNode;
+const seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], reactButton = document.querySelector('[data-see=now]'), reactText = byId('see-react');
 
 function showWhatYouSee(state, status) {
   const now = seen(seenKind());
@@ -1588,9 +1625,10 @@ function showWhatYouSee(state, status) {
   }
   stage.classList.toggle('no-room', !now.room); // hidden, the room also stops drawing
   stage.classList.toggle('no-time', !now.time);
-  laterRow.hidden = state !== 'focus';
+  reactButton.hidden = state !== 'focus';
+  setText(reactText, t(now.later ? 'reactAfter' : 'reactNow'));
   setText(seeTitle, t('seeing', state === 'focus' ? t('focusing') : status.text));
-  for (const button of seeButtons) button.setAttribute('aria-pressed', String(String(now[button.dataset.see]) === button.dataset.value));
+  for (const button of seeButtons) button.setAttribute('aria-pressed', String(button.dataset.see === 'now' ? !now.later : now[button.dataset.see]));
 }
 function see(change) {
   const kind = seenKind();
@@ -1600,8 +1638,10 @@ function see(change) {
   render();
 }
 byId('view-panel').addEventListener('click', event => {
-  const { see: part, value } = event.target.closest('[data-see]')?.dataset ?? {};
-  if (part) see({ [part]: value === 'true' });
+  const button = event.target.closest('[data-see]'), part = button?.dataset.see;
+  if (!part) return;
+  const on = button.getAttribute('aria-pressed') !== 'true';
+  see(part === 'now' ? { later: !on } : { [part]: on });
 });
 byId('all-off').addEventListener('click', () => see({ room: false, time: false, later: true }));
 byId('show-room').addEventListener('click', () => see({ room: true }));
@@ -1876,7 +1916,7 @@ function sayPairing(key) {
 }
 function drawPairing() {
   const pair = pairing?.pair, asks = pairing?.asks ?? [];
-  setText(byId('pairing'), pair ? t('pairedWith', partnerName()) : t('notPaired'));
+  setText(byId('pairing-now'), pair ? t('pairedWith', partnerName()) : t('notPaired'));
   const el = (tag, text, props) => Object.assign(document.createElement(tag), { textContent: text }, props);
   const button = (key, action, look = 'subtle') => {
     const made = el('button', t(key), { className: look + ' wide' });
@@ -2102,6 +2142,8 @@ function showSheet(name, from) {
   if (openSheet === lookPanel) dress(true);
   if (openSheet === dayPanel) dayWheel.draw();
   if (name === 'album') showAlbum();
+  stage.classList.toggle('airing', name === 'view');
+  stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
 }
 function closeSheet(refocus) {
@@ -2109,7 +2151,7 @@ function closeSheet(refocus) {
   if (openSheet === lookPanel) dress(false);
   openSheet.hidden = true;
   openSheet = null;
-  stage.classList.remove('sheeted');
+  stage.classList.remove('sheeted', 'airing');
   opener?.setAttribute('aria-expanded', 'false');
   if (refocus) opener?.focus({ preventScroll: true });
 }
@@ -2182,6 +2224,7 @@ document.addEventListener('visibilitychange', () => {
 });
 document.title = t('title');
 langListeners.push(() => {
+  showViewSettings();
   document.title = t('title');
   if (pipWindow) {
     pipWindow.document.title = t('title');

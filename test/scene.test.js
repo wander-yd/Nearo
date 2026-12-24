@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
-import { launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
+import { closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
 
 let server, plain, withGl;
 
@@ -112,6 +112,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   assert.ok(await colours(page) > 30);
   await openPanel(page, 'menu');
   await page.click('#saving');
+  await closePanel(page);
   await sleep(1500);
   const before = await drawn(page), first = await look(page);
   await sleep(1500);
@@ -124,10 +125,11 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await sleep(1000);
   assert.notEqual(await look(page), turned, 'closer');
   await page.screenshot({ path: join(output, 'room-live-near.png') });
+  await openPanel(page, 'turn');
   await page.click('[data-turn=four]');
   await page.reload();
   await until(page, 'settings kept', () => document.querySelector('[data-turn=four]').getAttribute('aria-pressed') === 'true'
-    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-pressed') === 'true');
+    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-checked') === 'true');
   assert.deepEqual(page.errors, []);
 });
 
@@ -208,6 +210,8 @@ test('without 3D the room shows stored pictures, which still turn', async () => 
   const page = await open(plain, 'pictures');
   assert.equal(await page.getAttribute('#scene', 'data-kind'), 'pictures');
   assert.ok(await colours(page) > 30);
+  const corner = await page.evaluate(() => document.querySelector('#scene canvas').getContext('2d').getImageData(0, 0, 1, 1).data[3]);
+  assert.equal(corner, 0, 'the sky outside is not part of the picture');
   const first = await look(page);
   await page.click('#turn-right');
   await sleep(900);

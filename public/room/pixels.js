@@ -119,7 +119,7 @@ void main(){
 }`;
 
 const SHOW = HEAD + `
-uniform sampler2D tPix;uniform ivec2 size;uniform vec3 bg;out vec4 o;
+uniform sampler2D tPix;uniform ivec2 size;out vec4 o;
 vec4 g(ivec2 p){return F(tPix,clamp(p,ivec2(0),size-1));}
 float same(vec4 a,vec4 b){return dot(abs(a.rgb-b.rgb),vec3(1))<.002&&(a.a>0.)==(b.a>0.)?1.:0.;}
 void main(){
@@ -131,7 +131,7 @@ void main(){
     if(same(n0,c)+same(n1,c)+same(n2,c)+same(n3,c)<.5){
       float a=same(n0,n1)+same(n0,n2)+same(n0,n3),b=same(n1,n2)+same(n1,n3);
       if(a>.5&&a>=b)c=n0;else if(b>.5)c=n1;else if(same(n2,n3)>.5)c=n2;}}
-  o=vec4(c.a>0.?c.rgb:bg,1.);
+  o=c.a>0.?vec4(c.rgb,1.):vec4(0.);
 }`;
 
 export const FACE = 64;
@@ -148,7 +148,7 @@ export class Pixels {
     this.vote = m(VOTE, { tCol: null, tInfo: null, K: 4 });
     this.pick = m(PICK, { tIn: null, K: 2 });
     this.paint = m(PAINT, { tCol: null, tInfo: null, tFace: this.tFace, size: [1, 1], time: 0, lampOn: false, uS: 1, uFace: new Int32Array(8), uOrg: new Int32Array(4), uFringe: new T.Vector2(1, 1), uHair: [new T.Vector3(), new T.Vector3()] });
-    this.show = m(SHOW, { tPix: null, size: [1, 1], bg: new T.Vector3() });
+    this.show = m(SHOW, { tPix: null, size: [1, 1] });
   }
   target(w, h, count, depth) { return new T.WebGLRenderTarget(w, h, { count, depthBuffer: depth, minFilter: T.NearestFilter, magFilter: T.NearestFilter, generateMipmaps: false }); }
   resize(w, h) {
