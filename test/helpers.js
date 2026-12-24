@@ -123,7 +123,7 @@ export async function openPanel(page, name) {
   const button = { status: '#now', view: '#view', sound: '#sound', menu: '#menu' }[name];
   if (!button) {
     await page.click('#menu');
-    const through = { look: 'me', lang: 'settings', turn: 'settings', account: 'settings' }[name];
+    const through = { look: 'me', lang: 'settings', turn: 'settings', graphics: 'settings', account: 'settings' }[name];
     if (through) await page.click(`#menu-panel [data-open=${through}]`);
     await page.click(`.sheet:visible [data-open=${name}]:visible`);
   } else await page.click(button);

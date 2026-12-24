@@ -110,7 +110,7 @@ if (saver) {
   await drawAllSides();
 } else {
   const { createRoom } = await import('/room/room.js');
-  room = createRoom(wrap, { mode: 'step', near: false, saving: false, dressing: null }, { name: 'desk' });
+  room = createRoom(wrap, { mode: 'step', near: false, dressing: null }, { name: 'desk' });
   const first = scene();
   await arrange(first.seats);
   room.show(first);

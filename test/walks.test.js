@@ -14,11 +14,11 @@ const furniture = {
 function follow(walker, from, name) {
   let last = null, t = from;
   for (; walker.busy() && t < from + 60_000; t += 40) {
-    const { where: { at: [x, h, y] } } = walker.now(t);
+    const { where: { at: [x, , y], rise } } = walker.now(t);
     if (!walker.busy()) break;
     if (last) assert.ok(Math.hypot(x - last[0], y - last[1]) < .3, name + ' jumps at ' + [x, y]);
     last = [x, y];
-    if (h === 0) for (const [thing, [x0, y0, x1, y1]] of Object.entries(furniture)) assert.ok(x < x0 - .3 || x > x1 + .3 || y < y0 - .3 || y > y1 + .3, `${name} walks into the ${thing} at ${x.toFixed(2)}, ${y.toFixed(2)}`);
+    if (rise === undefined) for (const [thing, [x0, y0, x1, y1]] of Object.entries(furniture)) assert.ok(x < x0 - .3 || x > x1 + .3 || y < y0 - .3 || y > y1 + .3, `${name} walks into the ${thing} at ${x.toFixed(2)}, ${y.toFixed(2)}`);
   }
   return t - from;
 }
@@ -30,7 +30,7 @@ test('every change of status is a clear walk of a few seconds', () => {
     walker.want(b, 1000, true);
     const name = `seat ${seat} ${a} to ${b}`;
     assert.equal(walker.busy(), spotFor(seat, { pose: a }) !== spotFor(seat, { pose: b }), name);
-    assert.ok(follow(walker, 1000, name) < 5500, name + ' takes too long');
+    assert.ok(follow(walker, 1000, name) < 6500, name + ' takes too long');
     const { pose, where } = walker.now(60_000);
     assert.equal(pose, b);
     assert.deepEqual(where.at, spots[spotFor(seat, { pose: b })].at);

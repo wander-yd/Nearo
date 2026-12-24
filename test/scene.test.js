@@ -145,8 +145,10 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   const page = await open(withGl, 'live');
   assert.equal(await page.getAttribute('#scene', 'data-kind'), 'live');
   assert.ok(await colours(page) > 30);
-  await openPanel(page, 'settings');
-  await page.click('#saving');
+  await openPanel(page, 'graphics');
+  await page.click('[data-fire=off]'); // people and the animal move, nothing burns
+  await sleep(1500);
+  await page.click('[data-preset=saving]');
   await closePanel(page);
   await sleep(1500);
   await awayFromClock();
@@ -165,7 +167,7 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await page.click('[data-turn=four]');
   await page.reload();
   await until(page, 'settings kept', () => document.querySelector('[data-turn=four]').getAttribute('aria-pressed') === 'true'
-    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-checked') === 'true');
+    && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-preset=saving]').getAttribute('aria-pressed') === 'true');
   assert.deepEqual(page.errors, []);
 });
 
@@ -184,8 +186,8 @@ test('people walk to where a status belongs, and power saving puts them there at
   assert.ok(places > 3, 'places on the way: ' + places); // few, because this runs without a graphics chip
   const there = await spot();
   assert.notEqual(there, start);
-  await openPanel(page, 'settings');
-  await page.click('#saving');
+  await openPanel(page, 'graphics');
+  await page.click('[data-preset=saving]');
   await closePanel(page);
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());
@@ -206,7 +208,7 @@ test('someone who is just here gets up by the shared clock, and nobody else does
       const { createRoom, seats } = await import('/room/room.js'), { strollAt } = await import('/room/walks.js');
       const { seat, start } = strollAt('/r/test', 0), wrap = document.getElementById('scene'), seen = [new Set(), new Set()];
       let ahead = -Date.now(); // the shared clock stands at 0 until the room is there
-      const room = createRoom(wrap, { mode: 'step', near: false, saving: false }, { name: '/r/test', clock: () => Date.now() + ahead });
+      const room = createRoom(wrap, { mode: 'step', near: false }, { name: '/r/test', clock: () => Date.now() + ahead });
       room.show({ time: 'night', lampOn: true, seats: seats.map(({ look }) => ({ look, pose: 'sit', free })) });
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       while (!wrap.dataset.drawn) await wait(100);
