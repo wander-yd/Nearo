@@ -79,7 +79,8 @@ test('from the first visit to a shared home and back', { skip }, async () => {
   await roomReady(a);
   assert.ok(await a.isHidden('#pairing-panel'), 'the invitation to pair opens by itself only once');
   await openPanel(a, 'menu');
-  assert.equal(await a.textContent('#pairing'), '还没有配对');
+  assert.equal(await a.textContent('#pairing-now'), '还没有配对');
+  assert.equal(await a.textContent('#ask-pair'), '+ 邀请对方', 'the empty chair invites too');
   assert.equal(await a.getAttribute('#room-name-row', 'hidden'), '', 'a home needs no name');
   await a.screenshot({ path: join(output, 'menu-home.png') });
   await a.click('#pairing');
@@ -119,7 +120,8 @@ test('from the first visit to a shared home and back', { skip }, async () => {
   await b.waitForURL(home);
   await friendHere(b);
   await openPanel(b, 'menu');
-  assert.equal(await b.textContent('#pairing'), '和 小安 配对中');
+  assert.equal(await b.textContent('#pairing'), '小安已配对');
+  assert.ok(await b.isHidden('#ask-pair'));
   await b.click('#pairing');
   await b.click('#pairing-body >> text=解除配对');
   assert.match(await b.textContent('#pairing-title'), /和 小安 解除配对？/);
@@ -172,14 +174,13 @@ test('the home is the room both used last; other old rooms stay', { skip }, asyn
   await page.goto(server.url + '/');
   await page.waitForURL(server.url + '/r/' + both2);
   await roomReady(page);
-  await openPanel(page, 'menu');
+  await openPanel(page, 'settings');
   assert.equal((await page.textContent('#my-rooms')).trim(), '旧房间');
   await page.click('#my-rooms');
   await page.waitForSelector('#room-list li');
   assert.deepEqual((await page.locator('#room-list .room-title').allTextContents()).sort(), [mine, both1].map(code => '旧 ' + code.slice(-4)).sort());
   await page.click('#room-list .enter');
   await roomReady(page);
-  await openPanel(page, 'menu');
   await page.click('#go-home');
   await page.waitForURL(server.url + '/r/' + both2);
 });
