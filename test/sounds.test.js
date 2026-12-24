@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { cleanSounds, kinds, places, songs } from '../public/sounds.js';
 import { strings } from '../public/strings.js';
 import { fileText, kindText, placeText } from '../public/sound-panel.js';
-import { closePanel, launch, newProfile, newUser, openPanel, output, roomPath, roomReady, sleep, startFocus, startServer, until } from './helpers.js';
+import { closePanel, launch, newProfile, newUser, openPanel, output, roomPath, roomReady, shiftTurn, sleep, startFocus, startServer, until } from './helpers.js';
 
 let server, browser;
 before(async () => { server = await startServer(); browser = await launch(); });
@@ -55,7 +55,7 @@ test('every sound has a file, and every name a text', async () => {
 });
 
 test('damaged or old choices never break the page', () => {
-  const fresh = { volume: { music: .7, room: .7 }, alerts: false, actions: false, song: null, order: 'all', calm: { on: [], level: {}, file: {} }, focus: null };
+  const fresh = { volume: { music: .7, room: .7 }, alerts: true, chosen: false, actions: false, song: null, order: 'all', calm: { on: [], level: {}, file: {} }, focus: null, breaks: false, small: false, every: 14, stop: 1 };
   for (const kept of [null, 'x', 7, [], { volume: 'loud', song: 'gone', calm: 3, focus: 'x' }]) {
     const { mixes, ...rest } = cleanSounds(kept);
     assert.deepEqual(rest, fresh);
@@ -65,6 +65,7 @@ test('damaged or old choices never break the page', () => {
   assert.deepEqual(cleanSounds({ mixes: [{ on: ['gone'] }, 7, { on: ['cat', 'gone'], level: { cat: 9 } }] }).mixes, [{ on: ['cat'], level: {}, file: {} }]);
   assert.deepEqual(cleanSounds({ volume: .3 }).volume, { music: .3, room: .3 }, 'one volume for both, from before');
   assert.deepEqual(cleanSounds({ volume: { music: 0, room: 2 } }).volume, { music: 0, room: .7 });
+  assert.deepEqual([{ alerts: false }, { alerts: false, chosen: true }, { alerts: true }].map(kept => cleanSounds(kept).alerts), [true, false, true], 'on until you turn it off');
   const kept = cleanSounds({ calm: { on: ['fire', 'gone'], level: { fire: 2, rain: .2 }, file: { fire: 'rain-soft', breeze: 'breeze-soft' } } });
   assert.deepEqual(kept.calm, { on: ['fire'], level: { rain: .2 }, file: { breeze: 'breeze-soft' } });
 });
@@ -271,12 +272,12 @@ test('the panel is names and switches, and the credits are in the settings', asy
   await openPanel(page, 'sound');
   assert.equal(await page.locator('#sounds p, #sounds a').count(), 0);
   await page.click('#sound-tab-more');
-  for (const what of ['alerts', 'actions']) {
+  for (const [what, first] of [['alerts', true], ['actions', false], ['breaks', false], ['small', false]]) {
     const button = page.locator(`[data-allow=${what}]`);
-    assert.equal(await button.getAttribute('aria-checked'), 'false');
+    assert.equal(await button.getAttribute('aria-checked'), String(first), what);
     await button.click();
-    assert.equal(await button.getAttribute('aria-checked'), 'true');
-    assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem('body-doubling:sounds'))[key], what), true);
+    assert.equal(await button.getAttribute('aria-checked'), String(!first), what);
+    assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem('body-doubling:sounds'))[key], what), !first);
   }
   await closePanel(page);
   await openPanel(page, 'settings');
@@ -393,5 +394,55 @@ test('tapping any of the radios opens the music, also when the buttons are hidde
   for (let i = 0; i < 2; i++) { await page.click('#turn-right'); await page.waitForTimeout(600); }
   await tap();
   assert.deepEqual(page.heard, [], 'nothing plays until a tape is picked');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the room sounds the way it looks, and the dice puts sounds together', async () => {
+  const page = await enter(), on = () => page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:sounds') ?? '{}').calm?.on ?? []);
+  await openPanel(page, 'view');
+  await page.click('.seg [data-weather=rain]');
+  await heard(page, 'rain-soft');
+  await page.click('.seg [data-weather=snow]');
+  assert.deepEqual(await on(), ['breeze']);
+  await page.click('.seg [data-weather=clear]');
+  assert.deepEqual(await on(), []);
+  await closePanel(page);
+  await page.click('#hearth');
+  await heard(page, 'fire-soft');
+  await page.click('#hearth');
+  assert.deepEqual(await on(), []);
+  await openPanel(page, 'sound');
+  await page.click('[data-do=dice]');
+  const first = await on();
+  assert.ok(first.length > 1);
+  await page.click('[data-do=dice]');
+  assert.notDeepEqual(await on(), first);
+  assert.equal(await page.locator('[data-level]').count(), (await on()).length);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the music stops for a break and goes on where it was', async () => {
+  const page = await enter(), title = () => page.textContent('[data-part=music] b');
+  await openPanel(page, 'sound');
+  await tap(page, 'rain');
+  await page.click('#sound-tab-songs');
+  await page.click('.song-list [data-pick] >> nth=0');
+  await heard(page, 'lofi-b');
+  await page.click('#sound-tab-more');
+  assert.ok(await page.isHidden('.quiet'));
+  await page.click('[data-allow=small]');
+  await page.click('[data-allow=breaks]');
+  await page.click('[data-more=stop]');
+  assert.deepEqual(await page.locator('.quiet output').allTextContents(), ['14', '2']);
+  await page.screenshot({ path: join(output, 'sounds-quiet.png') });
+  await closePanel(page);
+  await startFocus(page);
+  await shiftTurn(page, { from: -14.5 * 60_000, end: 35.5 * 60_000 }); // half a minute into the first pause
+  await openPanel(page, 'sound');
+  await until(page, 'a pause', () => /^☕ 1:\d\d$/.test(document.querySelector('[data-part=music] b').textContent));
+  assert.equal(await page.textContent('[data-part=room] b'), '下雨', 'the rain goes on');
+  await page.click('[data-part=music] [data-do=pause]');
+  await until(page, 'music through the pause', () => !document.querySelector('[data-part=music] b').textContent.includes('☕'));
+  assert.equal(await title(), strings.zh.soundLofiB);
   assert.deepEqual(page.errors, []);
 });

@@ -9,6 +9,7 @@ import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
+import { cleanShare, songLink } from './public/share.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
 import { buildPage } from './desktop/build-page.mjs';
@@ -48,6 +49,7 @@ const sources = Object.entries({
   '/sounds.js': ['sounds.js', 'text/javascript'],
   '/sound-panel.js': ['sound-panel.js', 'text/javascript'],
   '/my-songs.js': ['my-songs.js', 'text/javascript'],
+  '/share.js': ['share.js', 'text/javascript'],
   '/look-panel.js': ['look-panel.js', 'text/javascript'],
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
@@ -98,7 +100,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
-const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest });
+const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0 });
 const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -661,14 +663,28 @@ function broadcast(room) {
       decor: room.decor,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: devices(friend).length > 0, name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: devices(friend).length > 0, name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...statusOf(friend) }
         : null,
+      mine: person.share ?? null, // your own shared song, with the title that was looked up
       left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
     if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk) }); // so the page can call it up
     // The desktop shows what they chose on the page, so it also hears about themselves.
     if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
   }
+}
+
+// The title and the artist of a shared song, from the app it is in. Spotify gives only the title.
+// Nothing about the person who shares it goes along.
+const lookups = { spotify: 'https://open.spotify.com/oembed', youtube: 'https://www.youtube.com/oembed' };
+async function nameSong(share) {
+  const url = new URL(process.env.SONG_LOOKUP || lookups[share.app]);
+  url.searchParams.set('url', share.app === 'youtube' ? 'https://www.youtube.com/watch?v=' + share.id : songLink(share));
+  url.searchParams.set('format', 'json');
+  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) return null;
+  const { title, author_name: author } = await response.json();
+  return cleanShare({ ...share, title, artist: share.app === 'youtube' ? String(author ?? '').replace(/ - Topic$/, '') : '' }, Date.now());
 }
 
 // Either of them may refurnish, the last choice counts, and not while one of them focuses.
@@ -791,6 +807,23 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
       return;
     }
+    // A song shown to the other one. Only in memory, and gone when the page closes.
+    if (message && 'share' in message) {
+      const now = Date.now(), share = cleanShare(message.share, now);
+      if (desk || message.share && !share) return;
+      person.share = share?.app ? { ...share, title: '', artist: '' } : share;
+      broadcast(room);
+      if (share?.app && now - (person.asked ?? 0) >= 1000) {
+        person.asked = now;
+        const asked = person.share;
+        nameSong(asked).then(named => {
+          if (!named || person.share !== asked) return;
+          person.share = named;
+          broadcast(room);
+        }).catch(() => {}); // it can still be opened without its name
+      }
+      return;
+    }
     if (message && 'decor' in message) return refurnish(code, room, cleanDecor(message.decor));
     const { away = false, name, look, status, custom, later, ago } = message ?? {};
     const turn = cleanTurn(message, Date.now());
@@ -825,6 +858,7 @@ function join(ws, code, id, phone, account, closed, desk, saved, decor) {
   ws.on('close', () => {
     if (person[place] !== ws) return;
     person[place] = null;
+    if (!desk) person.share = null;
     person.seen = Date.now();
     // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.
     if (!desk && person.phone && person.end > person.seen) person.away = true;

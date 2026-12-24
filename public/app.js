@@ -6,13 +6,14 @@ import { mountLookPanel } from '/look-panel.js';
 import { animals, styleOf } from '/pets.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
+import { cleanTurn, noTurn, overAt, quiet, restAfter, stateOf, turnFor } from '/turns.js';
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
-import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
 import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
+import { cleanShare, musicApps } from '/share.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -1165,15 +1166,76 @@ try {
 let clockOff = 0; // how far the server's clock is ahead of this device's
 
 // ---- Sounds. Everyone hears only what they turned on themselves.
+const radio = byId('radio');
 let soundPanel = null;
 const mySongs = createMySongs(() => soundPanel?.draw());
 const songFailed = () => notify(t('soundFailed'));
-const sounds = createSounds(() => soundPanel?.draw(), mySongs, songFailed);
-soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, t, songFailed);
+// ---- Songs you show each other. Yours goes to the server while this page is open, and nowhere else.
+const shareKey = 'body-doubling:share', musicAppKey = 'body-doubling:music-app';
+let myShare = null, musicApp = null; // myShare: as in share.js
+try {
+  myShare = cleanShare(JSON.parse(sessionStorage.getItem(shareKey)), Date.now() + 60_000);
+  musicApp = localStorage.getItem(musicAppKey);
+} catch {}
+if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
+let settled = false; // whether the rest of this file is ready: who you are and who your friend is
+const sounds = createSounds(() => { if (settled) { endShare(); } soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff);
+function tellShare() {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
+}
+function setShare(share) {
+  myShare = share;
+  try {
+    if (share) sessionStorage.setItem(shareKey, JSON.stringify(share));
+    else sessionStorage.removeItem(shareKey);
+  } catch {}
+  tellShare();
+  soundPanel?.draw();
+}
+// The server has looked up what your song is called.
+function nameShare(named) {
+  myShare = cleanShare(named, Date.now());
+  try { sessionStorage.setItem(shareKey, JSON.stringify(myShare)); } catch {}
+}
+function useApp(app) {
+  musicApp = app;
+  try { localStorage.setItem(musicAppKey, app); } catch {}
+  soundPanel?.draw();
+}
+// One of Nearo's songs is only shared while it plays here.
+function endShare() {
+  if (myShare?.song && sounds.state().together?.at !== myShare.at) setShare(null);
+}
+const hoodOf = (look, otherwise) => shirts[look?.shirt] ?? otherwise;
+const pals = {
+  state: () => (!settled ? { shown: false, me: {}, friend: {} } : {
+    shown: !accountsOn || sharing(),
+    app: musicApp,
+    me: { share: myShare, colour: hoodOf(myLook, shirts[4]) },
+    friend: { share: friend?.share ?? null, name: cleanName(friend?.name) || partnerName(), colour: hoodOf(friend?.look, shirts[5]) },
+  }),
+  share(share) {
+    if (share?.song) {
+      sounds.joinSong(share.song);
+      setShare(sounds.state().together);
+    } else {
+      if (share) useApp(share.app); // the app you copy links from is the one you use
+      setShare(share);
+    }
+  },
+  // Both tapes turn: the friend sees that you listen too.
+  join({ song, at }) {
+    sounds.joinSong(song, at);
+    setShare({ song, at });
+  },
+  openIn: useApp,
+};
+soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, pals, t, songFailed);
 applyStatic();
 soundPanel.draw();
 langListeners.push(soundPanel.draw);
 const alarm = createAlarm(() => render());
+const quietAlarm = createAlarm(() => render()); // when the music stops or goes on
 const steps = [null, null];
 // What someone is seen doing in the 3D room. A sip has its own way, see playReaction.
 function hearDoing(index, what, before) {
@@ -1190,6 +1252,9 @@ function hearTime(state, now) {
   const was = heard;
   heard = { end: turn.end, state };
   sounds.setFocus(state === 'focus');
+  const { until, next } = quiet(turn, now, sounds.state().quiet);
+  sounds.rest(until);
+  quietAlarm(next);
   alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? turn.end : overAt(turn));
   if (!was.state || was.state === state || was.end !== turn.end) return;
   const over = state === 'break' ? turn.end : overAt(turn);
@@ -1280,6 +1345,11 @@ function changeAir(next) {
 }
 lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.value) }));
 for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
+// What you see outside is what you hear.
+const weatherSounds = { rain: 'rain', snow: 'breeze' };
+for (const button of airButtons) if (button.dataset.weather) button.addEventListener('click', () => {
+  for (const [weather, kind] of Object.entries(weatherSounds)) sounds.follow(kind, weather === button.dataset.weather);
+});
 showAir();
 
 // ---- How the home is furnished: the same for both, so the server keeps it and says what it is now.
@@ -1438,6 +1508,7 @@ function render() {
   pressStatus(state === 'idle');
   offerPhoto(state === 'idle' && myStatus.kind === 'out');
   setText(phase, state === 'idle' ? '' : state === 'focus' && !turn.up ? t('until', shortTime(turn.end)) : t(state));
+  soundPanel.tick();
   setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
   more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
@@ -2028,6 +2099,11 @@ function wear(next) {
 
 let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
 function connect() {
+  if (!settled) {
+    settled = true;
+    endShare();
+    soundPanel.draw();
+  }
   const url = new URL(location.pathname, location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('id', id);
@@ -2039,6 +2115,7 @@ function connect() {
     retry = 1000;
     met = false;
     publish();
+    if (myShare) tellShare();
   });
   ws.addEventListener('message', event => {
     const message = JSON.parse(event.data);
@@ -2054,6 +2131,9 @@ function connect() {
       met = true;
       deskOpen = message.desk === true;
       friend = message.friend;
+      if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
+      radio.classList.toggle('shared', Boolean(friend?.share));
+      soundPanel.draw();
       if (message.decor) decor = cleanDecor(message.decor);
       gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
@@ -2088,6 +2168,8 @@ function connect() {
   });
   ws.addEventListener('close', event => {
     friend = null;
+    radio.classList.remove('shared');
+    soundPanel.draw();
     render();
     const messages = { 4003: 'full', 4004: 'otherTab', 4005: 'busy' };
     if (event.code === 4006 || event.code === 4007) return void putOut(event.code).catch(() => setTimeout(connect, 8000));
@@ -2127,7 +2209,7 @@ function begin(rhythm, onHour) {
 }
 function joinFriend() {
   if (!friend || friend.up || friend.end <= Date.now()) return;
-  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest });
+  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest, from: friend.from ?? 0 });
   closeSheet();
 }
 // Called while a break runs out by itself: publish() here, render() is under way.
