@@ -34,6 +34,8 @@ const heard = async (page, name) => {
 const tile = (page, kind) => page.locator(`.sound-tile[data-kind=${kind}]`);
 const pressed = (page, kind) => tile(page, kind).locator('button').getAttribute('aria-pressed');
 
+const pause = (page, part) => page.locator(`[data-part=${part}] [data-do=pause]`);
+
 test('every sound has a file, and every name a text', async () => {
   for (const file of [...Object.values(kinds).flat(), ...songs, 'end-bowl', 'back-bowl', 'wave-wood', 'heart-box', 'kit-props-shop-bell', 'steps-soft', 'sit-chair', 'drink-tea', 'drink-gulp', 'cook-pot', 'ear-page-turn', 'kit-click-rocker-soft']) {
     const response = await fetch(server.url + '/sounds/' + file + '.mp3');
@@ -47,8 +49,10 @@ test('every sound has a file, and every name a text', async () => {
 });
 
 test('damaged or old choices never break the page', () => {
-  const fresh = { volume: .7, alerts: false, actions: false, song: null, calm: { on: [], level: {}, file: {} }, focus: null };
+  const fresh = { volume: { music: .7, room: .7 }, alerts: false, actions: false, song: null, calm: { on: [], level: {}, file: {} }, focus: null };
   for (const kept of [null, 'x', 7, [], { volume: 'loud', song: 'gone', calm: 3, focus: 'x' }]) assert.deepEqual(cleanSounds(kept), fresh);
+  assert.deepEqual(cleanSounds({ volume: .3 }).volume, { music: .3, room: .3 }, 'one volume for both, from before');
+  assert.deepEqual(cleanSounds({ volume: { music: 0, room: 2 } }).volume, { music: 0, room: .7 });
   const kept = cleanSounds({ calm: { on: ['fire', 'gone'], level: { fire: 2, rain: .2 }, file: { fire: 'rain-soft', breeze: 'breeze-soft' } } });
   assert.deepEqual(kept.calm, { on: ['fire'], level: { rain: .2 }, file: { breeze: 'breeze-soft' } });
 });
@@ -71,9 +75,9 @@ test('it is silent at first, and loads only what is turned on', async () => {
   await page.click('#sound-tab-songs');
   await page.click('[data-song=lofi-b] button');
   await heard(page, 'lofi-b');
-  assert.equal(await page.textContent('.sound-player b'), strings.zh.soundLofiB);
+  assert.equal(await page.textContent('[data-part=music] b'), strings.zh.soundLofiB);
   await page.click('[data-do=next]');
-  assert.equal(await page.textContent('.sound-player b'), strings.zh.soundSongChill);
+  assert.equal(await page.textContent('[data-part=music] b'), strings.zh.soundSongChill);
   assert.deepEqual(page.errors, []);
 
   // A new version reloads the page by itself: the sound goes on.
@@ -84,15 +88,43 @@ test('it is silent at first, and loads only what is turned on', async () => {
   assert.deepEqual([...page.heard].sort(), ['fire-low', 'rain-soft', 'song-chill']);
   // Opened afresh it stays quiet, and one tap brings the same mix back.
   await openPanel(page, 'sound');
-  await page.click('[data-do=pause]');
+  for (const part of ['music', 'room']) await pause(page, part).click();
   page.heard.length = 0;
   await page.reload();
   await roomReady(page);
   await openPanel(page, 'sound');
   assert.equal(await pressed(page, 'fire'), 'false');
   assert.deepEqual(page.heard, []);
-  await page.click('[data-do=pause]');
+  await pause(page, 'room').click();
   await heard(page, 'fire-low');
+  assert.ok(!page.heard.includes('song-chill'), 'the music stays paused');
+});
+
+test('the music and the room have their own pause and volume', async () => {
+  const page = await enter();
+  await openPanel(page, 'sound');
+  await tile(page, 'fire').locator('button').click();
+  await page.click('#sound-tab-songs');
+  const tape = page.locator('[data-song=song-chill]'), playing = async () => [await tape.locator('button').getAttribute('aria-pressed'), await pressed(page, 'fire')];
+  await tape.locator('button').click();
+  await heard(page, 'song-chill');
+  assert.deepEqual(await playing(), ['true', 'true']);
+  await pause(page, 'music').click();
+  assert.deepEqual(await playing(), ['false', 'true'], 'only the music stops');
+  assert.equal(await page.textContent('[data-part=music] b'), strings.zh.soundSongChill, 'and is remembered');
+  await pause(page, 'music').click();
+  await pause(page, 'room').click();
+  assert.deepEqual(await playing(), ['true', 'false']);
+  await tape.locator('button').click();
+  assert.deepEqual(await playing(), ['false', 'false'], 'the tape itself pauses too');
+  await page.locator('[data-part=music] input').fill('0.2');
+  await page.locator('[data-part=room] input').fill('0.9');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:sounds')).volume), { music: .2, room: .9 });
+  await page.reload();
+  await roomReady(page);
+  await openPanel(page, 'sound');
+  assert.deepEqual(await page.$$eval('.sound-player input', bars => bars.map(bar => bar.value)), ['0.2', '0.9']);
+  assert.deepEqual(page.errors, []);
 });
 
 test('the panel is names and switches, and the credits are in the settings', async () => {
