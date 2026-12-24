@@ -398,6 +398,7 @@ static void showUse() {
 #include "card.h"
 #include "update.h"
 #include "install.h"
+#include "media.h"
 static RECT roomDrawn() {
   RECT r;
   GetWindowRect(window, &r);
@@ -492,7 +493,6 @@ static void choose(int id) {
     case QUIT: DestroyWindow(window); break;
   }
 }
-#include "media.h"
 #include "panel.h"
 
 // ---- the mouse
