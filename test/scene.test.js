@@ -62,7 +62,7 @@ const awayFromClock = async () => {
 const parts = {
   'every status, and every way of moving': async add => {
     const { presets } = await import('/looks.js'), { visits } = await import('/room/walks.js');
-    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop']) add(name + ' ' + pose, { look, pose });
+    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out']) add(name + ' ' + pose, { look, pose });
     for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
   },
   'every look': async add => {
@@ -72,6 +72,19 @@ const parts = {
     hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
     for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
   },
+  'the newer animals and every coat': async add => {
+    const { animals, coats } = await import('/pets.js');
+    for (const cat of animals.slice(2)) for (const [asleep, plans] of [[true, ''], [true, 'sleep'], [false, 'out']]) add([cat, asleep, plans].join(' '), { cat, asleep, plans });
+    for (const cat of animals) for (const coat of coats[cat]) add([cat, coat].join(' '), { cat, asleep: false, plans: '', style: { coat, wear: [] } });
+  },
+  'what animals carry and wear': async add => {
+    const { loads, wears } = await import('/pets.js');
+    for (const cat of ['cat', 'rabbit']) {
+      for (const load of loads[cat]) add([cat, load].join(' '), { cat, asleep: false, plans: '', style: { load, wear: [] } });
+      for (const thing of wears) add([cat, thing].join(' '), { cat, asleep: false, plans: '', style: { load: 'none', wear: [thing] } });
+    }
+    add('a duck on a hat', { cat: 'capybara', asleep: true, plans: '', style: { load: 'duck', wear: ['straw', 'bow', 'scarf'] } });
+  },
   'faces, waves, hearts, animals, weather and every time of day': async (add, view, shot, seen) => {
     const { presets } = await import('/looks.js');
     for (const mood of ['happy', 'surprised', 'sleepy']) add(mood, { look: presets.black, pose: 'sit', mood });
@@ -80,6 +93,11 @@ const parts = {
     view.seat(0, null); view.seat(1, null);
     for (const radio of ['boombox', 'wooden']) { view.showRadio(radio); seen['radio ' + radio] = shot(); }
     view.showRadio('tapes');
+    const { parts, usual, sets } = await import('/decor.js');
+    for (const [part, choices] of Object.entries(parts)) for (const choice of choices.slice(1)) { view.showDecor({ ...usual, [part]: choice }); seen[part + ' ' + choice] = shot(); }
+    view.showDecor(sets.blue); seen['everything blue'] = shot();
+    view.showDecor(usual);
+    if (shot() !== seen.empty) seen['the usual decor again'] = seen.empty; // fails below: it should look as at first
     view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
     for (const time of ['night', 'evening', 'day']) for (const weather of ['rain', 'snow']) for (const beat of [1, 2]) { // falling outside the window
@@ -137,7 +155,7 @@ test('seen straight on, the room has clean sides', { timeout: 60_000 }, async ()
 });
 
 test('two people never share a spot', () => {
-  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop'];
+  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out'];
   for (const a of poses) for (const b of poses) assert.notEqual(spotFor(0, { pose: a }), spotFor(1, { pose: b }), a + ' and ' + b);
 });
 
@@ -280,13 +298,14 @@ test('a device where 3D fails falls back to pictures by itself', async () => {
   assert.ok(await colours(page) > 30);
 });
 
-test('the look panel shows you wearing each choice', { timeout: 120_000 }, async () => {
+test('the look panel shows you and your pet wearing each choice', { timeout: 120_000 }, async () => {
   const page = await newUser(withGl);
   await page.addInitScript(() => { window.roomForce = 'live'; });
   await page.goto(server.url + roomPath());
   await until(page, 'the 3D room', () => document.querySelector('[data-kind=live]'), null, 60_000);
   await openPanel(page, 'look');
-  for (const tab of ['outfits', 'hair', 'clothes', 'extras', 'pet']) {
+  for (const tab of ['outfits', 'hair', 'clothes', 'extras', 'animal', 'coat', 'load', 'wear']) {
+    if (tab === 'animal') await page.click('#look-panel [data-side=pet]');
     await page.click(`[data-tab=${tab}]`);
     await until(page, tab + ' pictures', () => [...document.querySelectorAll('#look-choices .tiles button:not(.tile-new) .tile-picture')].every(picture => picture.firstChild), null, 30_000);
     const pictures = await page.evaluate(() => [...document.querySelectorAll('#look-choices .tile-picture canvas')].map(canvas => canvas.toDataURL()));

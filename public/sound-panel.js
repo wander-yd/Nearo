@@ -1,6 +1,9 @@
-// The sound panel: a round button and a volume bar for each sound of the room,
-// a cassette for each song, and a small player that stays in reach below them.
-import { kinds, songs } from './sounds.js';
+// The sound panel. Surroundings: the mixes you keep, what sounds now with its volume, and
+// every sound sorted by place. Music: tapes, and the songs on the one you picked. Below them
+// a small player that stays in reach: one row for the music and one for the room, each with
+// its own pause and volume.
+import { isOwn, kinds, places, songs } from './sounds.js';
+import { canPick, canPickFolder, remembers } from './my-songs.js';
 
 // Line drawings on a 24 by 24 grid.
 const icons = {
@@ -34,8 +37,21 @@ const icons = {
   pink: '<path d="M3 12h2l2-5 2 10 3-12 3 12 2-8 2 3h2"/>',
   brown: '<path d="M2 12c3-9 5-9 7 0s4 9 6 0 4-7 7 0"/>',
 };
-const cassettes = { 'lofi-b': ['#28335f', '#d88a4c'], 'song-chill': ['#5d8a79', '#e6cf9b'], 'song-moody': ['#8a6aa8', '#e0a6b4'] }; // the case and its label
+const placeIcons = {
+  weather: icons.rain, nature: icons.night, waters: icons.ocean, town: icons.city, noise: icons.white,
+  home: '<path d="M4 11l8-7 8 7M6 9.500V20h12V9.500M10 20v-6h4v6"/>',
+};
+const signs = {
+  cross: '<path d="M6 6l12 12M18 6L6 18"/>', heart: '<path d="M12 20C5 15 3 12 3 8.500a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1C21 12 19 15 12 20z"/>', bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>',
+  all: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>', mix: '<path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/>',
+  one: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4M11 10l1.500-1v6"/>',
+};
+const cassettes = { nearo: ['#28335f', '#d88a4c'], mine: ['#5d8a79', '#e6cf9b'], folder: ['#8a6aa8', '#e0a6b4'] }; // the case and its label
 const player = { play: 'M6 3l15 9-15 9z', pause: 'M5 4h5v16H5zM14 4h5v16h-5z', back: 'M12 5v14L2 12zM22 5v14l-10-7z', next: 'M12 5v14l10-7zM2 5v14l10-7z' };
+
+const parts = { music: ['soundSongs', '<path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>'], room: ['soundRoom', icons.rain] }; // name and icon of each row
+
+const folderIcon = '<path d="M3 19V5h6l2 3h10v11z"/>';
 
 const drawing = inside => `<svg viewBox="0 0 24 24" aria-hidden="true">${inside}</svg>`;
 const reel = x => `<g class="reel"><circle cx="${x}" cy="31" r="7" fill="#f5e8d5"/><path d="M${x} 25v12M${x - 6} 31h12" stroke="#251b15" stroke-width="2"/></g>`;
@@ -44,74 +60,169 @@ const cassette = ([shell, label]) => `<svg viewBox="0 0 96 62" aria-hidden="true
 const capital = word => word[0].toUpperCase() + word.slice(1);
 export const kindText = kind => 'sound' + capital(kind);
 export const fileText = file => 'sound' + file.split('-').map(capital).join('');
+export const placeText = place => 'soundPlace' + capital(place);
 
-// Puts the panel into `box`. sounds: createSounds(). t: the text for a key.
+// A new element: tag, attributes (aria-, data- and class), and what is in it. Words are only ever
+// set as text, because names of songs come from files.
+function make(tag, attributes = {}, ...inside) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  element.append(...inside);
+  return element;
+}
+function icon(inside) {
+  const box = document.createElement('span');
+  box.innerHTML = drawing(inside);
+  return box.firstChild;
+}
+
+// Puts the panel into `box`. sounds: createSounds(). mine: createMySongs(). t: the text for a key.
+// failed: called when a song or a folder could not be added.
 // Texts carry data-i18n, so the page's own translation fills them in; draw()
-// writes what depends on the choices and is called after each change. show() turns to a tab, 'room' or 'songs'.
-export function mountSoundPanel(box, sounds, t) {
-  // A sound with several versions: its name opens the list of them.
-  const name = kind => {
-    const text = `<span data-i18n="${kindText(kind)}" aria-hidden="true"></span>`;
-    return kinds[kind].length < 2 ? text : `<label class="sound-pick">${text}${drawing('<path d="M6 9.5l6 6 6-6"/>')}<select data-kind="${kind}" data-i18n-label="${kindText(kind)}">${kinds[kind].map(file => `<option value="${file}" data-i18n="${fileText(file)}"></option>`).join('')}</select></label>`;
-  };
-  const allow = (what, icon, text) => `<button class="row" data-allow="${what}" role="switch" aria-checked="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span data-i18n="${text}"></span><span class="switch" aria-hidden="true"></span></button>`;
+// writes what depends on the choices and is called after each change. show() turns to a tab: 'room', 'songs' or 'more'.
+export function mountSoundPanel(box, sounds, mine, t, failed) {
+  const allow = (what, inside, text) => `<button class="row" data-allow="${what}" role="switch" aria-checked="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${inside}</svg><span data-i18n="${text}"></span><span class="switch" aria-hidden="true"></span></button>`;
+  const skips = `<button data-do="back" data-i18n-label="soundBack">${drawing(`<path d="${player.back}"/>`)}</button><button data-do="next" data-i18n-label="soundNext">${drawing(`<path d="${player.next}"/>`)}</button>`;
   box.innerHTML = `
-    <div class="sound-tabs" role="tablist"><button id="sound-tab-room" role="tab" aria-controls="sound-room" data-i18n="soundRoom"></button><button id="sound-tab-songs" role="tab" aria-controls="sound-songs" data-i18n="soundSongs"></button></div>
+    <div class="sound-tabs" role="tablist"><button id="sound-tab-room" role="tab" aria-controls="sound-room" data-i18n="soundRoom"></button><button id="sound-tab-songs" role="tab" aria-controls="sound-songs" data-i18n="soundSongs"></button><button id="sound-tab-more" role="tab" aria-controls="sound-more" data-i18n-label="soundAlerts">${drawing(signs.bell)}</button></div>
     <div id="sound-room" role="tabpanel" aria-labelledby="sound-tab-room">
-      <div class="sound-tiles">${Object.keys(kinds).map(kind => `<div class="sound-tile" data-kind="${kind}"><button class="sound-round" data-i18n-label="${kindText(kind)}">${drawing(icons[kind])}</button><input type="range" min=".05" max="1" step=".05">${name(kind)}</div>`).join('')}</div>
+      <div class="sound-mixes"></div>
+      <div class="sound-on"></div>
+      <div class="sound-places" role="group">${Object.keys(places).map(place => `<button data-place="${place}">${drawing(placeIcons[place])}<span data-i18n="${placeText(place)}"></span></button>`).join('')}</div>
+      <div class="sound-tiles">${Object.entries(places).flatMap(([place, all]) => all.map(kind => `<button class="sound-tile" data-kind="${kind}" data-in="${place}">${drawing(icons[kind])}<span data-i18n="${kindText(kind)}"></span></button>`)).join('')}</div>
     </div>
-    <div id="sound-songs" class="sound-tiles" role="tabpanel" aria-labelledby="sound-tab-songs" hidden>${songs.map(song => `<div class="sound-tile" data-song="${song}"><button class="sound-tape" data-i18n-label="${fileText(song)}">${cassette(cassettes[song])}</button><span data-i18n="${fileText(song)}" aria-hidden="true"></span></div>`).join('')}</div>
-    <div class="card">${allow('alerts', '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>', 'soundAlerts')}${allow('actions', '<path d="M5 8h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2.500 2.500 0 0 1 0 5h-2M9 5V3M12.500 5V3"/>', 'soundActions')}</div>
-    <div class="sound-player"><button class="sound-round" data-do="pause"></button><div><b></b><small></small></div><button data-do="back" data-i18n-label="soundBack">${drawing(`<path d="${player.back}"/>`)}</button><button data-do="next" data-i18n-label="soundNext">${drawing(`<path d="${player.next}"/>`)}</button><label><span data-i18n="soundVolume"></span><input type="range" min="0" max="1" step=".01"></label></div>`;
+    <div id="sound-songs" role="tabpanel" aria-labelledby="sound-tab-songs" hidden>
+      <div class="sound-tapes">${['nearo', 'mine', 'folder'].map(tape => `<button class="sound-tape" data-tape="${tape}"${tape === 'nearo' || (tape === 'mine' ? canPick : canPickFolder && remembers) ? '' : ' hidden'}>${cassette(cassettes[tape])}<span></span></button>`).join('')}</div>
+      <div class="song-list"></div>
+    </div>
+    <div id="sound-more" class="card" role="tabpanel" aria-labelledby="sound-tab-more" hidden>${allow('alerts', signs.bell, 'soundAlerts')}${allow('actions', '<path d="M5 8h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2.500 2.500 0 0 1 0 5h-2M9 5V3M12.500 5V3"/>', 'soundActions')}</div>
+    <div class="sound-player">${Object.entries(parts).map(([part, [, inside]]) => `<div data-part="${part}"><button class="sound-round" data-do="pause"></button><div><div class="sound-now">${drawing(inside)}<b></b></div><input type="range" min="0" max="1" step=".01"></div>${part === 'music' ? skips : ''}</div>`).join('')}</div>`;
   const find = what => box.querySelector(what), all = what => [...box.querySelectorAll(what)];
-  const tiles = all('[data-kind].sound-tile').map(tile => ({ kind: tile.dataset.kind, tile, button: tile.querySelector('button'), bar: tile.querySelector('input') }));
-  const tapes = all('[data-song]').map(tile => ({ song: tile.dataset.song, tile, button: tile.querySelector('button') }));
-  const pause = find('[data-do=pause]'), title = find('.sound-player b'), about = find('.sound-player small'), volume = find('.sound-player input');
-  let tab = 'room';
+  const rows = all('[data-part]').map(row => ({ part: row.dataset.part, pause: row.querySelector('button'), title: row.querySelector('b'), bar: row.querySelector('input') }));
+  let tab = 'room', place = null, tape = null;
 
   const press = (button, on) => { if (button.getAttribute('aria-pressed') !== String(on)) button.setAttribute('aria-pressed', on); };
   const fill = (bar, value) => { bar.value = value; bar.style.setProperty('--full', value * 100 + '%'); };
+  // Puts new children into a list only when it changed, so a bar stays under the finger that moves it.
+  const lists = new Map();
+  function redraw(what, key, children) {
+    const now = JSON.stringify([key, t('sound')]);
+    if (lists.get(what) === now) return;
+    lists.set(what, now);
+    find(what).replaceChildren(...children());
+  }
+  const names = kinds => kinds.map(kind => t(kindText(kind))).join(t('soundComma'));
+  const songText = song => (isOwn(song) ? mine.list().find(({ id }) => id === song.slice(4))?.name : song && t(fileText(song))) || null;
+  const tapeOf = song => (isOwn(song) ? (song.startsWith('own:folder/') ? 'folder' : 'mine') : 'nearo');
+
+  function drawRoom(now) {
+    const on = Object.keys(kinds).filter(kind => now.kinds[kind].on), kept = now.mixes.some(mix => mix.now);
+    place ??= Object.keys(places).find(name => places[name].includes(on[0])) ?? 'weather';
+    redraw('.sound-mixes', [now.mixes.map(mix => mix.on), kept, on.length > 0], () => [
+      make('button', { 'data-do': 'keep', 'aria-label': t('soundKeep'), 'aria-pressed': kept, ...(!on.length && { hidden: '' }) }, icon(signs.heart)),
+      ...now.mixes.map((mix, i) => make('button', { 'data-mix': i, 'aria-label': names(mix.on), title: names(mix.on) }, ...mix.on.slice(0, 4).map(kind => icon(icons[kind])))),
+    ]);
+    for (const button of all('[data-mix]')) press(button, now.mixes[button.dataset.mix].now && now.playing.room);
+    // A sound with several versions: its name opens the list of them.
+    redraw('.sound-on', on, () => on.map(kind => {
+      const label = t(kindText(kind)), away = make('button', { 'data-off': kind, 'aria-label': t('soundRemove', label) }, icon(signs.cross));
+      const name = kinds[kind].length < 2 ? make('span', {}, label) : make('label', { class: 'sound-pick' }, make('span', {}, label), icon('<path d="M6 9.500l6 6 6-6"/>'),
+        make('select', { 'data-kind': kind, 'aria-label': label }, ...kinds[kind].map(file => make('option', { value: file }, t(fileText(file))))));
+      return make('div', { 'data-level': kind }, icon(icons[kind]), name, make('input', { type: 'range', min: .05, max: 1, step: .05, 'aria-label': t('soundLevel', label) }), away);
+    }));
+    find('.sound-on').classList.toggle('paused', !now.playing.room);
+    for (const row of all('[data-level]')) {
+      const { level, file } = now.kinds[row.dataset.level], versions = row.querySelector('select');
+      fill(row.querySelector('input'), level);
+      if (versions) versions.value = file;
+    }
+    for (const button of all('[data-place]')) {
+      press(button, button.dataset.place === place);
+      button.classList.toggle('on', places[button.dataset.place].some(kind => on.includes(kind)));
+    }
+    for (const tile of all('.sound-tile')) {
+      tile.hidden = tile.dataset.in !== place;
+      press(tile, on.includes(tile.dataset.kind));
+    }
+  }
+
+  function drawSongs(now) {
+    const songsOf = {
+      nearo: songs.map(song => ({ song, name: t(fileText(song)) })),
+      mine: mine.list().filter(song => !song.path).map(({ id, name }) => ({ song: 'own:' + id, name, away: id })),
+      folder: mine.list().filter(song => song.path).map(({ id, name }) => ({ song: 'own:' + id, name })),
+    }, folder = mine.folder();
+    if (!tape && now.song) tape = tapeOf(now.song);
+    const shown = tape ?? 'nearo', list = songsOf[shown];
+    for (const button of all('[data-tape]')) {
+      const { tape: name } = button.dataset, words = name === 'folder' ? folder ?? t('soundAddFolder') : t(name === 'mine' ? 'soundMine' : 'soundLofi');
+      if (button.lastChild.textContent !== words) button.lastChild.textContent = words;
+      button.classList.toggle('empty', name === 'mine' ? !songsOf.mine.length : name === 'folder' && folder === null);
+      button.classList.toggle('on', now.playing.music && now.song !== null && tapeOf(now.song) === name);
+      press(button, shown === name);
+    }
+    redraw('.song-list', [shown, list, folder, now.order], () => [
+      ...list.map(({ song, name, away }) => make('div', {}, make('button', { 'data-pick': song }, icon(parts.music[1]), make('span', {}, name)),
+        ...away ? [make('button', { 'data-away': away, 'aria-label': t('soundRemove', name) }, icon(signs.cross))] : [])),
+      ...shown === 'nearo' ? [] : [make('div', { class: 'song-tools' },
+        ...shown === 'mine' ? [make('button', { 'data-add': 'Files', 'aria-label': t('soundAddFiles') }, icon('<path d="M8 18V6l7-1.500"/><circle cx="5.500" cy="18" r="2.500"/><path d="M17 11v8M13 15h8"/>'))] : [],
+        ...shown === (remembers ? 'folder' : 'mine') && canPickFolder ? [make('button', { 'data-add': 'Folder', 'aria-label': t('soundAddFolder') }, icon(folderIcon + '<path d="M12 10.500v6M9 13.500h6"/>'))] : [],
+        ...list.length > 1 ? [make('button', { 'data-do': 'order', 'aria-label': t('soundOrder' + capital(now.order)) }, icon(signs[now.order]))] : [],
+        ...shown === 'folder' && folder !== null ? [make('button', { 'data-away': 'folder/', 'aria-label': t('soundRemove', folder) }, icon(signs.cross))] : [])],
+    ]);
+    for (const button of all('[data-pick]')) press(button, now.playing.music && now.song === button.dataset.pick);
+  }
+
   function draw() {
-    const now = sounds.state(), on = Object.keys(kinds).filter(kind => now.kinds[kind].on);
-    for (const { kind, tile, button, bar } of tiles) {
-      const sounding = now.playing && now.kinds[kind].on;
-      tile.classList.toggle('on', sounding);
-      press(button, sounding);
-      fill(bar, now.kinds[kind].level);
-      bar.setAttribute('aria-label', t('soundLevel', t(kindText(kind))));
-    }
-    for (const select of all('select')) select.value = now.kinds[select.dataset.kind].file;
-    for (const { song, tile, button } of tapes) {
-      const sounding = now.playing && now.song === song;
-      tile.classList.toggle('on', sounding);
-      press(button, sounding);
-    }
+    const now = sounds.state();
+    drawRoom(now);
+    drawSongs(now);
     for (const button of all('[data-allow]')) button.setAttribute('aria-checked', String(now[button.dataset.allow]));
-    pause.innerHTML = drawing(`<path d="${now.playing ? player.pause : player.play}"/>`);
-    pause.setAttribute('aria-label', t(now.playing ? 'soundPause' : 'soundPlay'));
-    title.textContent = now.song ? t(fileText(now.song)) : t('soundNoSong');
-    about.textContent = on.map(kind => t(kindText(kind))).join(t('soundComma'));
-    fill(volume, now.volume);
-    for (const name of ['room', 'songs']) {
+    for (const { part, pause, title, bar } of rows) {
+      const name = t(parts[part][0]);
+      pause.innerHTML = drawing(`<path d="${now.playing[part] ? player.pause : player.play}"/>`);
+      pause.setAttribute('aria-label', t(now.playing[part] ? 'soundPause' : 'soundPlay', name));
+      title.textContent = part === 'music' ? songText(now.song) ?? name : names(Object.keys(kinds).filter(kind => now.kinds[kind].on)) || name;
+      fill(bar, now.volume[part]);
+      bar.setAttribute('aria-label', t('soundLevel', name));
+    }
+    for (const name of ['room', 'songs', 'more']) {
       find('#sound-tab-' + name).setAttribute('aria-selected', String(tab === name));
       find('#sound-' + name).hidden = tab !== name;
     }
   }
 
+  const add = what => mine['add' + what]().catch(failed);
   box.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
-    const { kind, song } = button.parentNode.dataset, { allow, do: what } = button.dataset;
-    if (kind) sounds.toggle(kind);
-    else if (song) sounds.pickSong(song);
+    const { kind, off, place: to, tape: turned, pick, mix, away, add: more, allow, do: what } = button.dataset;
+    if (kind ?? off) sounds.toggle(kind ?? off);
+    else if (to) { place = to; draw(); }
+    else if (turned) {
+      tape = turned;
+      draw();
+      // An empty tape asks for music right away.
+      if (turned === 'folder' && mine.folder() === null) add('Folder');
+      else if (turned === 'mine' && !mine.list().some(song => !song.path)) add('Files');
+    } else if (pick) sounds.pickSong(pick);
+    else if (mix) sounds.pickMix(Number(mix));
+    else if (away) mine.remove(away).then(() => sounds.forget(id => (away === 'folder/' ? id.startsWith(away) : id === away)), failed);
+    else if (more) add(more);
     else if (allow) sounds.allow(allow);
-    else if (what === 'pause') sounds.pause();
-    else if (what) sounds.skip(what === 'next' ? 1 : -1);
-    else { tab = button.id === 'sound-tab-songs' ? 'songs' : 'room'; draw(); }
+    else if (what === 'pause') sounds.pause(button.parentNode.dataset.part);
+    else if (what === 'keep') sounds.keepMix();
+    else if (what === 'order') sounds.nextOrder();
+    else if (what) {
+      sounds.skip(what === 'next' ? 1 : -1);
+      tape = null; // turns to the tape that plays
+      draw();
+    } else { tab = button.id.replace('sound-tab-', ''); draw(); }
   });
   box.addEventListener('input', ({ target }) => {
-    if (target === volume) { sounds.setVolume(Number(target.value)); fill(volume, target.value); }
-    else if (target.type === 'range') sounds.adjust(target.parentNode.dataset.kind, { level: Number(target.value) });
+    const part = target.closest('[data-part]')?.dataset.part;
+    if (part) { sounds.setVolume(part, Number(target.value)); fill(target, target.value); }
+    else if (target.type === 'range') sounds.adjust(target.parentNode.dataset.level, { level: Number(target.value) });
     else if (target.dataset.kind) sounds.adjust(target.dataset.kind, { file: target.value });
   });
   return { draw, show(name) { tab = name; draw(); } };

@@ -127,6 +127,11 @@ export function setup() {
       heart boolean NOT NULL DEFAULT false,
       wave boolean NOT NULL DEFAULT false
     );
+    -- How a home is furnished (public/decor.js). A home without a row looks as usual.
+    CREATE TABLE IF NOT EXISTS home_decor (
+      room text PRIMARY KEY,
+      decor jsonb NOT NULL
+    );
     -- CREATE INDEX locks out every change to its table, too.
     DO $$ BEGIN
       IF to_regclass('pairings_room') IS NULL THEN CREATE INDEX IF NOT EXISTS pairings_room ON pairings (room); END IF;
@@ -258,6 +263,13 @@ export async function residents(room) {
     ORDER BY open DESC LIMIT 1
   `, [room]);
   return rows[0] ? (rows[0].open ? rows[0].people : []) : null;
+}
+
+export async function decorOf(room) {
+  return (await query('SELECT decor FROM home_decor WHERE room = $1', [room])).rows[0]?.decor ?? null;
+}
+export async function setDecor(room, decor) {
+  await query('INSERT INTO home_decor (room, decor) VALUES ($1, $2) ON CONFLICT (room) DO UPDATE SET decor = EXCLUDED.decor', [room, decor]);
 }
 
 // The home of two people: the one they had before, else the room both used most
@@ -445,6 +457,10 @@ export async function profile(accountId) {
     look: account.rows[0]?.look ?? null,
     rooms: rooms.rows.map(row => ({ code: row.code, name: row.name, last: Number(row.last), id: row.person_id, auto: row.auto })),
   };
+}
+
+export async function lookOf(accountId) {
+  return (await query('SELECT look FROM accounts WHERE id = $1', [accountId])).rows[0]?.look ?? null;
 }
 
 // look is already checked by the server, see cleanSaved in public/looks.js.

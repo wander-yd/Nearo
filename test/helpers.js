@@ -73,8 +73,13 @@ export const launch = () => chromium.launch();
 
 // A separate browser profile: its own localStorage, so its own person.
 // Console errors and page errors are collected in page.errors.
-export async function newUser(browser, options = {}) {
-  const context = await browser.newContext({ locale: 'zh-CN', ...options });
+export const newUser = async (browser, options = {}) => newPage(await browser.newContext({ locale: 'zh-CN', ...options }));
+
+// The same in a profile kept on disk, like someone's own browser. newUser is a private window, where
+// Chromium stops when a page reads a folder back that it had remembered. Close it with page.context().close().
+export const newProfile = async (options = {}) => newPage(await chromium.launchPersistentContext('', { locale: 'zh-CN', ...options }));
+
+async function newPage(context) {
   await context.addInitScript(() => { window.keepControls ??= true; }); // the buttons stay; ui.test.js covers hiding
   // Pictures of the room keep the tests quick, on every page of this person: without a graphics chip,
   // trying the 3D room holds a page up for seconds. scene.test.js covers the 3D room.
@@ -120,6 +125,7 @@ export const roomReady = page => until(page, 'the room to start', () =>
 export async function openPanel(page, name) {
   if (await page.isVisible('#' + name + '-panel')) return;
   await closePanel(page);
+  if (name === 'decor') { await page.click('#view'); await page.click('#view-panel [data-open=decor]'); return panelStill(page); }
   const button = { status: '#now', view: '#view', sound: '#sound', menu: '#menu' }[name];
   if (!button) {
     await page.click('#menu');
@@ -135,7 +141,9 @@ export const panelStill = page => page.evaluate(() => {
 });
 // Picks one choice in the open look panel, such as 'hair', 'long'.
 export async function pickLook(page, part, value) {
-  await page.click(`[data-tab=${{ hair: 'hair', hairColour: 'hair', top: 'clothes', shirt: 'clothes', hood: 'clothes', extras: 'extras', pet: 'pet' }[part]}]`);
+  const tab = { hair: 'hair', hairColour: 'hair', top: 'clothes', shirt: 'clothes', hood: 'clothes', extras: 'extras', pet: 'animal', coat: 'coat', load: 'load', wear: 'wear' }[part];
+  await page.click(`#look-panel [data-side=${['animal', 'coat', 'load', 'wear'].includes(tab) ? 'pet' : 'me'}]`);
+  await page.click(`[data-tab=${tab}]`);
   await page.click(`#look-panel [data-${part.replace('C', '-c')}="${value}"]`);
 }
 export async function closePanel(page) {

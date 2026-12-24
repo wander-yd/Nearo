@@ -2,14 +2,17 @@ import { createRoom, modes, radios, seats as seatDefaults, graphicPresets, graph
 import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
-import { mountLookPanel, pets } from '/look-panel.js';
+import { mountLookPanel } from '/look-panel.js';
+import { animals, styleOf } from '/pets.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
+import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
 import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
-import { createBubbles } from '/bubbles.js';
+import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
+import { createMySongs } from '/my-songs.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -22,6 +25,7 @@ const t = (key, ...args) => {
   const value = strings[lang][key];
   return typeof value === 'function' ? value(...args) : value;
 };
+const capital = word => word[0].toUpperCase() + word.slice(1);
 const langListeners = [];
 const myNameKey = 'body-doubling:name';
 const cleanName = value => Array.from(
@@ -34,7 +38,10 @@ try { myName = cleanName(localStorage.getItem(myNameKey)); } catch {}
 function applyStatic(doc = document) {
   doc.documentElement.lang = languages[lang][1];
   for (const el of doc.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
-  for (const el of doc.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(el.dataset.i18nLabel));
+  for (const el of doc.querySelectorAll('[data-i18n-label]')) {
+    el.setAttribute('aria-label', t(el.dataset.i18nLabel));
+    if (el.matches('.card-acts button')) el.title = t(el.dataset.i18nLabel);
+  }
   for (const el of doc.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
   for (const el of doc.querySelectorAll('.langs')) {
     if (!el.children.length) el.append(...Object.entries(languages).map(([code, [name, tag]]) => {
@@ -242,8 +249,11 @@ function forgetSyncedLooks() {
   saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !saved?.outfits.some(outfit => sameLook(look, outfit))) });
 }
 
+let lookSaves = 0; // on their way: what the server says meanwhile is older
 function pushLook(look) {
-  if (token && look) quietly(api('/api/me/look', { method: 'PUT', body: look }));
+  if (!token || !look) return;
+  lookSaves++;
+  quietly(api('/api/me/look', { method: 'PUT', body: look }).finally(() => { lookSaves--; }));
 }
 
 function pushName(name) {
@@ -1156,8 +1166,10 @@ let clockOff = 0; // how far the server's clock is ahead of this device's
 
 // ---- Sounds. Everyone hears only what they turned on themselves.
 let soundPanel = null;
-const sounds = createSounds(() => soundPanel?.draw());
-soundPanel = mountSoundPanel(byId('sounds'), sounds, t);
+const mySongs = createMySongs(() => soundPanel?.draw());
+const songFailed = () => notify(t('soundFailed'));
+const sounds = createSounds(() => soundPanel?.draw(), mySongs, songFailed);
+soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, t, songFailed);
 applyStatic();
 soundPanel.draw();
 langListeners.push(soundPanel.draw);
@@ -1234,8 +1246,16 @@ const seats = [0, 1].map(index => ({
   left: byId('seat' + index + '-left'),
   hit: byId('seat' + index + '-scene').querySelector('.hit'),
   sub: byId('seat' + index + '-sub'),
+  icon: document.querySelector('.seat-' + index + ' .status .card-icon'),
+  gone: document.querySelector('.seat-' + index + ' .gone'),
 }));
 const bubbles = createBubbles(stage, seats.map(({ scene }) => scene));
+// The icons on the cards are the same small pixel drawings as in the bubbles.
+function showIcon(el, emoji) {
+  if (el.dataset.emoji !== emoji || !el.style.backgroundImage) el.style.backgroundImage = emoji ? pixels(emoji) : '';
+  el.dataset.emoji = emoji;
+}
+for (const el of document.querySelectorAll('.card-acts .card-icon')) showIcon(el, el.dataset.emoji);
 // ---- The light, the weather and time of day outside, and the radio. Only on this device.
 const airKey = 'body-doubling:air';
 const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'], radio: radios };
@@ -1262,6 +1282,46 @@ lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.
 for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
 showAir();
 
+// ---- How the home is furnished: the same for both, so the server keeps it and says what it is now.
+let decor = cleanDecor(null);
+const decorPanel = byId('decor-panel'), decorNote = byId('decor-note'), paints = {};
+for (const part of ['sofa', 'rug', 'wall']) {
+  const name = Object.assign(document.createElement('h3'), { id: 'paint-' + part }), dots = document.createElement('div');
+  dots.setAttribute('role', 'group');
+  dots.setAttribute('aria-labelledby', name.id);
+  paints[part] = { name, buttons: decorParts[part].map(choice => {
+    const button = Object.assign(document.createElement('button'), { className: 'paint' });
+    button.dataset[part] = choice;
+    button.append(document.createElement('span'));
+    return button;
+  }) };
+  dots.append(...paints[part].buttons);
+  decorPanel.querySelector('.paints').append(name, dots);
+}
+function showDecor(focusing) {
+  const set = setOf(decor);
+  setText(byId('decor-value'), t(set ? 'decor' + capital(set) : 'decorMix'));
+  for (const button of decorPanel.querySelectorAll('[data-set]')) button.setAttribute('aria-pressed', String(button.dataset.set === set));
+  for (const [part, { name, buttons }] of Object.entries(paints)) {
+    setText(name, t('part' + capital(part)));
+    for (const button of buttons) {
+      button.setAttribute('aria-pressed', String(button.dataset[part] === decor[part]));
+      button.setAttribute('aria-label', t('paint' + capital(button.dataset[part])));
+    }
+  }
+  for (const button of decorPanel.querySelectorAll('[data-set], .paint')) button.disabled = focusing;
+  const note = focusing ? 'decorFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
+  decorNote.hidden = !note;
+  if (note) setText(decorNote, t(note));
+}
+decorPanel.addEventListener('click', event => {
+  const { set, ...one } = event.target.closest('[data-set], .paint')?.dataset ?? {}, [part] = Object.keys(one);
+  if (!set && !part || ws?.readyState !== WebSocket.OPEN) return;
+  decor = set ? { ...sets[set] } : { ...decor, [part]: one[part] }; // seen at once; the server then says what it became
+  ws.send(JSON.stringify({ decor }));
+  render();
+});
+
 function timeOfDay(date = new Date()) {
   if (air.time !== 'auto') return air.time;
   const hour = date.getHours();
@@ -1271,7 +1331,7 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
+const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sleep', out: 'out' };
 const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 const shown = [null, null]; // per seat, for the room
@@ -1284,7 +1344,7 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, decor, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
@@ -1301,8 +1361,10 @@ function updateSeat(index, { name, state, status, time = '', later = false }) {
   const text = (idle ? status.text : t(state)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
   setText(statusEl, text);
+  // 💬 stands for no emoji, and just being here has none.
+  showIcon(seats[index].icon, !idle ? bubbleFor[state] : status.kind === 'here' || status.emoji === '💬' ? '' : status.emoji);
   if (hit.ariaLabel !== name + ' · ' + text) hit.ariaLabel = name + ' · ' + text;
-  seats[index].sub.hidden = true;
+  seats[index].sub.hidden = seats[index].gone.hidden = true;
   seats[index].seat.classList.remove('is-pet');
   left.hidden = !time;
   setText(left, time);
@@ -1313,20 +1375,28 @@ function updateSeat(index, { name, state, status, time = '', later = false }) {
 // If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, hit, name, status, left, sub, seat: card } = seats[index];
+  const { scene, hit, name, status, left, sub, gone: short, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
   const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
   if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
-  shown[index] = { cat: myPet(), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
+  const pet = myPet();
+  shown[index] = { cat: pet.animal, style: styleOf(pet), asleep: state === 'focus' || said === 'sleep', plans: said === 'sleep' || said === 'out' ? said : '' };
   card.classList.add('is-pet');
   const away = friendName || (said && t('friend')), offline = away && t('friendOffline', away);
   bubbles.say(index, said ? { emoji: plan.emoji, words: plan.words } : {});
-  const petName = t(myPet() === 'cat' ? 'pet' : 'capybara');
+  const petName = t(pet.animal);
   setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
   sub.hidden = !away;
-  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  const leftAt = said && new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), leftAt);
   if (away) setText(sub, text);
+  // The card says it short: where your friend is. The sentence is for screen readers.
+  const [icon, who, at] = short.children;
+  short.hidden = !away;
+  showIcon(icon, said && plan.emoji !== '💬' ? plan.emoji : '');
+  setText(who, said ? away + (said === 'custom' ? ' · ' + plan.text : '') : offline);
+  setText(at, leftAt);
   const label = petName + (said && ' · ' + text);
   if (hit.ariaLabel !== label) hit.ariaLabel = label;
   left.hidden = true;
@@ -1387,7 +1457,7 @@ function render() {
     ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
   // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
-  if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet(), asleep: false, plans: '', visiting: friendHere };
+  if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet().animal, style: styleOf(myPet()), asleep: false, plans: '', visiting: friendHere };
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(byId('me-name'), myName || t('you'));
@@ -1410,7 +1480,9 @@ function render() {
     && friend.end > now && !friend.up && !turn.up && Math.abs(friend.end - turn.end) < 1000);
   updateWavable(friendHere && friend.online);
   phase.hidden = !together.hidden;
-  updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
+  const focusing = state === 'focus' || (friendHere && friendState === 'focus');
+  showDecor(focusing);
+  updateScene(focusing);
   photos.float(seats[1 - seat].scene, seats[seat].scene);
   bubbles.place();
   if (openCard >= 0) placeCard();
@@ -1418,7 +1490,7 @@ function render() {
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
 let lastReact = 0;
-const menu = byId('react-menu'), myMenu = byId('my-menu');
+const menu = byId('react-menu'), myMenu = byId('my-menu'), petMenu = byId('pet-menu'), cardTail = byId('card-tail');
 
 // After a wave or heart, both buttons are disabled for 3 seconds so the
 // cooldown is visible instead of taps being silently ignored.
@@ -1467,31 +1539,42 @@ let openCard = -1;
 function placeCard() {
   const { seat: card, scene, hit } = seats[openCard], home = stage.getBoundingClientRect();
   const body = hit.getBoundingClientRect(), tag = scene.querySelector('.bubble').getBoundingClientRect();
-  const top = (tag.height ? Math.min(tag.top, body.top) : body.top) - home.top - card.offsetHeight - 8, half = card.offsetWidth / 2 + 8;
-  card.style.left = Math.max(half, Math.min(home.width - half, body.left + body.width / 2 - home.left)) + 'px';
+  // Your own bubble stays, since your card doesn't repeat it; the others step aside for the card.
+  const top = (tag.height && openCard === seat ? Math.min(tag.top, body.top) : body.top) - home.top - card.offsetHeight - 12, half = card.offsetWidth / 2 + 8;
+  const middle = body.left + body.width / 2 - home.left, left = Math.max(half, Math.min(home.width - half, middle));
+  card.style.left = left + 'px';
   // No room above: go below, so the card never covers a face.
-  card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 8)) + 'px';
+  card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 12)) + 'px';
+  card.toggleAttribute('data-below', top < 8);
+  cardTail.style.left = Math.max(6, Math.min(card.offsetWidth - 21, middle - left + card.offsetWidth / 2 - 7)) + 'px';
 }
 
 function showCard(index) {
   closeCard(false);
-  const { seat: card, hit } = seats[index];
+  const { seat: card, scene, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
   else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; }
+  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; }
   openCard = index;
+  card.append(cardTail);
+  cardTail.removeAttribute('hidden');
+  card.classList.toggle('is-me', index === seat);
+  scene.classList.toggle('carded', index !== seat);
   card.classList.add('open');
   hit.setAttribute('aria-expanded', 'true');
   placeCard();
   updateCooldown();
   if (index === seat) (myMenu.querySelector('button:not(:disabled)')).focus({ preventScroll: true });
   else if (!menu.hidden) (menu.querySelector('button:not(:disabled)') ?? menu).focus({ preventScroll: true });
+  else if (!petMenu.hidden) petMenu.firstChild.focus({ preventScroll: true });
 }
 
 function closeCard(refocus) {
   if (openCard < 0) return;
-  const { seat: card, hit } = seats[openCard];
-  menu.hidden = myMenu.hidden = true;
+  const { seat: card, scene, hit } = seats[openCard];
+  menu.hidden = myMenu.hidden = petMenu.hidden = true;
   card.classList.remove('open');
+  scene.classList.remove('carded');
   hit.setAttribute('aria-expanded', 'false');
   openCard = -1;
   if (refocus) hit.focus({ preventScroll: true });
@@ -1689,6 +1772,8 @@ drink.addEventListener('click', () => {
   playReaction(seat, 'drink');
 });
 
+byId('pat').addEventListener('click', () => playReaction(1 - seat, 'heart')); // only you see it
+
 function pickStatus(kind, custom = myStatus.custom) {
   choseAt = Date.now();
   const now = Date.now(), unchanged = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
@@ -1855,26 +1940,23 @@ function applyLook(index, look) {
 }
 
 // The animal that sits with you while the friend is away. It is yours, whichever seat you have
-// and whichever outfit you put on.
-const petKey = 'body-doubling:pet';
-let pickedPet = null;
-try { pickedPet = localStorage.getItem(petKey); } catch {}
+// and whichever outfit you put on, and it is saved with your outfits. Before it could be dressed,
+// only its kind was kept, in this browser.
+let oldPet = null;
+try { oldPet = localStorage.getItem('body-doubling:pet'); } catch {}
 function myPet() {
-  return pets.includes(pickedPet) ? pickedPet : (savedLooks?.outfits[0] ?? seatDefaults[seat].look).hair === 'long' ? 'capybara' : 'cat';
+  if (savedLooks?.pet) return savedLooks.pet;
+  const usual = (savedLooks?.outfits[0] ?? seatDefaults[seat].look).hair === 'long' ? 'capybara' : 'cat';
+  return { animal: animals.includes(oldPet) ? oldPet : usual, styles: {} };
 }
 
 const lookPanel = byId('look-panel');
 const wearing = () => myLook ?? seatDefaults[seat].look;
-const lookChoices = mountLookPanel(byId('look-choices'), byId('look-undo'), {
+const lookChoices = mountLookPanel(lookPanel, {
   t,
   outfits: () => savedLooks ?? cleanSaved({ ...seatDefaults[seat].look, slot: 0 }),
   wear,
   pet: myPet,
-  pickPet(name) {
-    pickedPet = name;
-    try { localStorage.setItem(petKey, name); } catch {}
-    render();
-  },
   kept: () => keptLooks().looks,
   keep: looks => saveKeptLooks({ ...keptLooks(), looks }),
   portraits: list => room.portraits(list),
@@ -1887,17 +1969,20 @@ langListeners.push(() => { if (openSheet === lookPanel) lookChoices.draw(); });
 langListeners.push(drawOwn);
 applyStatic();
 
-// The room comes close to you while you choose, and goes back afterwards.
-function dress(on) {
-  if (on && !stage.classList.contains('dressing')) lookChoices.open(); else if (!on) lookChoices.close();
+// The room comes close to you or your pet (side) while you choose, and goes back afterwards.
+function dress(on, side) {
+  if (on && !stage.classList.contains('dressing')) lookChoices.open(side); else if (!on) lookChoices.close();
   stage.classList.toggle('dressing', on);
   render();
   room.changeSettings({ dressing: on ? (lookChoices.petting ? 1 - seat : seat) : null });
 }
-function wear(next) {
+function putOn(next) {
   savedLooks = cleanSaved(next);
   myLook = cleanLook(savedLooks);
   try { localStorage.setItem(lookKey, JSON.stringify(savedLooks)); } catch {}
+}
+function wear(next) {
+  putOn(next);
   pushLook(savedLooks);
   publish();
   render();
@@ -1930,6 +2015,7 @@ function connect() {
       const came = met && !friend?.online && message.friend?.online;
       met = true;
       friend = message.friend;
+      if (message.decor) decor = cleanDecor(message.decor);
       gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
       if (came && stateOf(turn, Date.now()) !== 'focus') sounds.alert('came');
@@ -1943,6 +2029,12 @@ function connect() {
       if (!unchanged) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
       try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
       publish();
+      render();
+    } else if (message.type === 'look') { // chosen on another device, or on this one
+      const look = cleanSaved(message.look);
+      if (lookSaves || !look || JSON.stringify(look) === JSON.stringify(savedLooks)) return;
+      putOn(look);
+      if (openSheet === lookPanel) lookChoices.draw();
       render();
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
@@ -2266,12 +2358,12 @@ function showSheet(name, from) {
   closeCard(false);
   closeSheet();
   openSheet = next;
-  opener = from?.closest('.sheet, .seat') ? byId('menu') : from;
+  opener = from?.closest('.sheet, .seat') ? byId(name === 'decor' || from.closest('#decor-panel') ? 'view' : 'menu') : from;
   openSheet.hidden = false;
   openSheet.scrollTop = 0;
   stage.classList.add('sheeted');
   opener?.setAttribute('aria-expanded', 'true');
-  if (openSheet === lookPanel) dress(true);
+  if (openSheet === lookPanel) dress(true, from?.dataset.side);
   if (openSheet === dayPanel) dayWheel.draw();
   if (openSheet.id === 'status-panel') openStatus();
   if (name === 'album') {
@@ -2281,7 +2373,7 @@ function showSheet(name, from) {
   if (name === 'focus') focusPanel.open();
   if (from?.id === 'radio') soundPanel.show('songs');
   if (name === 'menu') showFocused();
-  stage.classList.toggle('airing', ['view', 'status', 'focus'].includes(name));
+  stage.classList.toggle('airing', ['view', 'decor', 'status', 'focus'].includes(name));
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
 }

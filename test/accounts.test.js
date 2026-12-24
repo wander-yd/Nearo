@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { WebSocket } from 'ws';
 import { cleanLook } from '../public/looks.js';
 import { launch, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until, pickLook } from './helpers.js';
 
@@ -336,4 +337,53 @@ test('a database from before this version keeps everything', { skip }, async () 
 
 test('no console errors', { skip }, () => {
   for (const page of users) assert.deepEqual(page.errors, []);
+});
+
+test('the look chosen last is what every device and the friend show', { skip }, async () => {
+  const context = await device(), path = roomPath();
+  const page = await open(context, path);
+  await openPanel(page, 'look');
+  await pickLook(page, 'shirt', '1');
+  await until(page, 'an account', () => localStorage.getItem('body-doubling:token'));
+  const token = await page.evaluate(() => localStorage.getItem('body-doubling:token'));
+  const id = await page.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path);
+  const sockets = [];
+  const enter = async (id, token, more = '') => {
+    const ws = new WebSocket(server.url.replace('http', 'ws') + path + '?id=' + id + more, token ? ['nearo', token] : []), heard = [];
+    sockets.push(ws);
+    ws.on('message', bytes => heard.push(JSON.parse(bytes)));
+    await new Promise((resolve, reject) => ws.on('open', resolve).on('error', reject));
+    return { heard, say: message => ws.send(JSON.stringify(message)), async wait(label, fits) {
+      for (let i = 0; i < 60; i++) {
+        if (heard.length && fits(heard.at(-1), heard)) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      assert.fail('never heard: ' + label + ' ' + JSON.stringify(heard.at(-1)));
+    } };
+  };
+  try {
+    const friend = await enter('f'.repeat(32)), desk = await enter(id, token, '&desk=1');
+    friend.say({ end: 0, name: 'B', status: 'here' });
+    await friend.wait('the first shirt', m => m.friend?.look?.shirt === 1);
+    const old = await page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:look')));
+
+    // Chosen on another device while this page stays open.
+    const save = await fetch(server.url + '/api/me/look', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ ...old, shirt: 3 }) });
+    assert.equal(save.status, 204);
+    await friend.wait('the new shirt', m => m.friend?.look?.shirt === 3);
+    await desk.wait('the new shirt', m => m.me?.look?.shirt === 3);
+    await until(page, 'the new shirt on the open page', () => JSON.parse(localStorage.getItem('body-doubling:look')).shirt === 3);
+    await until(page, 'the new shirt in the panel', () => document.querySelector('#look-panel [data-shirt="3"]').getAttribute('aria-pressed') === 'true');
+    assert.deepEqual(page.errors, []);
+
+    // A page that missed it comes back and still says the old look.
+    const phone = await enter(id, token, '&phone=1');
+    phone.say({ end: 0, name: 'A', status: 'eat', ago: 0, look: cleanLook(old) });
+    await friend.wait('the phone', m => m.friend?.status === 'eat');
+    assert.ok(phone.heard.some(m => m.type === 'look' && m.look.shirt === 3));
+    assert.ok(!friend.heard.slice(friend.heard.findIndex(m => m.friend?.look?.shirt === 3)).some(m => m.friend && m.friend.look?.shirt !== 3), 'the friend saw the old look again');
+    assert.equal(desk.heard.at(-1).me.look.shirt, 3);
+  } finally {
+    for (const ws of sockets) ws.close();
+  }
 });

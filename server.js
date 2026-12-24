@@ -9,7 +9,8 @@ import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
-import { cleanTurn } from './public/turns.js';
+import { cleanDecor } from './public/decor.js';
+import { cleanTurn, stateOf } from './public/turns.js';
 
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
@@ -33,6 +34,8 @@ const sources = Object.entries({
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
+  '/decor.js': ['decor.js', 'text/javascript'],
+  '/pets.js': ['pets.js', 'text/javascript'],
   '/turns.js': ['turns.js', 'text/javascript'],
   '/focus-panel.js': ['focus-panel.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
@@ -43,11 +46,12 @@ const sources = Object.entries({
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
   '/sounds.js': ['sounds.js', 'text/javascript'],
   '/sound-panel.js': ['sound-panel.js', 'text/javascript'],
+  '/my-songs.js': ['my-songs.js', 'text/javascript'],
   '/look-panel.js': ['look-panel.js', 'text/javascript'],
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'people', 'pixels', 'view', 'walks', 'room']
+  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'people', 'animals', 'pixels', 'view', 'walks', 'room']
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
@@ -512,7 +516,10 @@ async function handleApi(request, response, path) {
     // A page still open from before there were outfits would wipe all but two of them.
     const look = 'outfits' in Object(data) ? cleanSaved(data) : null;
     if (!look) return reply(response, 400);
-    await saveInOrder(request, account, 'look', () => db.setLook(account, look));
+    await saveInOrder(request, account, 'look', async () => {
+      await db.setLook(account, look);
+      tellLook(account, look);
+    });
     return reply(response, 204);
   }
   if (path === '/api/me/self') {
@@ -606,9 +613,9 @@ server.on('upgrade', async (request, socket, head) => {
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
   const failed = () => socket.destroy();
   socket.on('error', failed);
-  let account = null, residents = null;
+  let account = null, residents = null, saved = null, decor = null;
   if (db.enabled) {
-    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); } catch { return socket.destroy(); }
+    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); [saved, decor] = await Promise.all([account ? db.lookOf(account).then(cleanSaved) : null, residents && db.decorOf(room)]); } catch { return socket.destroy(); }
   }
   socket.off('error', failed);
   if (socket.destroyed) return;
@@ -617,7 +624,7 @@ server.on('upgrade', async (request, socket, head) => {
       ws.on('error', () => {});
       return residents.length ? ws.close(4006, 'Private home') : ws.close(4007, 'Pairing ended');
     }
-    join(ws, room, id, phone, account, Boolean(residents), desk);
+    join(ws, room, id, phone, account, Boolean(residents), desk, saved, decor);
   });
 });
 
@@ -628,18 +635,20 @@ function send(ws, data) {
 // Someone is here through a page (ws), the small room on their desktop (desk), or both at once.
 const devices = person => [person.ws, person.desk].filter(Boolean);
 
+// A phone that left mid-focus often loses its socket; keep showing it until focus ends.
+const visible = (person, now) => person.ws || person.desk || (person.away && person.end > now);
+
 function broadcast(room) {
   const people = [...room.values()];
   const now = Date.now();
-  // A phone that left mid-focus often loses its socket; keep showing it until focus ends.
-  const visible = person => person.ws || person.desk || (person.away && person.end > now);
   for (const person of people) {
     if (!devices(person).length) continue;
-    const friend = people.find(other => other !== person && visible(other));
+    const friend = people.find(other => other !== person && visible(other, now));
     const news = {
       type: 'presence',
       version,
       seat: person.seat,
+      decor: room.decor,
       now, // both devices time shared moments by this clock
       friend: friend
         ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: devices(friend).length > 0, name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
@@ -650,6 +659,18 @@ function broadcast(room) {
     // The desktop shows what they chose on the page, so it also hears about themselves.
     if (person.desk) send(person.desk, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, ...statusOf(person) } });
   }
+}
+
+// Either of them may refurnish, the last choice counts, and not while one of them focuses.
+// A home keeps it in the database; another room only for as long as someone is around.
+function refurnish(code, room, decor) {
+  room.refurnishing = (room.refurnishing ?? Promise.resolve()).then(async () => {
+    const now = Date.now();
+    if (![...room.values()].some(person => visible(person, now) && stateOf(person, now) === 'focus')) {
+      if (db.enabled && room.closed) await db.setDecor(code, decor);
+      room.decor = decor;
+    }
+  }).catch(error => console.error('Decor not saved:', error.message)).then(() => broadcast(room)); // also when refused, so the page that asked goes back
 }
 
 // What people said they were off to do when they left, for whoever stays: room code -> person -> { status, custom, at, name }.
@@ -687,11 +708,25 @@ function tell(accounts, type) {
     for (const person of room.values()) if (person.account && accounts.includes(person.account)) for (const ws of devices(person)) send(ws, { type });
   }
 }
+// The look chosen last, on any device, is the one that all of them and the friend show.
+function tellLook(account, saved) {
+  for (const room of rooms.values()) {
+    const mine = [...room.values()].filter(person => person.account === account);
+    for (const person of mine) {
+      person.saved = saved;
+      person.look = cleanLook(saved);
+      if (person.ws) send(person.ws, { type: 'look', look: saved });
+    }
+    if (mine.length) broadcast(room);
+  }
+}
 const tellPairing = accounts => tell(accounts, 'pairing');
 
 // account is null without one; closed is true for a home.
 // desk is true for the desktop program, which shares the seat with an open page instead of taking it over.
-function join(ws, code, id, phone, account, closed, desk) {
+// saved is what the account wears, or null: then the page says what to show.
+// decor is how the home is furnished, as last saved.
+function join(ws, code, id, phone, account, closed, desk, saved, decor) {
   if (!rooms.has(code)) {
     if (rooms.size >= maxRooms) {
       ws.on('error', () => {});
@@ -702,6 +737,7 @@ function join(ws, code, id, phone, account, closed, desk) {
   }
   const room = rooms.get(code);
   room.closed = closed;
+  room.decor ??= cleanDecor(decor);
   // At home a person is their account, even when one of their devices has another id.
   if (closed) id = [...room.values()].find(person => person.account === account)?.id ?? id;
   if (!room.has(id) && room.size >= 2) {
@@ -713,7 +749,8 @@ function join(ws, code, id, phone, account, closed, desk) {
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
   const place = desk ? 'desk' : 'ws', previous = person[place];
   person[place] = ws;
-  Object.assign(person, { id, code, account });
+  Object.assign(person, { id, code, account, saved });
+  if (saved) person.look = cleanLook(saved);
   said.get(code)?.delete(id);
   if (!desk) {
     person.phone = phone;
@@ -721,6 +758,7 @@ function join(ws, code, id, phone, account, closed, desk) {
   }
   room.set(id, person);
   previous?.close(4004, 'Opened in another tab');
+  if (saved && !desk) send(ws, { type: 'look', look: saved }); // it may have missed a change
   ws.alive = true;
   ws.on('error', () => ws.terminate());
   ws.on('pong', () => { ws.alive = true; });
@@ -743,6 +781,7 @@ function join(ws, code, id, phone, account, closed, desk) {
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
       return;
     }
+    if (message && 'decor' in message) return refurnish(code, room, cleanDecor(message.decor));
     const { away = false, name, look, status, custom, later, ago } = message ?? {};
     const turn = cleanTurn(message, Date.now());
     if (!turn) return;
@@ -752,13 +791,14 @@ function join(ws, code, id, phone, account, closed, desk) {
       if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
       Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
       person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
-      if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(look) });
+      if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(person.saved ?? look) });
       tellPage();
       return broadcast(room);
     }
     person.away = away;
     person.name = cleanName(name);
-    person.look = cleanLook(look);
+    // A page that was open while another device changed the look still sends the old one.
+    person.look = cleanLook(person.saved ?? look);
     person.later = later === true; // waves wait until their focus ends
     // ago: how long since something was chosen on this page. The newest choice counts.
     const older = !(Number.isSafeInteger(ago) && ago >= 0) || Date.now() - ago < (person.changed ?? 0);

@@ -48,22 +48,26 @@ export const spots = {
   // on their feet, on either side of the pot
   fireLeft: { at: [2.8, 0, 1.2], turn: -.15, standing: true },
   fireRight: { at: [2.7, 0, 3.95], turn: -2.5, standing: true },
+  // ready to go out, by the shoes
+  outLeft: { at: [7.6, 0, 5.9], turn: .3, standing: true },
+  outRight: { at: [7.6, 0, 7.6], turn: .3, standing: true },
 };
 export const CAT = .35; // the cat curls up further back
 // Where each seat's person goes for each pose, so two people never share a spot.
 const goes = [
-  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft' },
-  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight' },
+  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft', out: 'outLeft' },
+  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight', out: 'outRight' },
 ];
 export const spotFor = (index, who) => goes[index][who?.pose] ?? goes[index].sit; // cats and empty seats: the usual spot
 export const atDesk = spot => spot.startsWith('desk');
 
 // The small pictures of someone doing each thing, in the order they are stored in.
-// around: what is in the middle; from: the angle it is seen from, else from in front of them.
+// middle: where the picture's middle is, seen from their spot: [x, height, y]; from: the angle it is seen from, else from in front of them; time: else by day.
 export const TILE = { width: 80, height: 80 };
 export const tiles = {
-  here: { pose: 'sit' }, rest: { pose: 'rest' }, eat: { pose: 'eat' }, cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop' },
-  sleep: { pose: 'sit', mood: 'sleepy' }, out: { pose: 'sit', around: [8.8, .7, 4.7], from: DIAGONAL }, read: { pose: 'read' }, drink: { pose: 'drink' },
+  here: { pose: 'sit', middle: [0, 1.75, .2] }, rest: { pose: 'rest', middle: [0, 1.75, .45] }, eat: { pose: 'eat', middle: [0, 1.75, .45] },
+  cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop' },
+  sleep: { pose: 'sleep', time: 'evening', middle: [.35, 1.75, 0] }, out: { pose: 'out', middle: [.25, 1.7, -.2], from: DIAGONAL }, read: { pose: 'read' }, drink: { pose: 'drink' },
 };
 // The angle that shows the face of whoever is on this spot.
 export const facing = spot => TAU / 4 - spots[spot].turn + (spots[spot].turn ? 2 : -2) * STEP;
@@ -110,5 +114,5 @@ export function objectBox(view, angle, { wall, at, size: [length, height, depth 
 // The point just above the head of whoever is there, for the bubble. where: a spot, or a place on the way.
 export function overHead({ at, turn, forward = 0 }, who) {
   if (who.cat) forward = CAT;
-  return [at[0] + Math.sin(turn) * forward, at[1] + (who.cat ? (who.cat === 'capybara' || who.plans ? 2.95 : 2.3) : who.look?.hood ? 4 : 3.75), at[2] + Math.cos(turn) * forward];
+  return [at[0] + Math.sin(turn) * forward, at[1] + (who.cat ? (who.cat !== 'cat' || who.plans ? 2.95 : 2.3) + (who.style?.wear.length ? .3 : 0) : who.look?.hood ? 4 : 3.75), at[2] + Math.cos(turn) * forward];
 }

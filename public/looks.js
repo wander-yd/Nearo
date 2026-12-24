@@ -1,4 +1,6 @@
 // What a person can wear, and how looks are checked. Used by the page and the server.
+import { cleanPet } from './pets.js';
+
 // A look: { hair, hairColour, top, shirt, hood, extras }. Colours are places in the lists below,
 // so only add to the end of a list, never remove or reorder.
 export const hairs = ['buzz', 'short', 'long', 'messy'];
@@ -49,7 +51,8 @@ export function cleanOutfit(outfit, from = 'me') {
   };
 }
 
-// What is saved: the look being worn, all outfits, and which of them (slot) is the one worn.
+// What is saved: the look being worn, all outfits, which of them (slot) is the one worn, and
+// the pet once one was picked (see pets.js).
 // Before there were outfits it was the look, a slot (0 yourself, 1 Wander) and the other look.
 export function cleanSaved(saved) {
   const look = cleanLook(saved);
@@ -66,5 +69,6 @@ export function cleanSaved(saved) {
     slot = outfits.indexOf(worn);
   }
   outfits[slot] = { from: 'me', name: '', ...outfits[slot], ...look };
-  return { ...look, slot, outfits };
+  const pet = cleanPet(saved.pet);
+  return { ...look, slot, outfits, ...(pet && { pet }) };
 }
