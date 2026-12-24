@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { cleanShare } from '../public/share.js';
-import { isTune } from '../public/tunes.js';
+import { isTune, styles } from '../public/tunes.js';
 import { launch, newUser, openPanel, output, roomPath, roomReady, startServer, until } from './helpers.js';
 
 let server, browser, jamendo;
@@ -15,7 +15,7 @@ before(async () => {
     const url = new URL(request.url, 'http://localhost'), tag = url.searchParams.get('tags');
     asked.push(url);
     const results = url.pathname.endsWith('/similar/') ? [song(91, 'Alike')]
-      : tag === 'rock' ? [song(1, 'One <b>'), song(2, 'Two'), song(3, 'Three'), song(4, 'Elsewhere', { audio: 'https://evil.example/a.mp3' }), song('x', 'No number')] : tag === 'lofi' ? [song(7, 'Seven')] : [];
+      : tag === 'rock' ? [song(1, 'One <b>'), song(2, 'Two'), song(3, 'Three'), song(4, 'Elsewhere', { audio: 'https://evil.example/a.mp3' }), song('x', 'No number')] : tag === 'lofi' ? [song(7, 'Seven')] : url.searchParams.get('search') === '初音 miku' ? [song(8, 'Found')] : [];
     response.end(JSON.stringify({ headers: { status: 'success' }, results }));
   }).listen(0);
   await new Promise(resolve => jamendo.once('listening', resolve));
@@ -42,16 +42,16 @@ async function enter(path = roomPath(), open = true) {
   await page.click('#sound-tab-songs');
   return page;
 }
-const rock = async page => { await page.click('[data-tape=jam]'); await page.click('[data-style=rock]'); await until(page, 'the list', () => document.querySelectorAll('.song-list [data-pick^="jam:rock/"]').length === 3); };
+const rock = async page => { await page.click('[data-tape=jam]'); await page.click('.song-styles [data-style=rock]'); await until(page, 'the list', () => document.querySelectorAll('.song-list [data-pick^="jam:rock/"]').length === 3); };
 const now = page => page.evaluate(() => { const player = window.players.findLast(one => !one.paused); return player ? { at: player.currentTime, song: new URL(player.src).searchParams.get('trackid') } : null; });
 const plays = page => until(page, 'music', () => window.players.some(one => !one.paused && one.currentTime > 0));
 
 test('only known lists and songs count', async () => {
-  for (const good of ['jam:lofi/1', 'jam:rock-sung/123', 'jam:like-5/6']) assert.ok(isTune(good), good);
-  for (const bad of ['jam:lofi', 'jam:polka/1', 'jam:lofi/x', 'jam:like-x/1', 'lofi-b', null, 'xjam:lofi/1']) assert.ok(!isTune(bad), String(bad));
+  for (const good of ['jam:lofi/1', 'jam:rock-sung/123', 'jam:like-5/6', 'jam:find-%E5%88%9D%E9%9F%B3%20miku/9']) assert.ok(isTune(good), good);
+  for (const bad of ['jam:lofi', 'jam:polka/1', 'jam:lofi/x', 'jam:like-x/1', 'jam:find-/1', 'jam:find-%20/1', 'jam:find-%FF/1', 'jam:find-a b/1', 'lofi-b', null, 'xjam:lofi/1']) assert.ok(!isTune(bad), String(bad));
   assert.deepEqual(cleanShare({ song: 'jam:lofi/1', at: 5 }, 10), { song: 'jam:lofi/1', at: 5 });
   assert.equal((await fetch(server.url + '/api/tunes/polka')).status, 404);
-  assert.equal((await fetch(server.url + '/api/tunes/jazz')).status, 502, 'nothing came back');
+  assert.equal((await fetch(server.url + '/api/tunes/find-%FF')).status, 404);
   const lists = await Promise.all([1, 2].map(async () => (await fetch(server.url + '/api/tunes/rock')).json()));
   assert.deepEqual(lists[0], lists[1]);
   assert.deepEqual(lists[0].songs.map(({ id }) => id).sort(), ['1', '2', '3'], 'songs from anywhere else are left out');
@@ -69,14 +69,15 @@ test('songs follow each other; liked ones bring others like them, disliked ones 
   assert.equal(await page.getAttribute('.song-list a', 'href'), 'https://www.jamendo.com/track/' + first.split('/')[1]);
   await page.evaluate(() => { const player = window.players.at(-1); player.currentTime = player.duration - .2; });
   await until(page, 'the next one', song => document.querySelector(`[data-pick="${song}"]`).getAttribute('aria-pressed') === 'true', second);
+  assert.equal(await page.evaluate(() => window.players.length), 1, 'an iPhone plays the next one only in the same player');
   await page.click('.song-list [data-do=never]');
   await until(page, 'it is gone', song => !document.querySelector(`[data-pick="${song}"]`), second);
   await page.click('.song-list [data-do=like]');
-  await until(page, 'songs like it', () => !document.querySelector('[data-style=like]').hidden);
+  await until(page, 'songs like it', () => document.querySelector('[data-style^=like]'));
   await page.click('[data-part=music] [data-do=next]');
   await until(page, 'one that is alike', () => document.querySelector('[data-part=music] b').textContent === 'Alike · Band 91');
   await page.click('[data-tape=jam]');
-  await page.click('[data-style=rock]');
+  await page.click('.song-styles [data-style=rock]');
   await page.click('[data-do=sung]');
   await until(page, 'songs with singing', () => document.querySelector('[data-pick^="jam:rock-sung/"]'));
   assert.equal(asked.at(-1).searchParams.get('vocalinstrumental'), 'vocal');
@@ -112,4 +113,32 @@ test('where Jamendo does not let the page mix its songs, the browser plays them'
   await page.locator('[data-part=music] input').fill('0.2');
   assert.equal(await page.evaluate(() => window.players.findLast(one => !one.paused).volume), .2);
   assert.deepEqual(page.errors.filter(error => !/CORS/.test(error)), []);
+});
+
+test('every style is one tap further, and a search becomes a station', async () => {
+  const page = await enter();
+  await page.click('[data-tape=jam]');
+  await page.click('[data-do=every]');
+  await page.screenshot({ path: join(output, 'tunes-every.png') });
+  assert.equal(await page.locator('.tune-groups [data-style]').count(), styles.length);
+  assert.ok(!(await page.locator('.tune-groups').textContent()).includes('sound'), 'every one has a name');
+  await page.click('.tune-groups [data-style=vocaloid]');
+  await until(page, 'nothing there', () => document.querySelector('.song-list p'));
+  assert.equal(asked.at(-1).searchParams.get('vocalinstrumental'), null, 'sung or not');
+  assert.equal(await page.getAttribute('.song-styles [data-style=vocaloid]', 'aria-pressed'), 'true');
+  await page.click('[data-do=search]');
+  await page.fill('.tune-search input', ' 初音  Miku ');
+  await page.press('.tune-search input', 'Enter');
+  await until(page, 'what was found', () => document.querySelector('.song-list [data-pick^="jam:find-"]'));
+  await page.screenshot({ path: join(output, 'tunes-search.png') });
+  assert.equal(await page.textContent('.song-styles [aria-pressed=true]'), '初音 miku');
+  await page.reload();
+  await roomReady(page);
+  await openPanel(page, 'sound');
+  await page.click('#sound-tab-songs');
+  await page.click('[data-tape=jam]');
+  await page.click('.song-styles [data-style^=find-]');
+  await page.click('[data-drop]');
+  await until(page, 'the station is gone', () => !document.querySelector('[data-style^=find-]'));
+  assert.deepEqual(page.errors, []);
 });

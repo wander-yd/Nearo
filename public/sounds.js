@@ -253,10 +253,21 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
 
   // Plays a song of your own, straight from its file: as a loop like the others it would take up to 100 MB.
   let walled = false; // whether songs from Jamendo cannot go through the page's own volume
+  // Safari on an iPhone lets a song begin by itself only in a player that was once started by a tap, so a player
+  // that is done is used again for the next song.
+  const spare = [];
+  function playerFor(mixed) {
+    const at = spare.findIndex(player => Boolean(player.out) === mixed);
+    if (at >= 0) return spare.splice(at, 1)[0];
+    const audio = new Audio();
+    if (mixed) audio.crossOrigin = 'anonymous';
+    audio.load(); // still within the tap; the song's address comes later
+    return { audio, out: mixed ? context.createMediaElementSource(audio) : null };
+  }
   let left = null; // where it was paused: { song, at }
   function stream(song, ended) {
     wake().catch(() => {});
-    const tune = isTune(song), plain = tune && walled, audio = new Audio(), gain = context.createGain(), url = {};
+    const tune = isTune(song), plain = tune && walled, player = playerFor(!plain), { audio } = player, events = new AbortController(), { signal } = events, gain = context.createGain(), url = {};
     let over = false;
     const finish = () => {
       over = true;
@@ -264,10 +275,19 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       removeEventListener('pointerup', again, true);
       rest();
     };
-    const close = () => { audio.pause(); audio.removeAttribute('src'); URL.revokeObjectURL(url.now); };
+    const close = () => {
+      if (signal.aborted) return;
+      events.abort();
+      audio.pause();
+      audio.removeAttribute('src');
+      URL.revokeObjectURL(url.now);
+      player.out?.disconnect();
+      gain.disconnect();
+      spare.push(player);
+    };
     const fail = () => { if (!over) { finish(); close(); ended(true); } };
     // Before the first tap on the page a browser plays nothing: then that tap starts it.
-    const again = () => audio.play().catch(error => { if (error.name !== 'NotAllowedError') fail(); });
+    const again = () => audio.src && audio.play().catch(error => { if (!['NotAllowedError', 'AbortError'].includes(error.name)) fail(); });
     const sound = {
       file: song,
       level: value => gain.gain.setTargetAtTime(value, context.currentTime, .1),
@@ -289,12 +309,11 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     live.add(sound);
     if (plain) sound.loud();
     else {
-      if (tune) audio.crossOrigin = 'anonymous';
-      context.createMediaElementSource(audio).connect(gain);
+      player.out.connect(gain);
       gain.connect(volumes.music);
     }
     addEventListener('pointerup', again, true);
-    audio.addEventListener('playing', () => removeEventListener('pointerup', again, true), { once: true });
+    audio.addEventListener('playing', () => removeEventListener('pointerup', again, true), { once: true, signal });
     audio.addEventListener('error', () => {
       if (!tune || plain || over) return fail();
       // Perhaps Jamendo does not let the page mix its songs: then the browser plays them itself.
@@ -303,8 +322,8 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       close();
       const bed = beds.get('song');
       if (bed?.sound === sound) bed.sound = stream(song, ended);
-    });
-    audio.addEventListener('ended', () => { if (!over) { finish(); close(); left = null; ended(false); } });
+    }, { signal });
+    audio.addEventListener('ended', () => { if (!over) { finish(); close(); left = null; ended(false); } }, { signal });
     (tune ? tunes.get(song) : mine.ready.then(() => mine.file(song.slice(4)))).then(file => {
       if (over) return;
       audio.src = tune ? file.audio : url.now = URL.createObjectURL(file);

@@ -9,9 +9,10 @@ import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
-import { cleanTurn } from './public/turns.js';
 import { cleanShare, songLink } from './public/share.js';
 import { groups, isList, mixed, tags, wordsOf } from './public/tunes.js';
+import { cleanDecor } from './public/decor.js';
+import { cleanTurn, stateOf } from './public/turns.js';
 
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
@@ -35,6 +36,7 @@ const sources = Object.entries({
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
+  '/decor.js': ['decor.js', 'text/javascript'],
   '/pets.js': ['pets.js', 'text/javascript'],
   '/turns.js': ['turns.js', 'text/javascript'],
   '/focus-panel.js': ['focus-panel.js', 'text/javascript'],
@@ -622,9 +624,9 @@ server.on('upgrade', async (request, socket, head) => {
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
   const failed = () => socket.destroy();
   socket.on('error', failed);
-  let account = null, residents = null, saved = null;
+  let account = null, residents = null, saved = null, decor = null;
   if (db.enabled) {
-    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); saved = account ? cleanSaved(await db.lookOf(account)) : null; } catch { return socket.destroy(); }
+    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); [saved, decor] = await Promise.all([account ? db.lookOf(account).then(cleanSaved) : null, residents && db.decorOf(room)]); } catch { return socket.destroy(); }
   }
   socket.off('error', failed);
   if (socket.destroyed) return;
@@ -633,7 +635,7 @@ server.on('upgrade', async (request, socket, head) => {
       ws.on('error', () => {});
       return residents.length ? ws.close(4006, 'Private home') : ws.close(4007, 'Pairing ended');
     }
-    join(ws, room, id, phone, account, Boolean(residents), desk, saved);
+    join(ws, room, id, phone, account, Boolean(residents), desk, saved, decor);
   });
 });
 
@@ -644,18 +646,20 @@ function send(ws, data) {
 // Someone is here through a page (ws), the small room on their desktop (desk), or both at once.
 const devices = person => [person.ws, person.desk].filter(Boolean);
 
+// A phone that left mid-focus often loses its socket; keep showing it until focus ends.
+const visible = (person, now) => person.ws || person.desk || (person.away && person.end > now);
+
 function broadcast(room) {
   const people = [...room.values()];
   const now = Date.now();
-  // A phone that left mid-focus often loses its socket; keep showing it until focus ends.
-  const visible = person => person.ws || person.desk || (person.away && person.end > now);
   for (const person of people) {
     if (!devices(person).length) continue;
-    const friend = people.find(other => other !== person && visible(other));
+    const friend = people.find(other => other !== person && visible(other, now));
     const news = {
       type: 'presence',
       version,
       seat: person.seat,
+      decor: room.decor,
       now, // both devices time shared moments by this clock
       friend: friend
         ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: devices(friend).length > 0, name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...statusOf(friend) }
@@ -723,6 +727,18 @@ async function askTunes(style) {
   return songs.sort((a, b) => (place.get(a.id) < place.get(b.id) ? -1 : 1));
 }
 
+// Either of them may refurnish, the last choice counts, and not while one of them focuses.
+// A home keeps it in the database; another room only for as long as someone is around.
+function refurnish(code, room, decor) {
+  room.refurnishing = (room.refurnishing ?? Promise.resolve()).then(async () => {
+    const now = Date.now();
+    if (![...room.values()].some(person => visible(person, now) && stateOf(person, now) === 'focus')) {
+      if (db.enabled && room.closed) await db.setDecor(code, decor);
+      room.decor = decor;
+    }
+  }).catch(error => console.error('Decor not saved:', error.message)).then(() => broadcast(room)); // also when refused, so the page that asked goes back
+}
+
 // What people said they were off to do when they left, for whoever stays: room code -> person -> { status, custom, at, name }.
 // Only in memory, for a day at most.
 const said = new Map();
@@ -775,7 +791,8 @@ const tellPairing = accounts => tell(accounts, 'pairing');
 // account is null without one; closed is true for a home.
 // desk is true for the desktop program, which shares the seat with an open page instead of taking it over.
 // saved is what the account wears, or null: then the page says what to show.
-function join(ws, code, id, phone, account, closed, desk, saved) {
+// decor is how the home is furnished, as last saved.
+function join(ws, code, id, phone, account, closed, desk, saved, decor) {
   if (!rooms.has(code)) {
     if (rooms.size >= maxRooms) {
       ws.on('error', () => {});
@@ -786,6 +803,7 @@ function join(ws, code, id, phone, account, closed, desk, saved) {
   }
   const room = rooms.get(code);
   room.closed = closed;
+  room.decor ??= cleanDecor(decor);
   // At home a person is their account, even when one of their devices has another id.
   if (closed) id = [...room.values()].find(person => person.account === account)?.id ?? id;
   if (!room.has(id) && room.size >= 2) {
@@ -846,6 +864,7 @@ function join(ws, code, id, phone, account, closed, desk, saved) {
       }
       return;
     }
+    if (message && 'decor' in message) return refurnish(code, room, cleanDecor(message.decor));
     const { away = false, name, look, status, custom, later, ago } = message ?? {};
     const turn = cleanTurn(message, Date.now());
     if (!turn) return;
