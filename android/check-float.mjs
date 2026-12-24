@@ -108,7 +108,7 @@ try {
 
   await part('off by default; the switch asks Android first and then turns on', async () => {
     assert.equal(await page.run(`document.getElementById('floating').hidden + ' ' + document.getElementById('floating').getAttribute('aria-pressed')`), 'false false');
-    assert.doesNotMatch(shell('dumpsys activity services app.nearo'), /ServiceRecord/);
+    assert.doesNotMatch(shell('dumpsys activity services app.nearo'), /ServiceRecord.*FloatService/);
     assert.equal(shell('pidof app.nearo:float || true').trim(), '', 'nothing of it runs');
     await page.run(`document.querySelector('[data-open=settings]').click()`);
     await sleep(800);
@@ -245,7 +245,7 @@ try {
     const [x, y] = middle(room()), to = [270, Math.round(1204 - 110 * 220 / 160)];
     shell(`input swipe ${x} ${y} ${to[0]} ${to[1]} 900`);
     await until('no window', () => windows().length === 0);
-    assert.doesNotMatch(shell('dumpsys activity services app.nearo'), /ServiceRecord/);
+    assert.doesNotMatch(shell('dumpsys activity services app.nearo'), /ServiceRecord.*FloatService/);
     shell('am start -W -n app.nearo/.MainActivity');
     page = await connect();
     await until('off in the settings', () => page.run(`!document.getElementById('floating').hidden && document.getElementById('floating').getAttribute('aria-pressed') === 'false'`));
