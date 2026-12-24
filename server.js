@@ -89,7 +89,7 @@ function roomStatus(query) {
   if (!Array.isArray(query)) return result;
   for (const entry of query.slice(0, 50)) {
     const code = entry?.code;
-    if (typeof code !== 'string' || !roomCode.test(code)) continue;
+    if (typeof code !== 'string' || !roomCode.test(code) || rooms.get(code)?.closed) continue;
     const self = typeof entry.id === 'string' && personId.test(entry.id) ? entry.id : null;
     let found = null;
     for (const [id, person] of rooms.get(code) ?? []) {
@@ -167,12 +167,14 @@ function cleanRoom(room) {
   return { code: room.code, name, last, id: room.id, auto };
 }
 
-// Simple per-IP fixed window limits for the account endpoints.
+// Simple fixed window limits for the account endpoints, per IP or for everyone together.
 const hits = new Map();
 function limited(request, key, max, windowMs) {
   const ip = String(request.headers['x-forwarded-for'] ?? '').split(',')[0].trim()
     || request.socket.remoteAddress;
-  const id = key + ' ' + ip;
+  return overLimit(key + ' ' + ip, max, windowMs);
+}
+function overLimit(id, max, windowMs) {
   const now = Date.now();
   const entry = hits.get(id);
   if (!entry || now > entry.reset) {
@@ -218,6 +220,26 @@ function saveInOrder(request, account, thing, write) {
   return run;
 }
 
+const eightDigits = value => /^\d{8}$/.exec(String(value ?? '').replace(/\D/g, ''))?.[0];
+
+// An invite lives a day, long enough to guess at from many addresses, so wrong
+// ones are also counted for everyone together.
+const wrongInvites = ['wrong invites', 300, 60 * 60_000];
+const manyWrongInvites = () => (hits.get(wrongInvites[0])?.count ?? 0) > wrongInvites[1];
+async function inviteFrom(code) {
+  const from = await db.inviteFrom(code);
+  if (!from) overLimit(...wrongInvites);
+  return from;
+}
+
+// Tells both people and answers the one who agreed.
+function paired(response, { problem, room, people }) {
+  if (problem) return reply(response, problem === 'gone' ? 404 : 409, { problem });
+  closeRoom(room, 4006, 'Private home', person => !people.includes(person.account));
+  tellPairing(people);
+  return reply(response, 200, { room });
+}
+
 async function handleApi(request, response, path) {
   if (!sameOrigin(request)) return reply(response, 403);
   const method = request.method;
@@ -256,8 +278,11 @@ async function handleApi(request, response, path) {
     const mine = publicCode(data.self);
     if (mine === friend) return reply(response, 200, { own: true });
     if (!db.enabled) return reply(response, 200, { code: pairRoom(mine, friend) });
-    const room = await db.sharedRoom(await db.accountFor(tokenOf(request)), mine, friend, pairRoom);
-    return reply(response, 200, room ? { code: room } : { own: true });
+    // With accounts a personal link asks to pair; it no longer opens a room.
+    const [account, owner] = await Promise.all([db.accountFor(tokenOf(request)), db.linkOwner(friend)]);
+    if (account && account === owner.account) return reply(response, 200, { own: true });
+    const partner = account && await db.partnerOf(account);
+    return reply(response, 200, { name: owner.name, together: Boolean(partner) && partner === owner.account, taken: Boolean(partner) && partner !== owner.account });
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
@@ -279,10 +304,24 @@ async function handleApi(request, response, path) {
     if (limited(request, 'claim', 10, 10 * 60_000)) return reply(response, 429);
     const data = await readJson(request, response, 16_384);
     if (data === undefined) return;
-    const code = String(data?.code ?? '').replace(/\D/g, '');
-    if (code.length !== 8) return reply(response, 400);
+    const code = eightDigits(data?.code);
+    if (!code) return reply(response, 400);
     const token = await db.claimPairCode(code, joining(request, data));
-    return token ? reply(response, 200, { token }) : reply(response, 404);
+    if (token) return reply(response, 200, { token });
+    // An invite looks the same but means something else; the page moves on to it.
+    return reply(response, !manyWrongInvites() && await inviteFrom(code) ? 409 : 404);
+  }
+  if (path === '/api/invite/look') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'invite look', 20, 10 * 60_000) || manyWrongInvites()) return reply(response, 429);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const code = eightDigits(data?.code);
+    if (!code) return reply(response, 400);
+    const from = await inviteFrom(code);
+    if (!from) return reply(response, await db.isPairCode(code) ? 409 : 404);
+    const account = await db.accountFor(tokenOf(request));
+    return reply(response, 200, { name: from.name, own: from.id === account });
   }
   if (path === '/api/signin/passkey/options') {
     if (method !== 'POST') return reply(response, 405);
@@ -330,7 +369,55 @@ async function handleApi(request, response, path) {
 
   if (path === '/api/me') {
     if (method !== 'GET') return reply(response, 405);
-    return reply(response, 200, await db.profile(account));
+    const [profile, pairing] = await Promise.all([db.profile(account), db.pairing(account)]);
+    return reply(response, 200, { ...profile, pairing });
+  }
+  if (path === '/api/pairing') {
+    if (method === 'GET') return reply(response, 200, await db.pairing(account));
+    if (method !== 'DELETE') return reply(response, 405);
+    const ended = await db.unpair(account);
+    if (ended) {
+      closeRoom(ended.room, 4007, 'Pairing ended');
+      tellPairing(ended.people);
+    }
+    return reply(response, 204);
+  }
+  if (path === '/api/invite') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'invite', 20, 60 * 60_000)) return reply(response, 429);
+    if (await db.partnerOf(account)) return reply(response, 409);
+    const { code, expires } = await db.createInvite(account);
+    return reply(response, 200, { code, expires, link: signin.siteOf(request).origin + '/invite#' + code });
+  }
+  if (path === '/api/invite/accept') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'invite accept', 20, 10 * 60_000) || manyWrongInvites()) return reply(response, 429);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const code = eightDigits(data?.code);
+    if (!code) return reply(response, 400);
+    const result = await db.acceptInvite(account, code, pairRoom);
+    if (result.problem === 'gone') overLimit(...wrongInvites);
+    return paired(response, result);
+  }
+  if (path === '/api/asks') {
+    if (method !== 'POST') return reply(response, 405);
+    if (limited(request, 'ask', 10, 10 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    if (typeof data?.link !== 'string' || !/^[a-f0-9]{16}$/.test(data.link)) return reply(response, 400);
+    if (await db.partnerOf(account)) return reply(response, 409);
+    await db.askToPair(account, data.link);
+    const { account: owner } = await db.linkOwner(data.link);
+    if (owner) tellPairing([owner]);
+    return reply(response, 204);
+  }
+  const asked = /^\/api\/asks\/([a-f0-9-]{36})$/.exec(path);
+  if (asked) {
+    if (method === 'POST') return paired(response, await db.acceptAsk(account, asked[1], pairRoom));
+    if (method !== 'DELETE') return reply(response, 405);
+    await db.refuseAsk(account, asked[1]);
+    return reply(response, 204);
   }
   if (path === '/api/me/name') {
     if (method !== 'PUT') return reply(response, 405);
@@ -422,7 +509,7 @@ const server = createServer((request, response) => {
     handleApi(request, response, path).catch(() => reply(response, 503));
     return;
   }
-  const file = files.get(roomPattern.test(path) || linkPattern.test(path) || path === '/pair' || path === '/google' ? '/' : path);
+  const file = files.get(roomPattern.test(path) || linkPattern.test(path) || ['/pair', '/google', '/invite'].includes(path) ? '/' : path);
   if (!file) return response.writeHead(404).end('Not found');
   // no-cache: the browser may keep a copy but must check it with the server each
   // time, and gets a 304 with no body when nothing changed.
@@ -434,7 +521,7 @@ const server = createServer((request, response) => {
 });
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
-server.on('upgrade', (request, socket, head) => {
+server.on('upgrade', async (request, socket, head) => {
   const url = URL.parse(request.url, 'http://localhost');
   if (!url) return socket.destroy();
   const room = roomPattern.exec(url.pathname)?.[1];
@@ -443,7 +530,24 @@ server.on('upgrade', (request, socket, head) => {
   const origin = request.headers.origin;
   if (origin && URL.parse(origin)?.host !== request.headers.host) return socket.destroy();
   const phone = url.searchParams.get('phone') === '1';
-  sockets.handleUpgrade(request, socket, head, ws => join(ws, room, id, phone));
+  // A home only opens for the people who live there. A browser cannot add a
+  // header here, so the page sends its token as a second subprotocol.
+  const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
+  const failed = () => socket.destroy();
+  socket.on('error', failed);
+  let account = null, residents = null;
+  if (db.enabled) {
+    try { [account, residents] = await Promise.all([db.accountFor(token), db.residents(room)]); } catch { return socket.destroy(); }
+  }
+  socket.off('error', failed);
+  if (socket.destroyed) return;
+  sockets.handleUpgrade(request, socket, head, ws => {
+    if (residents && !residents.includes(account)) {
+      ws.on('error', () => {});
+      return residents.length ? ws.close(4006, 'Private home') : ws.close(4007, 'Pairing ended');
+    }
+    join(ws, room, id, phone, account, Boolean(residents));
+  });
 });
 
 function send(ws, data) {
@@ -484,7 +588,31 @@ function remember(code, id, person) {
   if (said.size > maxRooms) said.delete(said.keys().next().value);
 }
 
-function join(ws, code, id, phone) {
+// Sends people out of a room for good (all of them, or those who match).
+function closeRoom(code, reason, words, matches = () => true) {
+  const room = rooms.get(code);
+  if (!room) return;
+  for (const [id, person] of room) {
+    if (!matches(person)) continue;
+    room.delete(id);
+    said.get(code)?.delete(id);
+    const { ws } = person;
+    person.ws = null;
+    ws?.close(reason, words);
+  }
+  if (room.size) broadcast(room);
+  else { rooms.delete(code); said.delete(code); }
+}
+
+// Their open pages look up what changed.
+function tellPairing(accounts) {
+  for (const room of rooms.values()) {
+    for (const person of room.values()) if (person.ws && accounts.includes(person.account)) send(person.ws, { type: 'pairing' });
+  }
+}
+
+// account is null without one; closed is true for a home.
+function join(ws, code, id, phone, account, closed) {
   if (!rooms.has(code)) {
     if (rooms.size >= maxRooms) {
       ws.on('error', () => {});
@@ -494,6 +622,9 @@ function join(ws, code, id, phone) {
     rooms.set(code, new Map());
   }
   const room = rooms.get(code);
+  room.closed = closed;
+  // At home a person is their account, even when one of their devices has another id.
+  if (closed) id = [...room.values()].find(person => person.account === account)?.id ?? id;
   if (!room.has(id) && room.size >= 2) {
     ws.on('error', () => {});
     ws.close(4003, 'Room full');
@@ -503,7 +634,7 @@ function join(ws, code, id, phone) {
   const person = room.get(id) ?? { end: 0, away: false, seat: taken.has(0) ? 1 : 0 };
   const previous = person.ws;
   person.ws = ws;
-  Object.assign(person, { id, code });
+  Object.assign(person, { id, code, account });
   said.get(code)?.delete(id);
   person.phone = phone;
   person.away = false;

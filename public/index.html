@@ -10,9 +10,10 @@
 </head>
 <body>
   <main id="rooms-view" hidden>
-    <header><h1 data-i18n="myRooms">我的房间</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
+    <header><h1 id="rooms-title" data-i18n="myRooms">我的房间</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
+    <p id="rooms-hint" class="muted" data-i18n="oldRoomsHint" hidden></p>
     <ul id="room-list"></ul>
-    <div class="clock list-actions"><button id="list-new-room" data-i18n="copyMyLink">复制我的链接</button><button id="link-device" class="subtle" data-i18n="linkDevice" hidden>连接其他设备</button></div>
+    <div class="clock list-actions"><button id="list-new-room" data-i18n="copyMyLink">复制我的链接</button><button id="link-device" class="subtle" data-i18n="linkDevice" hidden>连接其他设备</button><a id="rooms-back" class="muted" href="/" data-i18n="goHome" hidden>回家</a></div>
     <p id="list-notice" class="muted" role="status"></p>
     <input id="list-link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
     <section id="pair-panel" class="panel" hidden>
@@ -35,8 +36,30 @@
         <input id="own-link-input" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
         <button id="own-link-copy" data-i18n="copyMyLink">复制我的链接</button>
         <button id="solo" class="subtle" data-i18n="solo" hidden>先自己专注</button>
+        <a id="have-invite" class="muted" href="/invite" data-i18n="haveInvite" hidden>我有配对码</a>
         <a id="have-account" class="muted" href="/pair" data-i18n="haveAccount" hidden>已经有账号？登录</a>
       </div>
+    </section>
+  </main>
+  <main id="invite-view" hidden>
+    <header><h1 data-i18n="title" translate="no">Nearo</h1><div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div></header>
+    <section class="panel">
+      <form id="invite-form" class="ways">
+        <h2 data-i18n="inviteEnter">输入配对码</h2>
+        <label for="invite-input" class="muted" data-i18n="inviteEnterHint"></label>
+        <input id="invite-input" class="code-input" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="1234 5678" translate="no">
+        <button class="primary" data-i18n="next">下一步</button>
+      </form>
+      <div id="invite-offer" class="ways" hidden>
+        <h2 id="invite-from"></h2>
+        <p class="muted" data-i18n="pairMeans"></p>
+        <p id="invite-iphone" class="muted" hidden></p>
+        <button id="invite-accept" class="primary" data-i18n="accept">接受</button>
+        <button id="invite-refuse" class="subtle" data-i18n="refuse">不要</button>
+        <a id="invite-signin" class="muted" href="/pair" data-i18n="signInOther" hidden>我在别的设备用过，先登录</a>
+      </div>
+      <p id="invite-status" role="status"></p>
+      <a href="/" class="muted" data-i18n="signInBack">返回</a>
     </section>
   </main>
   <main id="pair-view" hidden>
@@ -124,13 +147,20 @@
         <div class="sheet-head"><h2 data-i18n="menu">菜单</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
         <div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div>
         <label class="field"><span data-i18n="myName">你的名字</span><input id="my-name" translate="no" maxlength="20" autocomplete="off"></label>
-        <label class="field"><span data-i18n="roomName">房间名字</span><input id="room-name" translate="no" maxlength="30" autocomplete="off"></label>
-        <div class="grid"><button id="invite" class="subtle"><span data-i18n="invite">复制我的链接</span></button><button id="day" class="subtle" data-open="day"><span data-i18n="day">今天的时间</span></button><button id="album-entry" class="subtle" data-open="album"><span data-i18n="album">相册</span></button><button id="look" class="subtle" data-open="look"><span data-i18n="myLook">我的形象</span></button><button id="my-rooms" class="subtle"><span data-i18n="myRooms">我的房间</span></button><button id="signins" class="subtle" data-open="account" hidden><span data-i18n="signIns">登录方式</span></button><button id="pip" class="subtle" hidden><span data-i18n="pip">小窗</span></button></div>
+        <label id="room-name-row" class="field"><span data-i18n="roomName">房间名字</span><input id="room-name" translate="no" maxlength="30" autocomplete="off"></label>
+        <button id="pairing" class="subtle wide" data-open="pairing" aria-controls="pairing-panel" aria-expanded="false" hidden></button>
+        <div class="grid"><button id="go-home" class="subtle" hidden><span data-i18n="goHome">回家</span></button><button id="invite" class="subtle"><span data-i18n="invite">复制我的链接</span></button><button id="day" class="subtle" data-open="day"><span data-i18n="day">今天的时间</span></button><button id="album-entry" class="subtle" data-open="album"><span data-i18n="album">相册</span></button><button id="look" class="subtle" data-open="look"><span data-i18n="myLook">我的形象</span></button><button id="my-rooms" class="subtle"><span data-i18n="myRooms">我的房间</span></button><button id="signins" class="subtle" data-open="account" hidden><span data-i18n="signIns">登录方式</span></button><button id="pip" class="subtle" hidden><span data-i18n="pip">小窗</span></button></div>
         <input id="link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
         <h3 data-i18n="turnAria">怎么转</h3>
         <div class="thirds" role="group" aria-label="怎么转" data-i18n-label="turnAria"><button class="subtle" data-turn="step" data-i18n="turnStep">一格一格转</button><button class="subtle" data-turn="smooth" data-i18n="turnSmooth">顺滑地转</button><button class="subtle" data-turn="four" data-i18n="turnFour">四个方向</button></div>
         <button id="saving" class="subtle wide" aria-pressed="false" data-i18n="saving">省电模式</button>
         <p class="muted" data-i18n="savingHint">省电模式：房间平时静止，有变化才更新。</p>
+      </section>
+      <section id="pairing-panel" class="sheet" tabindex="-1" aria-label="配对" data-i18n-label="pairing" hidden>
+        <div class="sheet-head"><h2 id="pairing-title"></h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <div id="pairing-body"></div>
+        <input id="invite-link" class="link" type="url" aria-label="邀请链接" data-i18n-label="inviteLink" readonly hidden>
+        <p id="pairing-status" role="status"></p>
       </section>
       <section id="day-panel" class="sheet day" tabindex="-1" aria-label="今天的时间" data-i18n-label="day" hidden>
         <div class="sheet-head"><h2 class="day-title"></h2><button class="subtle" data-close data-i18n="close">关闭</button></div>

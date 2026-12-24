@@ -18,6 +18,7 @@ export const publicCode = self => createHash('sha256').update('nearo-link:' + se
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const pairLife = 10 * 60_000;
+const inviteLife = 24 * 60 * 60_000;
 
 let ready = null;
 export function setup() {
@@ -78,6 +79,31 @@ export function setup() {
       email text NOT NULL DEFAULT '',
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    -- Two people who share a home. Unpairing sets ended_at; the row stays, so the same two get the same home back.
+    CREATE TABLE IF NOT EXISTS pairings (
+      id uuid PRIMARY KEY,
+      a uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      b uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      room text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      ended_at timestamptz
+    );
+    CREATE TABLE IF NOT EXISTS invites (
+      code_hash text PRIMARY KEY,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      expires_at timestamptz NOT NULL
+    );
+    -- Someone opened a personal link and would like to pair; its owner has to agree.
+    CREATE TABLE IF NOT EXISTS pair_asks (
+      from_account uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      to_link text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (from_account, to_link)
+    );
+    -- The room a person has to themselves while not paired.
+    ALTER TABLE accounts ADD COLUMN IF NOT EXISTS home text;
+    CREATE INDEX IF NOT EXISTS pairings_room ON pairings (room);
+    CREATE INDEX IF NOT EXISTS accounts_home ON accounts (home);
   `).catch(error => {
     ready = null;
     throw error;
@@ -88,6 +114,24 @@ export function setup() {
 async function query(text, values) {
   await setup();
   return pool.query(text, values);
+}
+
+// Runs work(run) as one step. Pairings change one at a time, so nobody ends up in two.
+async function pairingStep(work) {
+  await setup();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(6327601)');
+    const result = await work((text, values) => client.query(text, values));
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 function newToken() {
@@ -133,34 +177,157 @@ async function addLink(accountId, self) {
   `, [publicCode(self), accountId]);
 }
 
-// Everyone a personal link can mean: the account and all its links, main one first.
-// Without an account it is just the link itself.
-async function linksOf(accountId, code) {
+// Who a personal link belongs to. account is null when its owner has none yet.
+export async function linkOwner(code) {
   const { rows } = await query(`
-    SELECT l.code, l.account_id, a.self_id FROM account_links l JOIN accounts a ON a.id = l.account_id
-    WHERE l.account_id = COALESCE($1, (SELECT account_id FROM account_links WHERE code = $2))
-    ORDER BY l.created_at, l.code
-  `, [accountId, code]);
-  const main = rows[0]?.self_id ? publicCode(rows[0].self_id) : code;
-  return { account: accountId ?? rows[0]?.account_id ?? null, codes: [...new Set([main, ...rows.map(row => row.code), code])] };
+    SELECT a.id, a.name FROM account_links l JOIN accounts a ON a.id = l.account_id WHERE l.code = $1
+  `, [code]);
+  return { account: rows[0]?.id ?? null, name: rows[0]?.name ?? '' };
 }
 
-// The room for two people. Each may have had several links, and every two links
-// make another room, so both sides must land in the same one: the room either of
-// them used last, or the one their main links make. pairRoom does the sum.
-// Returns null when both links are the same person's.
-export async function sharedRoom(accountId, mine, friend, pairRoom) {
-  const [me, them] = await Promise.all([linksOf(accountId, mine), linksOf(null, friend)]);
-  if (me.codes.includes(friend) || (me.account && me.account === them.account)) return null;
-  const choices = me.codes.flatMap(a => them.codes.map(b => pairRoom(a, b)));
-  if (choices.length > 1) {
-    const { rows } = await query(`
-      SELECT code FROM account_rooms WHERE code = ANY($1) AND account_id = ANY($2::uuid[])
-      GROUP BY code ORDER BY max(last) DESC, code LIMIT 1
-    `, [choices, [me.account, them.account].filter(Boolean)]);
-    if (rows[0]) return rows[0].code;
+const activePair = 'SELECT id, a, b, room FROM pairings WHERE ended_at IS NULL AND (a = $1 OR b = $1)';
+
+// Where this person's Nearo opens, who they are paired with and who asks to be.
+// past: rooms in this person's list that are or were a home, so not old rooms to go back to.
+export async function pairing(accountId) {
+  const [own, active, homes, asks] = await Promise.all([
+    query('UPDATE accounts SET home = COALESCE(home, $2) WHERE id = $1 RETURNING home', [accountId, randomBytes(12).toString('hex')]),
+    query(`
+      SELECT p.room, o.id, o.name FROM (${activePair}) p
+      JOIN accounts o ON o.id = CASE WHEN p.a = $1 THEN p.b ELSE p.a END
+    `, [accountId]),
+    query(`
+      SELECT code FROM account_rooms r WHERE account_id = $1
+        AND (EXISTS (SELECT 1 FROM pairings WHERE room = r.code) OR EXISTS (SELECT 1 FROM accounts WHERE home = r.code))
+    `, [accountId]),
+    query(`
+      SELECT a.id, max(a.name) AS name FROM pair_asks k JOIN accounts a ON a.id = k.from_account JOIN account_links l ON l.code = k.to_link
+      WHERE l.account_id = $1 AND a.id <> $1 AND k.created_at > now() - interval '7 days'
+        AND NOT EXISTS (SELECT 1 FROM pairings p WHERE p.ended_at IS NULL AND (p.a IN (a.id, $1) OR p.b IN (a.id, $1)))
+      GROUP BY a.id ORDER BY max(k.created_at) DESC LIMIT 5
+    `, [accountId]),
+  ]);
+  const pair = active.rows[0];
+  return {
+    home: pair?.room ?? own.rows[0]?.home ?? null,
+    pair: pair ? { name: pair.name } : null,
+    asks: asks.rows,
+    past: homes.rows.map(row => row.code),
+  };
+}
+
+export async function partnerOf(accountId) {
+  const { rows } = await query(activePair, [accountId]);
+  return rows[0] ? (rows[0].a === accountId ? rows[0].b : rows[0].a) : null;
+}
+
+// The accounts that may enter a room, or null when it is an ordinary room that
+// anyone with its link can enter. Nobody may enter a home whose pairing ended.
+export async function residents(room) {
+  const { rows } = await query(`
+    SELECT ARRAY[a, b] AS people, ended_at IS NULL AS open FROM pairings WHERE room = $1
+    UNION ALL SELECT ARRAY[id], merged_into IS NULL FROM accounts WHERE home = $1
+    ORDER BY open DESC LIMIT 1
+  `, [room]);
+  return rows[0] ? (rows[0].open ? rows[0].people : []) : null;
+}
+
+// The home of two people: the one they had before, else the room both used most
+// recently, else the one their personal links make (pairRoom does the sum).
+async function homeFor(run, a, b, pairRoom) {
+  const before = await run('SELECT room FROM pairings WHERE (a = $1 AND b = $2) OR (a = $2 AND b = $1) ORDER BY created_at DESC LIMIT 1', [a, b]);
+  if (before.rows[0]) return before.rows[0].room;
+  const free = code => `NOT EXISTS (SELECT 1 FROM pairings WHERE room = ${code}) AND NOT EXISTS (SELECT 1 FROM accounts WHERE home = ${code})`;
+  const both = await run(`
+    SELECT code FROM account_rooms WHERE account_id IN ($1, $2) AND ${free('code')}
+    GROUP BY code HAVING count(*) = 2 ORDER BY min(last) DESC, code LIMIT 1
+  `, [a, b]);
+  if (both.rows[0]) return both.rows[0].code;
+  const { rows } = await run('SELECT self_id FROM accounts WHERE id IN ($1, $2)', [a, b]);
+  if (rows.length === 2 && rows.every(row => row.self_id)) {
+    const code = pairRoom(...rows.map(row => publicCode(row.self_id)));
+    if ((await run(`SELECT ${free('$1::text')} AS free`, [code])).rows[0].free) return code;
   }
-  return choices[0];
+  return randomBytes(12).toString('hex');
+}
+
+// Returns { room, people }, or { problem } when it cannot be done.
+async function pairUp(run, a, b, pairRoom) {
+  if (a === b) return { problem: 'own' };
+  const { rows } = await run('SELECT a, b, room FROM pairings WHERE ended_at IS NULL AND (a IN ($1, $2) OR b IN ($1, $2))', [a, b]);
+  const together = rows.find(row => [row.a, row.b].includes(a) && [row.a, row.b].includes(b));
+  if (rows.length && !together) return { problem: 'taken' };
+  const room = together?.room ?? await homeFor(run, a, b, pairRoom);
+  if (!together) await run('INSERT INTO pairings (id, a, b, room) VALUES ($1, $2, $3, $4)', [randomUUID(), a, b, room]);
+  await run('DELETE FROM invites WHERE account_id IN ($1, $2)', [a, b]);
+  await run('DELETE FROM pair_asks WHERE from_account IN ($1, $2)', [a, b]);
+  return { room, people: [a, b] };
+}
+
+// Eight digits for the other person, stored hashed, single use, one day. An
+// earlier one stays good: it may already be in a message.
+export async function createInvite(accountId) {
+  const code = String(randomInt(0, 100_000_000)).padStart(8, '0');
+  const expires = Date.now() + inviteLife;
+  await query('DELETE FROM invites WHERE expires_at < now()');
+  await query('INSERT INTO invites (code_hash, account_id, expires_at) VALUES ($1, $2, $3)', [hash(code), accountId, new Date(expires)]);
+  return { code, expires };
+}
+
+// Who made an invite, without using it up.
+export async function inviteFrom(code) {
+  const { rows } = await query(`
+    SELECT a.id, a.name FROM invites i JOIN accounts a ON a.id = i.account_id WHERE i.code_hash = $1 AND i.expires_at > now()
+  `, [hash(code)]);
+  return rows[0] ?? null;
+}
+
+export function acceptInvite(accountId, code, pairRoom) {
+  return pairingStep(async run => {
+    const { rows } = await run('SELECT account_id FROM invites WHERE code_hash = $1 AND expires_at > now()', [hash(code)]);
+    return rows[0] ? pairUp(run, rows[0].account_id, accountId, pairRoom) : { problem: 'gone' };
+  });
+}
+
+export async function askToPair(accountId, link) {
+  await query(`
+    INSERT INTO pair_asks (from_account, to_link) VALUES ($1, $2)
+    ON CONFLICT (from_account, to_link) DO UPDATE SET created_at = now()
+  `, [accountId, link]);
+}
+
+const askFrom = 'FROM pair_asks WHERE from_account = $2 AND to_link IN (SELECT code FROM account_links WHERE account_id = $1)';
+export function acceptAsk(accountId, from, pairRoom) {
+  return pairingStep(async run => {
+    const { rows } = await run('SELECT 1 ' + askFrom, [accountId, from]);
+    return rows[0] ? pairUp(run, from, accountId, pairRoom) : { problem: 'gone' };
+  });
+}
+export async function refuseAsk(accountId, from) {
+  await query('DELETE ' + askFrom, [accountId, from]);
+}
+
+// Ends the pairing for both at once. Returns { room, people }, or null when there was none.
+export function unpair(accountId) {
+  return pairingStep(async run => {
+    const { rows } = await run('UPDATE pairings SET ended_at = now() WHERE ended_at IS NULL AND (a = $1 OR b = $1) RETURNING a, b, room', [accountId]);
+    return rows[0] ? { room: rows[0].room, people: [rows[0].a, rows[0].b] } : null;
+  });
+}
+
+// An account that joins another brings its pairing. The other account's own
+// pairing wins, and nobody can be paired with themselves.
+function movePairing(from, to) {
+  return pairingStep(async run => {
+    await run(`
+      UPDATE pairings SET ended_at = now() WHERE ended_at IS NULL AND (a = $1 OR b = $1)
+        AND (a = $2 OR b = $2 OR EXISTS (SELECT 1 FROM pairings p WHERE p.ended_at IS NULL AND (p.a = $2 OR p.b = $2)))
+    `, [from, to]);
+    await run('UPDATE pairings SET a = CASE WHEN a = $1 THEN $2::uuid ELSE a END, b = CASE WHEN b = $1 THEN $2::uuid ELSE b END WHERE a = $1 OR b = $1', [from, to]);
+    await run('UPDATE invites SET account_id = $2 WHERE account_id = $1', [from, to]);
+    await run('INSERT INTO pair_asks (from_account, to_link, created_at) SELECT $2::uuid, to_link, created_at FROM pair_asks WHERE from_account = $1 ON CONFLICT DO NOTHING', [from, to]);
+    await run('DELETE FROM pair_asks WHERE from_account = $1', [from]);
+  });
 }
 
 // self is the creating device's private person id; every linked device takes it,
@@ -236,6 +403,11 @@ export async function createPairCode(accountId) {
   return { code, expires: Date.now() + pairLife };
 }
 
+// Whether a code is for signing in a device, without using it up.
+export async function isPairCode(code) {
+  return (await query('SELECT 1 FROM pair_codes WHERE code_hash = $1 AND expires_at > now()', [hash(code)])).rows.length > 0;
+}
+
 // Moves a device to the account that made the code.
 export async function claimPairCode(code, from) {
   const { rows } = await query(
@@ -264,6 +436,7 @@ async function joinAccount(accountId, { rooms, self, token }) {
     for (const table of ['account_links', 'passkeys', 'google_logins']) {
       await query(`UPDATE ${table} SET account_id = $2 WHERE account_id = $1`, [before, accountId]);
     }
+    await movePairing(before, accountId);
     await query('UPDATE accounts SET merged_into = $2 WHERE id = $1', [before, accountId]);
   }
   return token;

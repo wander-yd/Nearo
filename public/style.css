@@ -13,7 +13,7 @@ header { margin-bottom: 22px; }
 #room-list li.online .room-title::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #8fcf7a; margin-right: 8px; vertical-align: middle; }
 #room-list .room-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #room-list .enter { background: #ebc28b; color: #251b15; font-weight: 700; }
-.list-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.list-actions { display: flex; align-items: center; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .panel { margin-top: 20px; padding: 20px; border: 1px solid #49392e; border-radius: 18px; background: #25211d; text-align: center; display: grid; gap: 12px; justify-items: center; }
 .panel[hidden], .link[hidden], #own-link[hidden], #pair-qr[hidden], #pair-code[hidden] { display: none; }
 .panel h2 { margin: 0; font-size: 1.1rem; }
@@ -21,7 +21,7 @@ header { margin-bottom: 22px; }
 .muted { color: #c9b8a7; font-size: .9rem; max-width: 32em; }
 #pair-qr { border-radius: 12px; background: #f5e8d5; }
 #pair-code { font-size: 2rem; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
-#pair-input { font: inherit; font-size: 1.6rem; letter-spacing: .1em; text-align: center; width: 9em; padding: 10px; border-radius: 12px; border: 1px solid #49392e; background: #171715; color: #f5e8d5; }
+#pair-input, .code-input { font: inherit; font-size: 1.6rem; letter-spacing: .1em; text-align: center; width: 9em; padding: 10px; border-radius: 12px; border: 1px solid #49392e; background: #171715; color: #f5e8d5; }
 #pair-submit, #pair-done { background: #ebc28b; color: #251b15; font-weight: 700; }
 #pair-submit:disabled { opacity: .6; }
 .ways { display: grid; gap: 12px; justify-items: center; width: 100%; }
@@ -33,7 +33,7 @@ header { margin-bottom: 22px; }
 .google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
 .ways form button { width: min(100%, 272px); }
 a.muted { padding: 10px; }
-#have-account[hidden] { display: none; }
+:is(#have-account, #have-invite, #rooms-back, #room-list, #link-device)[hidden] { display: none; }
 #pair-status, #pair-message { color: #c9b8a7; min-height: 1.3em; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
 h1 { font-size: clamp(1.4rem, 5vw, 2.3rem); margin: 0; letter-spacing: .08em; }
@@ -126,7 +126,11 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .field { display: grid; grid-template-columns: 6em 1fr; align-items: center; gap: 8px; margin-top: 10px; }
 .field span { font-size: .95rem; color: #c9b8a7; }
 .field + .grid { margin-top: 12px; }
-#link { margin-top: 10px; }
+#pairing { margin-bottom: 8px; }
+#link, #invite-link { margin-top: 10px; }
+#invite-code { margin: 14px 0 4px; font-size: 2rem; letter-spacing: .12em; text-align: center; font-variant-numeric: tabular-nums; }
+.sheet .bad { background: #6b2f26; }
+#pairing-body .ask + .ask { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .sheet a.button:not([hidden]) { display: grid; place-items: center; min-height: 44px; margin: 0 0 14px; border-radius: 12px; text-decoration: none; }
 #album-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
 #album-message:not(:empty) { color: #ffb59e; }
