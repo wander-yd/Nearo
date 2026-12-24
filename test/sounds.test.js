@@ -194,3 +194,32 @@ test('the panel fits every screen', async () => {
     await page.screenshot({ path: join(output, `sound-songs-${width}.png`) });
   }
 });
+
+test('tapping any of the radios opens the music, also when the buttons are hidden and from another side', async () => {
+  const page = await enter();
+  const radio = page.locator('#radio'), tap = async () => {
+    await until(page, 'the radio', () => !document.getElementById('radio').hidden, undefined, 20_000);
+    await radio.click();
+    await until(page, 'the music', () => !document.getElementById('sound-panel').hidden && !document.getElementById('sound-songs').hidden);
+  };
+  await openPanel(page, 'sound');
+  assert.ok(await page.isVisible('#sound-room'), 'the button still opens the surroundings first');
+  await closePanel(page);
+  for (const kind of ['tapes', 'boombox', 'wooden']) {
+    await openPanel(page, 'view');
+    await page.click(`[data-radio=${kind}]`);
+    await closePanel(page);
+    await tap();
+    assert.equal(await radio.getAttribute('aria-expanded'), 'true');
+    await page.click('#sound-tab-room');
+    await closePanel(page);
+  }
+  await page.click('#scene', { position: { x: 5, y: 5 } });
+  await until(page, 'the buttons to hide', () => !document.getElementById('stage').classList.contains('awake'));
+  await tap();
+  await closePanel(page);
+  for (let i = 0; i < 2; i++) { await page.click('#turn-right'); await page.waitForTimeout(600); }
+  await tap();
+  assert.deepEqual(page.heard, [], 'nothing plays until a tape is picked');
+  assert.deepEqual(page.errors, []);
+});

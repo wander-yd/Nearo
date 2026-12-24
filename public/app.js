@@ -1155,12 +1155,12 @@ try {
 let clockOff = 0; // how far the server's clock is ahead of this device's
 
 // ---- Sounds. Everyone hears only what they turned on themselves.
-let drawSounds = () => {};
-const sounds = createSounds(() => drawSounds());
-drawSounds = mountSoundPanel(byId('sounds'), sounds, t);
+let soundPanel = null;
+const sounds = createSounds(() => soundPanel?.draw());
+soundPanel = mountSoundPanel(byId('sounds'), sounds, t);
 applyStatic();
-drawSounds();
-langListeners.push(drawSounds);
+soundPanel.draw();
+langListeners.push(soundPanel.draw);
 const alarm = createAlarm(() => render());
 const steps = [null, null];
 // What someone is seen doing in the 3D room. A sip has its own way, see playReaction.
@@ -2279,6 +2279,7 @@ function showSheet(name, from) {
     photos.fillGrid();
   }
   if (name === 'focus') focusPanel.open();
+  if (from?.id === 'radio') soundPanel.show('songs');
   if (name === 'menu') showFocused();
   stage.classList.toggle('airing', ['view', 'status', 'focus'].includes(name));
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
@@ -2369,7 +2370,7 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('button[data-object], #photo-new, #photo-view')) return; // things on the walls answer at once, but a link that leaves Nearo waits
+  if (!asleep || event.target.closest('button[data-object], #photo-new, #photo-view')) return; // things in the room answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);

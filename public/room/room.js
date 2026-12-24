@@ -28,7 +28,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const walkers = [0, 1].map(createWalker);
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
-  const things = [...wrap.querySelectorAll('[data-object]')]; // what can be tapped on the walls, see objects in places.js
+  const things = [...wrap.querySelectorAll('[data-object]')]; // what can be tapped in the room, see objects in places.js
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let live = null, pictures = false; // neither: still loading
   let now = null; // what app.js last told us: { time, lampOn, seats }
