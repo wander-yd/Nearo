@@ -48,6 +48,7 @@ static bool plain = false; // the window shows a stored picture, without the web
 static wstring folder, settingsFile;
 static wstring look = L"floor";
 static int saver = 0, size = 100, opacity = 100, locked = 0, through = 0, hideFull = 1;
+static int tilt = 35; // how high the camera looks from: 20, 35 or 50 degrees
 static double angle = 0; // which side of the room is seen, kept for each look
 static int placed = 0, right = 0, bottom = 0; // where they dragged it: its bottom right corner
 
@@ -73,6 +74,8 @@ static void readSettings() {
   locked = readNumber(L"locked", locked);
   through = readNumber(L"through", through);
   hideFull = readNumber(L"hideFull", hideFull);
+  tilt = readNumber(L"tilt", tilt);
+  if (tilt != 20 && tilt != 50) tilt = 35;
   placed = readNumber(L"placed", 0);
   right = readNumber(L"right", 0);
   bottom = readNumber(L"bottom", 0);
@@ -140,7 +143,7 @@ static void open() {
     safe += code;
   }
   wstring url = wstring(SITE) + L"/index.html?look=" + look + L"&scene=" + safe + L"&key=" + keyOf(sceneShown) + L"&saver=" + std::to_wstring(saver)
-    + L"&angle=" + std::to_wstring(angle) + L"&opacity=" + std::to_wstring(opacity / 100.0);
+    + L"&tilt=" + std::to_wstring(tilt) + L"&angle=" + std::to_wstring(angle) + L"&opacity=" + std::to_wstring(opacity / 100.0);
   if (!web) return;
   if (roomFiles.empty()) loadRoom();
   roomAsked = GetTickCount64();
@@ -155,7 +158,7 @@ static void show();
 
 static wstring keyOf(const wstring &scene) { // the same look and the same scene give the same name
   ULONGLONG n = 14695981039346656037ULL;
-  for (wchar_t c : look + scene) { n ^= c; n *= 1099511628211ULL; }
+  for (wchar_t c : look + (tilt == 35 ? L"" : std::to_wstring(tilt)) + scene) { n ^= c; n *= 1099511628211ULL; }
   wchar_t text[24];
   swprintf_s(text, L"%016llx", n);
   return VERSION + L"-" + roomName() + L"-" + text;
@@ -462,7 +465,7 @@ static void press(int id) {
 
 // ---- the panel, on a right click or from the icon next to the clock
 static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
-enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, STARTUP, REST_BREAKS, REST_SMALL, OPEN_SITE, SIGN, QUIT };
+enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, STARTUP, TILT_LOW, TILT_MIDDLE, TILT_HIGH, REST_BREAKS, REST_SMALL, OPEN_SITE, SIGN, QUIT };
 static bool hidden = false; // something fills the screen
 static void drawPanel();
 
@@ -484,6 +487,11 @@ static void choose(int id) {
     case USE: showUse(); break;
     case REST_BREAKS: restBreaks = !restBreaks; keep(L"breaks", restBreaks); break;
     case REST_SMALL: restSmall = !restSmall; keep(L"small", restSmall); break;
+    case TILT_LOW: case TILT_MIDDLE: case TILT_HIGH:
+      tilt = id == TILT_LOW ? 20 : id == TILT_HIGH ? 50 : 35;
+      keep(L"tilt", tilt);
+      if (saver) show(); else say(L"tilt " + std::to_wstring(tilt));
+      break;
     case STARTUP: startWithWindows(!startsWithWindows()); break;
     case OPEN_SITE: press(HOME_PAGE); break;
     case SIGN:

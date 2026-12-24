@@ -11,7 +11,7 @@ static ULONGLONG panelClosed = 0;
 static POINT panelAt;             // its left and lower edge: it stays where it opened, so a slider never runs away from the mouse
 static LONG panelTop;             // as high as it may reach
 static ComPtr<IWICBitmap> lookPictures[3];
-static float panelHeight() { return panelMore ? 388.f + (restSmall ? 38 : 0) : playing == NO_MUSIC ? 312.f : 372.f; }
+static float panelHeight() { return panelMore ? 388.f + (restSmall ? 38 : 0) : playing == NO_MUSIC ? 352.f : 412.f; }
 
 enum { SIZE_BAR = 90, OPACITY_BAR, MORE, BACK, SONG_BACK, SONG_PLAY, SONG_NEXT, LESS_MUSIC, MORE_MUSIC };
 static const float PANEL_W = 284, BAR_FROM = 46, BAR_TO = 218;
@@ -27,6 +27,7 @@ static const char
   *ICON_CORNER = "5 5 17 17|17 9 17 17 9 17",
   *ICON_USE = "5 20 5 13|12 20 12 5|19 20 19 10",
   *ICON_START = "12 3 12 11|7.5 6 5.5 8.5 5 12 6.5 16 9.5 18.5 12 19 14.5 18.5 17.5 16 19 12 18.5 8.5 16.5 6",
+  *ICON_TILT = "4 20 20 20|4 20 17 7|12 7 17 7 17 12|11 20 10.6 17.6 9.4 15",
   *ICON_NOTE = "9 18 9 5 19 3 19 16|9 18 8 20 6 20.5 4 19.5 4 17.5 6 16 9 16.5|19 16 18 18 16 18.5 14 17.5 14 15.5 16 14 19 14.5",
   *ICON_CUP = "5 9 17 9 17 15 15 19 7 19 5 15 5 9|17 11 20 11 20 15 17 15|9 3 9 6|13 3 13 6",
   *ICON_PAUSES = "4 8 4 16|8 5 8 19|12 9 12 15|16 12 16 12.1|20 5 20 19",
@@ -155,23 +156,33 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
   };
   slider(SIZE_BAR, ICON_SIZE, size, 50, 300, 104);
   slider(OPACITY_BAR, ICON_OPACITY, opacity, 20, 100, 144);
+  icon(pen, ICON_TILT, P + 2, 193, LIGHT);
+  const wchar_t *heights[] = { L"低", L"中", L"高" };
+  for (int i = 0; i < 3; i++) {
+    const float wide_ = (W - P - BAR_FROM + 9 - 12) / 3, x = BAR_FROM - 9 + i * (wide_ + 6);
+    D2D1_RECT_F at = D2D1::RectF(x, 188, x + wide_, 220);
+    bool on = tilt == (i == 0 ? 20 : i == 1 ? 35 : 50);
+    place_(TILT_LOW + i, at);
+    pen.box(at, 9, on ? WARM : LIGHT, on ? 1 : under == TILT_LOW + i ? .22f : .13f);
+    pen.text(heights[i], at, 13, on ? DARK : LIGHT, true);
+  }
   auto toggle = [&](int i, int id, const char *lines, const wchar_t *name, bool on) {
     float x = P + i * (third + 8);
-    D2D1_RECT_F at = D2D1::RectF(x, 190, x + third, 248);
+    D2D1_RECT_F at = D2D1::RectF(x, 230, x + third, 288);
     place_(id, at);
     pen.box(at, 11, on ? WARM : LIGHT, on ? 1 : under == id ? .22f : .13f);
-    icon(pen, lines, x + third / 2 - 11, 197, on ? DARK : LIGHT);
-    pen.text(name, D2D1::RectF(x, 222, x + third, 242), 13, on ? DARK : LIGHT, true);
+    icon(pen, lines, x + third / 2 - 11, 237, on ? DARK : LIGHT);
+    pen.text(name, D2D1::RectF(x, 262, x + third, 282), 13, on ? DARK : LIGHT, true);
   };
   if (playing != NO_MUSIC) { // the song, and the buttons of a keyboard
-    icon(pen, ICON_NOTE, P + 2, 266, LIGHT);
+    icon(pen, ICON_NOTE, P + 2, 306, LIGHT);
     const float to = W - P - 108;
-    pen.text(songTitle.empty() ? L"音樂" : songTitle, songArtist.empty() ? D2D1::RectF(P + 32, 256, to, 300) : D2D1::RectF(P + 32, 258, to, 279), 13, LIGHT);
-    pen.text(songArtist, D2D1::RectF(P + 32, 278, to, 297), 12, LIGHT, false, false, .65f);
+    pen.text(songTitle.empty() ? L"音樂" : songTitle, songArtist.empty() ? D2D1::RectF(P + 32, 296, to, 340) : D2D1::RectF(P + 32, 298, to, 319), 13, LIGHT);
+    pen.text(songArtist, D2D1::RectF(P + 32, 318, to, 337), 12, LIGHT, false, false, .65f);
     for (int i = 0; i < 3; i++) {
       int id = SONG_BACK + i;
-      float x = W - P - 104 + i * 36.f, m = x + 16, c = 278;
-      D2D1_RECT_F at = D2D1::RectF(x, 262, x + 32, 294);
+      float x = W - P - 104 + i * 36.f, m = x + 16, c = 318;
+      D2D1_RECT_F at = D2D1::RectF(x, 302, x + 32, 334);
       place_(id, at);
       pen.box(at, 9, i == 1 ? WARM : LIGHT, i == 1 ? 1 : under == id ? .22f : .13f);
       UINT32 rgb = i == 1 ? DARK : LIGHT;

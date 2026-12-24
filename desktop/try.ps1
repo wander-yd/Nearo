@@ -60,7 +60,7 @@ function On-Bubble($x, $y) { [void][Win]::SetCursorPos($u.L + $x, $u.T + $y); St
 function RightClick { [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1 }
 function Panel { $script:ph = [Win]::FindWindow('NearoPanel', 'Nearo'); $q = New-Object Win+Rect; [void][Win]::GetWindowRect($ph, [ref]$q); $script:q = $q; [Win]::IsWindowVisible($ph) }
 function On-Panel($x, $y) { [void][Win]::SetCursorPos($q.L + $x, $q.T + $y); Start-Sleep -Milliseconds 200 }
-function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(breaks|small|every|look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
+function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(breaks|small|every|tilt|look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
 
 # ---- signing in with the 8 digits
 Try-It 'signin' "look=floor" 14
@@ -105,20 +105,20 @@ Write-Host "RESULT panel open $open at $($q.L),$($q.T) to $($q.R),$($q.B), room 
 On-Panel 80 124; [Win]::mouse_event(2, 0, 0, 0, 0); foreach ($x in 60, 50, 46) { On-Panel $x 124 }; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
 $n = $r; Room; $open = Panel
 Write-Host "RESULT size dragged to its lowest: room $($n.R - $n.L) wide, now $($r.R - $r.L), panel open $open, moved $($q.L -ne $was.L -or $q.T -ne $was.T), $(Settings)"
-On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; $open = Panel
+On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; On-Panel 70 204; Click; Start-Sleep 2; Picture 'low'; On-Panel 240 204; Click; Start-Sleep 2; $open = Panel
 Write-Host "RESULT opacity and the whole cabin: panel open $open, $(Settings)"; Picture 'panelcabin'
-On-Panel 140 220; Click; On-Panel 230 220; Click; $open = Panel; Picture 'panelon'
+On-Panel 140 260; Click; On-Panel 230 260; Click; $open = Panel; Picture 'panelon'
 Write-Host "RESULT locked and through: panel open $open, $(Settings)"
-On-Panel 250 278; Click; Picture 'panelmore'; [void](Panel); On-Panel 100 79; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 117; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 117; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
+On-Panel 250 318; Click; Picture 'panelmore'; [void](Panel); On-Panel 100 79; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 117; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 117; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $still = Panel; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $open = Panel
 Write-Host "RESULT Esc goes back, then closes: $still, $open"; Picture 'through'
 Room; $plain_ = Under $midX $low; [Win]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 300; $ctrl = Under $midX $low; RightClick; [Win]::keybd_event(17, 0, 2, 0); $open = Panel
 Write-Host "RESULT clicks pass: room catches $plain_, with Ctrl $ctrl, panel opens $open"
-[void](Panel); On-Panel 230 220; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
+[void](Panel); On-Panel 230 260; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
 Write-Host "RESULT passing off again: room catches $(Under $midX $low), panel after a click elsewhere $open, $(Settings)"
 [void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
-On-Panel 50 220; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'
-$shut = $p; On-Panel 250 278; Click; [void](Panel); On-Panel 100 355; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
+[void](Panel); On-Panel 50 260; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'; On-Panel 70 204; Click; Start-Sleep 14; Picture 'saverlow'
+$shut = $p; [void](Panel); On-Panel 250 318; Click; [void](Panel); On-Panel 100 355; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
 if (-not $shut.HasExited) { Stop-Process $shut }; Start-Sleep 2
 
 # ---- power saving: still signed in, draws what is true now, and again after a change
@@ -140,8 +140,8 @@ $player = Start-Process "$PSScriptRoot\out\player.exe" -PassThru
 Try-It 'music' "look=floor`r`nsaver=1`r`nbreaks=1" 14
 $quiet = Use; Room; [void](Under $midX $low); RightClick; Start-Sleep 2; $open = Panel; Picture 'song'
 Write-Host "RESULT panel with a song: open $open, $($q.R - $q.L) by $($q.B - $q.T), memory $($quiet.mb) then $((Use).mb) MB"
-On-Panel 238 278; Click; On-Panel 202 278; Click; Start-Sleep 2; Picture 'songpaused'; On-Panel 202 278; Click; Start-Sleep 1
-On-Panel 250 338; Click; Start-Sleep 1; [void](Panel); On-Panel 100 193; Click; Start-Sleep 1; [void](Panel); On-Panel 236 231; Click; Picture 'songmore'; Write-Host "RESULT short pauses: $(Settings)"
+On-Panel 238 318; Click; On-Panel 202 318; Click; Start-Sleep 2; Picture 'songpaused'; On-Panel 202 318; Click; Start-Sleep 1
+On-Panel 250 378; Click; Start-Sleep 1; [void](Panel); On-Panel 100 193; Click; Start-Sleep 1; [void](Panel); On-Panel 236 231; Click; Picture 'songmore'; Write-Host "RESULT short pauses: $(Settings)"
 On-Panel 100 193; Click; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
 [void](Friend 'turn?in=8&rest=14'); Start-Sleep 5; [void](Under $midX $low); RightClick; Start-Sleep 1; Picture 'songfocus'; Start-Sleep 6; Picture 'songbreak'; Start-Sleep 14; Picture 'songafter'
 Stop-Process $player; Start-Sleep 3; [void](Panel); Write-Host "RESULT panel when the app closed: $($q.B - $q.T) high"
