@@ -1,6 +1,6 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
-import { createWalker, strollAt, DRINK } from './walks.js';
+import { createWalker, strollAt, DRINK, PET, TOAST } from './walks.js';
 import { camera, facing, objectBox, objects, overHead, project, radios, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
@@ -69,14 +69,20 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       if (!moves || settings.dressing === i) walkers[i].settle();
       const { pose, where, walks } = walkers[i].now(t);
       if (walks && moves) walking = true;
-      const does = pose === 'carry' ? 'walk' : pose, before = did[i];
+      const does = pose === 'carry' || pose === 'bring' ? 'walk' : pose, before = did[i];
       did[i] = does;
       if (before && does !== before && moves && !hidden()) doing(i, does, before);
       const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: s.mood && pose === 'sit' ? s.mood : pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
-      live.seat(i, { look: s.look, pose, stands: pose === 'read' && !where.standing ? false : undefined, mood, gesture: walks || pose === 'drink' || pose === 'sip' ? undefined : gesture }, where, moves); // hands full on the way
+      live.seat(i, { look: s.look, pose, stands: (pose === 'read' || pose === 'toast') && !where.standing ? false : undefined, mood, gesture: walks || ['drink', 'sip', 'pet', 'toast'].includes(pose) ? undefined : gesture }, where, moves); // hands full on the way
     });
     now.seats.forEach((s, i) => live.showOutdoor(i, s.plans !== 'out' && s.pose !== 'out')); // out in their own coat and shoes
     live.showPot(now.seats.some(s => s.pose === 'cook'));
+  }
+
+  // Which way to stand to face something and still show the face to whoever looks at the room.
+  function towards(x, y) {
+    const to = Math.atan2(x, y), away = QUARTER - angle - to;
+    return to + Math.max(-.75, Math.min(.75, away - Math.round(away / TAU) * TAU));
   }
 
   // ---- drawing
@@ -345,6 +351,42 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       if (kind !== 'surprised') feelings[1 - index] = { ...(Date.now() < feelings[1 - index].until && feelings[1 - index]), mood: 'happy', until };
       refresh();
       setTimeout(refresh, FEELING + 50);
+    },
+    // Someone taps the animal in this seat: it closes its eyes, and a heart comes up. name: see pets.js.
+    pet(index, name = 'happy') {
+      if (!live || !now?.seats[index].cat) return;
+      const still = !idles();
+      live.play(index, name, still);
+      if (still) setTimeout(() => { live?.play(index, ''); refresh(); }, FEELING);
+      refresh();
+    },
+    // Someone goes somewhere because it was tapped. Each gives back how many milliseconds until it happens,
+    // or null where people do not move or cannot do it now.
+    warm(index) {
+      if (!idles()) return null;
+      const t = Date.now(), other = walkers[1 - index].now(t), taken = !now.seats[1 - index].cat && (other.pose === 'cook' || Math.hypot(other.where.at[0] - 2.8, other.where.at[2] - 1.2) < 1);
+      const starts = walkers[index].go(...(taken ? ['fireRight', -2.4] : ['fireLeft', -.3]), 'warm', 9000, t);
+      refresh();
+      return starts - t;
+    },
+    back(index) { walkers[index].back(Date.now()); refresh(); },
+    petFrom(index) { // the animal in the other seat
+      if (!idles() || !now.seats[1 - index].cat) return null;
+      const t = Date.now(), animal = [2.6, 6.07], sofa = [7.25, 2.6], [x, y, px, py, goal] = index ? [...animal, 3.3, 5.2, 'byPetChair'] : [...sofa, 6.3, 3.2, 'byPetSofa'];
+      const starts = walkers[index].go(goal, towards(x - px, y - py), 'pet', PET, t);
+      refresh();
+      return starts - t;
+    },
+    // Whether the one in the other seat can raise a mug: in the chair or on the sofa, and awake.
+    canToast(index) { return Boolean(idles() && now && !now.seats[1 - index].cat && ['sit', 'rest', 'eat', 'phone'].includes(now.seats[1 - index].pose)); },
+    toast(index) { // brings a mug to the other one
+      if (!this.canToast(index)) return null;
+      const t = Date.now(), other = walkers[1 - index], home = other.back(t), spot = other.where();
+      const [x, y, goal, px, py] = spot === 'chair' ? [1.92, 6.07, 'byChairSide', 3.3, 4.7] : [spots[spot].at[0], 1.9, 'bySofa', 5.6, 3.1];
+      const starts = walkers[index].go(goal, towards(x - px, y - py), 'toast', TOAST, t, { carry: 'bring', after: home });
+      other.toast(starts);
+      refresh();
+      return starts - t;
     },
     visit(index, name) { if (idles() && walkers[index].visit(name, Date.now())) refresh(); },
     // who may also be { look, does }: someone doing one of the things in places.js, with the room around them.

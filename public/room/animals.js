@@ -3,9 +3,10 @@
 // would do before they left (sleep or out); style, { coat, load, wear }.
 // A nightcap or a travel hat takes the place of the animal's own things.
 import { T, shape, brick, group, joinParts } from './shapes.js';
+import { hold } from './motion.js';
+import { eyesOn, lively, mouthOn, swing } from './pets.js';
 
 const TURN = Math.PI * 2, brass = '#efb552', INK = '#2e1a20';
-const PIXEL = 1 / 12.4; // breathing moves by whole pixels, so nothing shimmers
 
 const ball = (x, y, z) => new T.IcosahedronGeometry(1, 2).scale(x, y, z);
 function nightcap(part, cap) {
@@ -139,6 +140,11 @@ const onTop = {
 };
 const hatHeight = wear => Math.max(0, ...wear.map(name => HATS[name] ?? 0));
 
+// Eyes closed in a smile: two small arches.
+function smile(part, eyes, [x, y, z], colour = INK) {
+  for (const [dx, dy] of [[-.09, -.03], [0, .045], [.09, -.03]]) part(new T.BoxGeometry(.09, .075, .05), colour, [x + dx, y + dy, z], '', eyes.happy, { id: 'detail' });
+}
+
 // The cat always carries something to eat; the usual one is grey and white, with sauce on its toast.
 const catCoats = { // patches, the rest, the end of the tail
   grey: ['#8f8580', '#f6efe6', '#6f6562'], orange: ['#e09a50', '#f8ead2', '#b86f30'], black: ['#3c3944', '#3c3944', '#2b2932'],
@@ -146,25 +152,29 @@ const catCoats = { // patches, the rest, the end of the tail
 };
 export function cat(slot, asleep, plans = '', { coat = 'grey', load = 'toast', wear = [] } = {}) {
   const [grey, white, tip] = catCoats[coat], root = new T.Group(), body = group(root, [0, .8, .26]);
+  const seat = group(root, [0, .8, .26]), paws = group(seat), legs = group(seat); // stay on the seat in a stretch; the legs only show then
   const part = (geometry, colour, at, name, to = body, options) => shape(geometry, colour, at, { to, id: 'c' + slot + name, ...options });
   // a loaf: one long back, chest in front, haunches wider than the shoulders, paws folded under the chest
   part(ball(.56, .44, .5), white, [0, .42, .2], 'body');
   part(ball(.66, .5, .62), white, [0, .44, -.32], 'body');
   for (const s of [-1, 1]) {
     part(ball(.24, .3, .4), grey, [s * .5, .34, -.36], 'haunch' + s);
-    part(ball(.17, .1, .2), white, [s * .19, .1, .72], 'paw' + s);
+    part(ball(.17, .1, .2), white, [s * .19, .1, .72], 'paw' + s, paws);
+    part(ball(.13, .12, .36), white, [s * .19, .13, .74], 'paw' + s, legs);
+    part(new T.CylinderGeometry(.15, .17, .5, 7), grey, [s * .42, .25, -.48], 'haunch' + s, legs);
   }
+  let loose = null;
   if (load !== 'none') { // held by two straps
     const pack = group(body, [0, .84, -.2]);
     pack.scale.set(.84, .95, .84);
     for (const z of [-.24, .24]) part(new T.BoxGeometry(1.34, .56, .1), '#6a4636', [0, -.3, z], 'strap', pack);
-    onBack[load](part, pack);
+    loose = group(pack);
+    onBack[load](part, loose);
   }
 
   const REST = asleep ? .46 : .74, head = group(body, [0, REST, .74]);
   // the face looks up and a little towards the first view of the room, or only the top of the head would show
-  head.rotation.y = slot ? .55 : -.55;
-  const face = group(head);
+  const ahead = slot ? .55 : -.55, face = group(head), eyes = eyesOn(face), ears = [];
   face.rotation.x = asleep ? -.2 : -.34;
   face.scale.setScalar(1.1);
   // one wide skull with cheeks and a small muzzle; grey only over the brow and ears, so the face stays white
@@ -173,11 +183,17 @@ export function cat(slot, asleep, plans = '', { coat = 'grey', load = 'toast', w
   for (const s of [-1, 1]) {
     part(ball(.2, .16, .2), white, [s * .32, -.12, .2], 'head', face);
     part(ball(.31, .24, .36), grey, [s * .29, .19, -.02], 'patch', face);
-    part(new T.ConeGeometry(.2, .36, 4), grey, [s * .36, .46, -.02], 'ear' + s, face).rotation.z = s * -.26;
-    part(new T.ConeGeometry(.1, .2, 4), '#e0a09a', [s * .355, .43, .11], 'inner' + s, face).rotation.z = s * -.26;
-    part(new T.BoxGeometry(asleep ? .19 : .15, asleep ? .05 : .15, .05), coat !== 'black' ? INK : asleep ? '#8a8794' : '#f2c84c', [s * .25, .02, .43], '', face, { id: 'detail' });
-    if (coat === 'black' && !asleep) part(new T.BoxGeometry(.055, .15, .04), '#1a1418', [s * .25, .02, .47], '', face, { id: 'detail' });
+    const ear = group(face, [s * .314, .286, 0]);
+    ears.push({ ear, s, turn: s * -.26 });
+    part(new T.ConeGeometry(.2, .36, 4), grey, [0, .18, -.02], 'ear' + s, ear);
+    part(new T.ConeGeometry(.1, .2, 4), '#e0a09a', [0, .15, .11], 'inner' + s, ear);
+    const lid = coat === 'black' ? '#8a8794' : INK;
+    part(new T.BoxGeometry(.15, .15, .05), coat === 'black' ? '#f2c84c' : INK, [s * .25, .02, .43], '', eyes.open, { id: 'detail' });
+    if (coat === 'black') part(new T.BoxGeometry(.055, .15, .04), '#1a1418', [s * .25, .02, .47], '', eyes.open, { id: 'detail' });
+    part(new T.BoxGeometry(.19, .05, .05), lid, [s * .25, .02, .43], '', eyes.shut, { id: 'detail' });
+    smile(part, eyes, [s * .25, .02, .43], lid);
   }
+  const mouth = mouthOn(face, [0, -.13, .5]);
   part(new T.BoxGeometry(.1, .06, .05), '#b8695c', [0, -.09, .51], '', face, { id: 'detail' });
   part(ball(.12, .12, .12), brass, [0, -.4, .34], 'bell', head);
   if (coat === 'orange') { // stripes over the brow and the back
@@ -198,8 +214,12 @@ export function cat(slot, asleep, plans = '', { coat = 'grey', load = 'toast', w
   if (plans === 'out') { // cap, scarf and a suitcase, ready to go
     travelHat(part, head, [0, .43, 0]);
     part(new T.CylinderGeometry(.44, .5, .2, 9), '#4f8a6a', [0, .34, .62], 'scarf');
-    for (const s of [-1, 1]) part(new T.ConeGeometry(.17, .34, 4), grey, [s * .36, .66, .02], 'ear', head).rotation.z = s * -.35;
-    packed(part, body);
+    for (const s of [-1, 1]) {
+      const ear = group(head, [s * .302, .5, .02]);
+      ears.push({ ear, s, turn: s * -.35 });
+      part(new T.ConeGeometry(.17, .34, 4), grey, [0, .17, 0], 'ear', ear);
+    }
+    packed(part, seat);
   }
   // The tail stands between the toast and the back of the seat, and bends to the side only above the toast. Asleep it
   // lies along the cat's side. Keep it in front of z = -.93, where the back of the sofa begins.
@@ -211,15 +231,21 @@ export function cat(slot, asleep, plans = '', { coat = 'grey', load = 'toast', w
   part(new T.TubeGeometry(piece(0, .76), 10, .13, 7), grey, null, 'tail', tail);
   part(new T.TubeGeometry(piece(.74, 1), 5, .142, 7), tip, null, 'tail', tail);
   part(ball(.142, .142, .142), tip, bend.getPoint(1).toArray(), 'tail', tail);
-  function move({ s = 0 } = {}) {
-    const b = Math.sin(s * TURN / 6);
-    head.position.y = REST - (b > 0 ? 0 : PIXEL * .99);
-    if (!asleep) tail.rotation.z = Math.round(b * 2) * .07;
-    return 0;
-  }
+  const CHEST = [.1, .6]; // it stretches around its chest: [height, forward]
+  const { move, play } = lively('cat', slot, asleep, { to: seat, head, eyes, ears, mouth, loose, ahead, extra({ act, into, during, happy, s, moving }) {
+    const reach = act === 'stretch' ? hold(into, .2, 2.9, moving, .5) : 0; // chest down, back up, paws out
+    const lean = .27 * reach, up = Math.sin(lean), flat = 1 - Math.cos(lean);
+    body.rotation.x = lean;
+    body.position.set(0, .8 + CHEST[0] * flat + CHEST[1] * up, .26 + CHEST[1] * flat - CHEST[0] * up);
+    paws.position.z = .4 * reach; // off the edge of the seat
+    legs.position.z = .12 * reach;
+    legs.visible = reach > .1;
+    if (!asleep) tail.rotation.z = happy ? (Math.floor(into * 4) % 2 ? .14 : -.14) : Math.round(Math.sin(s * TURN / 6) * 2) * .07;
+    return { lean: .3 * reach, shut: reach > .6, sway: swing(during('stretch') - .5, .16) || swing(during('stretch') - 2.9, .22) };
+  } });
   move();
   joinParts(root);
-  return { root, move, head };
+  return { root, move, head, play };
 }
 
 // The capybara usually has a yuzu on its head. What makes it one: a blunt brick of a
@@ -244,12 +270,25 @@ export function capybara(slot, asleep, plans = '', { coat = 'brown', load = 'yuz
   part(brick(.42, .33, .34), fur, [0, -.08, .5], 'head', head);
   if (!asleep) part(ball(.5, .5, .5), fur, [0, -.24, -.3], 'head', head); // neck
   part(brick(.36, .24, .12), nose, [0, -.02, .8], 'nose', head);
+  const ears = [], eyes = eyesOn(head);
+  // hidden inside the muzzle until it chews or yawns
+  const inside = group(head), jaw = group(head);
+  part(brick(.3, .15, .3), '#7c2f35', [0, -.24, .52], 'mouth', inside);
+  part(brick(.33, .1, .32), '#' + new T.Color(fur).lerp(new T.Color(dark), .5).getHexString(), [0, -.27, .52], 'jaw', jaw);
+  const sprig = group(head, [.1, -.3, .86]); // what it chews on
+  part(new T.BoxGeometry(.07, .07, .5), '#6f9a4a', [0, 0, .25], '', sprig, { id: 'detail' });
+  part(ball(.15, .05, .16), '#86b257', [.1, .03, .5], 'sprig', sprig);
+  part(ball(.13, .05, .14), '#6f9a4a', [-.09, .03, .36], 'sprig', sprig);
   for (const s of [-1, 1]) {
-    part(ball(.13, .14, .1), dark, [s * .4, .42, -.2], 'ear' + s, head);
-    part(new T.BoxGeometry(asleep ? .1 : .14, asleep ? .02 : .1, asleep ? .3 : .24), '#2e1a20', [s * .42, .2, .4], '', head, { id: 'detail' });
+    const ear = group(head, [s * .4, .22, -.2]);
+    ears.push({ ear, s, turn: 0, far: .9 }); // such small ears have to move further to be seen
+    part(ball(.13, .14, .1), dark, [0, .2, 0], 'ear' + s, ear);
+    part(new T.BoxGeometry(.14, .1, .24), INK, [s * .42, .2, .4], '', eyes.open, { id: 'detail' });
+    part(new T.BoxGeometry(.1, .02, .3), INK, [s * .42, .2, .4], '', eyes.shut, { id: 'detail' });
   }
   const balanced = load === 'none' ? null : group(head, [0, plans ? .3 : hatHeight(wear), 0]); // on top of whatever it wears
-  if (balanced && plans !== 'sleep') onTop[load](part, balanced);
+  const loose = balanced && group(balanced);
+  if (balanced && plans !== 'sleep') onTop[load](part, loose);
   if (!plans) dress(part, wear, { head, body, top: [0, .42, -.02], neck: { at: [0, asleep ? .6 : .94, asleep ? .3 : .06], round: asleep ? .72 : .66 } });
   if (plans === 'sleep') { // nightcap, pillow and blanket; the yuzu sleeps beside it
     part(brick(.84, .5, .8, .75), '#5f7fb0', [0, .5, -.36], 'blanket');
@@ -267,24 +306,32 @@ export function capybara(slot, asleep, plans = '', { coat = 'brown', load = 'yuz
     part(new T.CylinderGeometry(.68, .74, .26, 9), '#4f8a6a', [0, 1.0, .02], 'scarf');
     packed(part, body);
   }
-  function move({ s = 0 } = {}) {
-    head.position.y = high - (Math.sin(s * TURN / 6) > 0 ? 0 : PIXEL * .99);
-    return 0;
-  }
+  const { move, play } = lively('capybara', slot, asleep, { to: body, head, eyes, ears, loose, low: .4, extra({ act, into, during, yawn, moving }) {
+    if (act === 'chew') moving();
+    const bite = act === 'chew' && into > .5 && into < 5.8 ? Math.floor(into * 4) % 4 : 0; // down to one side, up, down to the other
+    jaw.position.set([0, .06, 0, -.06][bite], -.24 * yawn - [0, .13, .07, .13][bite], 0);
+    inside.position.y = -.12 * yawn;
+    sprig.visible = act === 'chew' && into < 5.2;
+    sprig.scale.z = 1 - Math.floor(Math.max(0, into - .5) / 1.2) * .22; // a little shorter with every few bites
+    sprig.rotation.set(-.35 + (bite % 2 ? .12 : 0), .6, 0);
+    return { sway: swing(during('chew') - .5, .2) };
+  } });
   move();
   joinParts(root);
-  return { root, move, head };
+  return { root, move, head, play };
 }
 
 // ---- the newer ones. They share how they breathe, sleep, pack and what they carry.
-function company(slot, build, asleep, plans, { load = 'none', wear = [] } = {}) {
+// build gives back { head, face, top, neck, blanket }, and what moves: ears, mouth and extra as in lively.
+function company(kind, slot, build, asleep, plans, { load = 'none', wear = [] } = {}) {
   const root = new T.Group(), body = group(root, [0, .8, .1]);
   const part = (geometry, colour, at, name, to = body, options) => shape(geometry, colour, at, { to, id: 'c' + slot + name, ...options });
-  const { head, face, top, neck, blanket } = build(part, body), high = head.position.y;
+  const { head, face, top, neck, blanket, ears, mouth, extra } = build(part, body), lids = eyesOn(face);
+  let loose = null;
   const lifted = plans ? .3 : hatHeight(wear);
   if (load !== 'none') {
     if (plans === 'sleep') onTop[load](part, group(body, [.98, -.38, .55]));
-    else onTop[load](part, group(face, [top[0], top[1] - .42 + lifted, top[2]]));
+    else onTop[load](part, loose = group(group(face, [top[0], top[1] - .42 + lifted, top[2]])));
   }
   if (!plans) dress(part, wear, { head: face, body, top, neck });
   if (plans === 'sleep') {
@@ -296,20 +343,25 @@ function company(slot, build, asleep, plans, { load = 'none', wear = [] } = {}) 
     dress(part, ['scarf'], { head: face, body, top, neck });
     packed(part, body);
   }
-  const eyes = (x, y, z, size = [.13, .16]) => {
-    for (const s of [-1, 1]) part(new T.BoxGeometry(asleep ? .18 : size[0], asleep ? .05 : size[1], .05), INK, [s * x, y, z], '', face, { id: 'detail' });
+  const eyes = (x, y, z, [wide, tall] = [.13, .16]) => {
+    for (const s of [-1, 1]) {
+      part(new T.BoxGeometry(wide, tall, .05), INK, [s * x, y, z], '', lids.open, { id: 'detail' });
+      part(new T.BoxGeometry(.18, .05, .05), INK, [s * x, y, z], '', lids.shut, { id: 'detail' });
+      smile(part, lids, [s * x, y, z]);
+    }
   };
-  function move({ s = 0 } = {}) {
-    head.position.y = high - (Math.sin(s * TURN / 6) > 0 ? 0 : PIXEL * .99);
-    return 0;
-  }
-  return { eyes, finish() { move(); joinParts(root); return { root, move, head }; } };
+  return { eyes, finish() {
+    const { move, play } = lively(kind, slot, asleep, { to: body, head, eyes: lids, ears, mouth, loose, low: .4, extra });
+    move();
+    joinParts(root);
+    return { root, move, head, play };
+  } };
 }
 
 const shibaCoats = { red: ['#d98d4a', '#fbf0dc'], black: ['#3f3a40', '#f3e3cc'], cream: ['#efdcb6', '#fffaf0'] };
 export function shiba(slot, asleep, plans = '', style = {}) {
   const [fur, pale] = shibaCoats[style.coat ?? 'red'];
-  const { eyes, finish } = company(slot, (part, body) => {
+  const { eyes, finish } = company('shiba', slot, (part, body) => {
     if (asleep) {
       part(ball(.62, .44, .78), fur, [0, .42, -.28], 'body');
       for (const s of [-1, 1]) part(ball(.15, .1, .3), pale, [s * .3, .1, .6], 'paw' + s);
@@ -323,20 +375,24 @@ export function shiba(slot, asleep, plans = '', style = {}) {
         part(ball(.17, .1, .22), pale, [s * .24, .1, .46], 'paw' + s);
       }
     }
-    const head = group(body, asleep ? [0, .5, .62] : [0, 1.42, .16]), face = group(head);
+    const head = group(body, asleep ? [0, .5, .62] : [0, 1.42, .16]), face = group(head), ears = [];
     face.rotation.x = -.2;
     part(ball(.6, .5, .5), fur, [0, 0, 0], 'head', face);
     part(ball(.23, .16, .2), pale, [0, -.13, .46], 'cheek', face);
     part(new T.BoxGeometry(.15, .1, .07), INK, [0, -.05, .66], '', face, { id: 'detail' });
     for (const s of [-1, 1]) {
       part(ball(.27, .22, .26), pale, [s * .3, -.16, .24], 'cheek', face);
-      part(new T.ConeGeometry(.2, .4, 4), fur, [s * .38, .5, -.06], 'ear' + s, face).rotation.z = s * -.18;
-      part(new T.ConeGeometry(.1, .22, 4), '#f3cfae', [s * .375, .46, .08], 'inner' + s, face).rotation.z = s * -.18;
+      const ear = group(face, [s * .344, .303, 0]);
+      ears.push({ ear, s, turn: s * -.18 });
+      part(new T.ConeGeometry(.2, .4, 4), fur, [0, .2, -.06], 'ear' + s, ear);
+      part(new T.ConeGeometry(.1, .22, 4), '#f3cfae', [0, .16, .08], 'inner' + s, ear);
       part(new T.BoxGeometry(.12, .07, .05), pale, [s * .22, .26, .42], '', face, { id: 'detail' }); // the pale spots over its eyes
     }
-    const tail = part(new T.TorusGeometry(.22, .14, 6, 10, 4.6), fur, [0, asleep ? .62 : .84, -.72], 'tail');
-    tail.rotation.y = Math.PI / 2;
-    return { head, face, top: [0, .47, 0], blanket: [.42, -.24], neck: asleep ? { at: [0, .42, .3], round: .6, tilt: .4 } : { at: [0, 1.02, .1], round: .46 } };
+    const tail = group(body, [0, asleep ? .4 : .6, -.6]);
+    part(new T.TorusGeometry(.22, .14, 6, 10, 4.6), fur, [0, asleep ? .22 : .24, -.12], 'tail', tail).rotation.y = Math.PI / 2;
+    // wags when it is petted, a little even in its sleep
+    const extra = ({ happy, into }) => { tail.rotation.z = happy ? (Math.floor(into * 8) % 2 ? 1 : -1) * (asleep ? .12 : .3) : 0; };
+    return { ears, mouth: mouthOn(face, [0, -.17, .58], .16), extra, head, face, top: [0, .47, 0], blanket: [.42, -.24], neck: asleep ? { at: [0, .42, .3], round: .6, tilt: .4 } : { at: [0, 1.02, .1], round: .46 } };
   }, asleep, plans, style);
   eyes(.24, .06, .47);
   return finish();
@@ -345,7 +401,7 @@ export function shiba(slot, asleep, plans = '', style = {}) {
 const rabbitCoats = { brown: ['#b98a62', '#f3e3cc', '#e9b3a0'], white: ['#fbf6ee', '#ffffff', '#f0b3ae'], grey: ['#a39da3', '#f1ece8', '#e9b3ae'] };
 export function rabbit(slot, asleep, plans = '', style = {}) {
   const [fur, pale, inner] = rabbitCoats[style.coat ?? 'brown'];
-  const { eyes, finish } = company(slot, (part, body) => {
+  const { eyes, finish } = company('rabbit', slot, (part, body) => {
     part(ball(.6, asleep ? .46 : .56, .66), fur, [0, asleep ? .42 : .5, -.18], 'body');
     part(ball(.2, .2, .16), pale, [0, .4, -.84], 'tail');
     if (!asleep) part(ball(.36, .34, .2), pale, [0, .46, .38], 'chest');
@@ -353,18 +409,19 @@ export function rabbit(slot, asleep, plans = '', style = {}) {
       part(ball(.2, .12, .34), pale, [s * .3, .1, asleep ? .54 : .34], 'paw' + s);
       part(ball(.26, .3, .4), fur, [s * .46, .3, -.24], 'haunch' + s);
     }
-    const head = group(body, asleep ? [0, .56, .5] : [0, 1.18, .3]), face = group(head);
+    const head = group(body, asleep ? [0, .56, .5] : [0, 1.18, .3]), face = group(head), ears = [];
     face.rotation.x = -.18;
     part(ball(.52, .46, .48), fur, [0, 0, 0], 'head', face);
     part(ball(.22, .16, .14), pale, [0, -.14, .4], 'muzzle', face);
     part(new T.BoxGeometry(.1, .07, .05), '#d4736c', [0, -.08, .54], '', face, { id: 'detail' });
     for (const s of [-1, 1]) { // asleep the ears lie back
       const ear = group(face, [s * .26, .34, -.1]);
-      ear.rotation.set(asleep ? -1.15 : -.12, 0, s * -.18);
+      ear.rotation.x = asleep ? -1.15 : -.12;
+      ears.push({ ear, s, turn: s * -.18 });
       part(ball(.15, .52, .11), fur, [0, .4, 0], 'ear' + s, ear);
       part(ball(.08, .38, .06), inner, [0, .4, .08], 'inner' + s, ear);
     }
-    return { head, face, top: [0, .4, .14], blanket: [.42, -.2], neck: asleep ? { at: [0, .4, .24], round: .58, tilt: .4 } : { at: [0, .82, .16], round: .44 } };
+    return { ears, mouth: mouthOn(face, [0, -.15, .47], .14), head, face, top: [0, .4, .14], blanket: [.42, -.2], neck: asleep ? { at: [0, .4, .24], round: .58, tilt: .4 } : { at: [0, .82, .16], round: .44 } };
   }, asleep, plans, style);
   eyes(.26, .02, .43, [.13, .17]);
   return finish();
@@ -373,12 +430,15 @@ export function rabbit(slot, asleep, plans = '', style = {}) {
 const penguinCoats = { navy: ['#46546e', '#fffaf0', '#f0a040'], baby: ['#a8a4aa', '#fbf5ea', '#4a4048'] };
 export function penguin(slot, asleep, plans = '', style = {}) {
   const [fur, pale, beak] = penguinCoats[style.coat ?? 'navy'];
-  const { eyes, finish } = company(slot, (part, body) => {
+  const { eyes, finish } = company('penguin', slot, (part, body) => {
+    const wings = [];
     // asleep it lies on its belly
     part(asleep ? ball(.62, .46, .8) : ball(.64, .74, .58), fur, asleep ? [0, .44, -.24] : [0, .72, 0], 'body');
     if (!asleep) part(ball(.5, .6, .3), pale, [0, .66, .34], 'belly');
     for (const s of [-1, 1]) {
-      const wing = part(ball(.13, .44, .26), fur, asleep ? [s * .66, .3, -.1] : [s * .66, .76, .06], 'wing' + s);
+      const shoulder = group(body, asleep ? [s * .66, .3, -.1] : [s * .54, 1.14, .06]);
+      wings.push([shoulder, s]);
+      const wing = part(ball(.13, .44, .26), fur, asleep ? [0, 0, 0] : [s * .12, -.38, 0], 'wing' + s, shoulder);
       wing.rotation.set(asleep ? 1.3 : 0, 0, s * .3);
       if (!asleep) part(ball(.22, .09, .28), '#f0a040', [s * .26, .08, .42], 'paw' + s);
     }
@@ -387,7 +447,16 @@ export function penguin(slot, asleep, plans = '', style = {}) {
     part(ball(.52, .48, .48), fur, [0, 0, 0], 'head', face);
     for (const s of [-1, 1]) part(ball(.2, .24, .16), pale, [s * .2, -.05, .35], 'mask', face);
     part(new T.ConeGeometry(.12, .26, 5).rotateX(Math.PI / 2), beak, [0, -.1, .58], 'beak', face);
-    return { head, face, top: [0, .44, 0], blanket: [.44, -.22], neck: asleep ? { at: [0, .42, .28], round: .58, tilt: .4 } : { at: [0, 1.24, .04], round: .46 } };
+    const jaw = group(face, [0, -.13, .44]); // the lower half of the beak, only seen in a yawn
+    part(new T.ConeGeometry(.1, .24, 5).rotateX(Math.PI / 2), beak, [0, 0, .12], 'beak', jaw);
+    const extra = ({ act, into, happy, yawn, moving }) => {
+      jaw.visible = yawn > .15;
+      jaw.rotation.x = .7 * yawn;
+      if (act === 'flap') moving();
+      const up = asleep ? 0 : act === 'flap' && into < 1.2 || happy && into < 1.2 ? (Math.floor(into * 8) % 2 ? .35 : .95) : 0;
+      for (const [shoulder, s] of wings) shoulder.rotation.z = s * up;
+    };
+    return { extra, head, face, top: [0, .44, 0], blanket: [.44, -.22], neck: asleep ? { at: [0, .42, .28], round: .58, tilt: .4 } : { at: [0, 1.24, .04], round: .46 } };
   }, asleep, plans, style);
   eyes(.22, .03, .5);
   return finish();

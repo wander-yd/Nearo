@@ -1436,7 +1436,42 @@ function updateCooldown() {
   if (left > 0) cooldownTimer = setTimeout(updateCooldown, left);
 }
 
+// ---- Tapping something sends your own person there, except while you focus.
+const freeToWalk = () => stateOf(turn, Date.now()) !== 'focus';
+const canToast = () => freeToWalk() && friendStateAt(Date.now()) !== 'focus' && room.canToast(seat);
+let petting = 0;
+function goPet(index) {
+  if (Date.now() < petting) return; // already on the way
+  const wait = freeToWalk() ? room.petFrom(seat) : null;
+  if (wait === null) return room.pet(index);
+  petting = Date.now() + wait + 4600;
+  setTimeout(() => { // when the hand is there; the card would cover it
+    if (Date.now() >= petting) return;
+    if (openCard === index) closeCard(false);
+    room.pet(index);
+  }, wait + 900);
+}
+function goToast(index) {
+  const wait = room.toast(index);
+  if (wait === null) return playReaction(index, 'drink');
+  setTimeout(() => sounds.action('clink'), wait + 1050);
+  setTimeout(() => sounds.action('drink'), wait + 2500);
+}
+let warmUntil = 0;
+byId('hearth').addEventListener('click', () => {
+  const { playing, kinds } = sounds.state(), burns = playing.room && kinds.fire.on, there = Date.now() < warmUntil;
+  const wait = freeToWalk() && !there ? room.warm(seat) : null;
+  if (wait !== null) {
+    petting = 0;
+    warmUntil = Date.now() + wait + 9000;
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ react: 'warm' }));
+  } else if (there) { warmUntil = 0; room.back(seat); }
+  if (wait === null || !burns) sounds.toggle('fire'); // the first tap lights the sound, the second puts it out
+});
+
 function playReaction(index, kind) {
+  if (kind === 'warm') return void room.warm(index);
+  if (kind === 'toast') return goToast(index);
   if (kind === 'drink') {
     drinksUntil[index] = Date.now() + 4000;
     room.drink(index);
@@ -1482,8 +1517,8 @@ function showCard(index) {
   closeCard(false);
   const { seat: card, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
-  else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; }
-  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; }
+  else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; menu.querySelector('[data-kind=toast]').hidden = !canToast(); }
+  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; goPet(index); }
   openCard = index;
   card.classList.add('open');
   hit.setAttribute('aria-expanded', 'true');
@@ -1524,7 +1559,7 @@ menu.addEventListener('click', event => {
 });
 menu.addEventListener('keydown', event => {
   event.stopPropagation();
-  const items = [...menu.querySelectorAll('button')];
+  const items = [...menu.querySelectorAll('button:not([hidden])')];
   const at = items.indexOf(event.target);
   if (event.key === 'Escape') closeCard(true);
   else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -2383,7 +2418,7 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('button[data-object], #photo-new, #photo-view')) return; // things in the room answer at once, but a link that leaves Nearo waits
+  if (!asleep || event.target.closest('button[data-object], .hit, #photo-new, #photo-view')) return; // people, animals and things in the room answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);

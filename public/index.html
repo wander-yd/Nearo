@@ -91,6 +91,7 @@
       <svg class="hills" viewBox="0 0 400 112" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60l14-34 14 34 10-20 12 24 16-40 16 40 14-16 60 8 80-6 66 6 14-30 14 30 12-46 18 46 14-22 12 24 14-34 10 24v78H0z"/><path class="snow" d="M0 78q90-24 190-4t210-10v48H0z"/></svg>
       <section id="scene" class="scene-wrap" aria-label="双人房间" data-i18n-label="roomAria">
         <canvas width="1" height="1" aria-hidden="true"></canvas>
+        <button id="hearth" data-object="fire" aria-label="烤火" data-i18n-label="warm" hidden></button>
         <button id="radio" data-object="radio" data-open="sound" aria-label="收音机" data-i18n-label="airRadio" aria-controls="sound-panel" aria-expanded="false" hidden></button>
         <button class="round" data-object="clock" data-open="day" aria-label="今天的时间" data-i18n-label="day" hidden></button>
         <button id="album-first" data-object="album" data-open="album" aria-label="相册" data-i18n-label="album" aria-controls="album-panel" aria-expanded="false" hidden></button>
@@ -109,7 +110,7 @@
         <span class="status"><span id="seat1-status" aria-live="polite"></span><span id="seat1-left" class="left" translate="no" hidden></span></span>
         <span id="seat1-sub" class="sub" hidden></span>
       </div></article>
-      <div id="react-menu" role="menu" tabindex="-1" aria-label="和朋友互动" data-i18n-label="reactMenu" hidden><button role="menuitem" data-kind="wave" aria-label="挥手" data-i18n-label="wave">👋</button><button role="menuitem" data-kind="heart" aria-label="送爱心" data-i18n-label="heart">❤️</button></div>
+      <div id="react-menu" role="menu" tabindex="-1" aria-label="和朋友互动" data-i18n-label="reactMenu" hidden><button role="menuitem" data-kind="wave" aria-label="挥手" data-i18n-label="wave">👋</button><button role="menuitem" data-kind="heart" aria-label="送爱心" data-i18n-label="heart">❤️</button><button role="menuitem" data-kind="toast" aria-label="碰杯" data-i18n-label="toast" hidden>🥂</button></div>
       <div id="my-menu" hidden><button id="drink" class="subtle"><span aria-hidden="true">🥤</span> <span data-i18n="drink">喝口水</span></button><button class="subtle" data-open="status" data-i18n="changeStatus">换状态</button><button class="subtle" data-open="look" data-i18n="myLook">我的形象</button></div>
       <div id="pet-menu" hidden><button class="subtle" data-open="look" data-side="pet" data-i18n="petDress">打扮</button></div>
       <div class="room-tools"><button id="turn-left" aria-label="向左转" data-i18n-label="turnLeft"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button><button id="near" aria-pressed="false" aria-label="近看" data-i18n-label="near"><svg class="i" aria-hidden="true"><use href="#i-near"/></svg></button><button id="turn-right" aria-label="向右转" data-i18n-label="turnRight"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>

@@ -31,7 +31,7 @@ export const songs = ['lofi-b', 'song-chill', 'song-moody'];
 // Things to notice, and small things people do in the room.
 const alerts = { end: 'end-bowl', back: 'back-bowl', wave: 'wave-wood', heart: 'heart-box', came: 'kit-props-shop-bell' };
 // Several files take turns.
-const actions = { walk: 'steps-soft', sit: 'sit-chair', drink: ['drink-tea', 'drink-gulp'], cook: 'cook-pot', page: 'ear-page-turn' };
+const actions = { walk: 'steps-soft', sit: 'sit-chair', drink: ['drink-tea', 'drink-gulp'], cook: 'cook-pot', page: 'ear-page-turn', clink: 'clink-mugs' };
 const SWITCH = 'kit-click-rocker-soft';
 
 // The two halves of the player, each with its own volume and pause.
