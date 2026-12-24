@@ -23,7 +23,7 @@ export const graphicPresets = {
 // dressing: the seat of the person choosing clothes, or of the animal being picked, shown large in the middle; null for the whole room.
 // name and clock: the room's own name and the time on the server, so both people see the same strolls.
 // doing(index, what, before): someone in the 3D room started something else: 'walk', or the pose they are in.
-export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {} } = {}) {
+export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {}, drew = () => {} } = {}) {
   for (const part in graphicPresets.balanced) settings[part] ??= graphicPresets.balanced[part];
   const walkers = [0, 1].map(createWalker);
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
@@ -140,6 +140,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       });
     }
     wrap.dataset.drawn = Number(wrap.dataset.drawn || 0) + 1;
+    drew();
     return true;
   }
 
