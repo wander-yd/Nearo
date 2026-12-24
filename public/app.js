@@ -6,7 +6,7 @@ import { mountLookPanel } from '/look-panel.js';
 import { animals, styleOf } from '/pets.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
-import { cleanTurn, noTurn, overAt, quiet, restAfter, stateOf, turnFor } from '/turns.js';
+import { cleanTurn, noTurn, overAt, quiet, restAfter, rests, stateOf, turnFor } from '/turns.js';
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
 import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
@@ -14,6 +14,8 @@ import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
 import { cleanShare, musicApps } from '/share.js';
+import { createTunes } from '/tunes.js';
+import { createPhoneMusic } from '/phone-music.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -340,9 +342,9 @@ async function syncAccount() {
   return true;
 }
 
-let accountsOn = false, googleOn = false;
+let tunesOn = false, accountsOn = false, googleOn = false;
 const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
-  .then(response => response.json()).then(config => { accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
+  .then(response => response.json()).then(config => { tunesOn = Boolean(config.tunes); accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
   .catch(() => {});
 
 // Gives this browser an account of its own, with everything it has so far. Two
@@ -1179,7 +1181,9 @@ try {
 } catch {}
 if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
 let settled = false; // whether the rest of this file is ready: who you are and who your friend is
-const sounds = createSounds(() => { if (settled) { endShare(); } soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff);
+const phoneMusic = createPhoneMusic();
+const tunes = createTunes(() => soundPanel?.draw());
+const sounds = createSounds(() => { if (settled) endShare(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -1204,7 +1208,9 @@ function useApp(app) {
 }
 // One of Nearo's songs is only shared while it plays here.
 function endShare() {
-  if (myShare?.song && sounds.state().together?.at !== myShare.at) setShare(null);
+  // Together, songs from Jamendo follow each other.
+  const { together } = sounds.state();
+  if (myShare?.song && together?.at !== myShare.at) setShare(together);
 }
 const hoodOf = (look, otherwise) => shirts[look?.shirt] ?? otherwise;
 const pals = {
@@ -1230,7 +1236,8 @@ const pals = {
   },
   openIn: useApp,
 };
-soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, pals, t, songFailed);
+soundPanel = mountSoundPanel(byId('sounds'), sounds, mySongs, tunes, pals, t, songFailed, Boolean(phoneMusic));
+configReady.then(() => { if (tunesOn) tunes.allow(); });
 applyStatic();
 soundPanel.draw();
 langListeners.push(soundPanel.draw);
@@ -1255,6 +1262,7 @@ function hearTime(state, now) {
   const { until, next } = quiet(turn, now, sounds.state().quiet);
   sounds.rest(until);
   quietAlarm(next);
+  sounds.planRests(state === 'idle' ? [] : rests(turn, sounds.state().quiet));
   alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? turn.end : overAt(turn));
   if (!was.state || was.state === state || was.end !== turn.end) return;
   const over = state === 'break' ? turn.end : overAt(turn);

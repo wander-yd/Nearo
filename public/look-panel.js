@@ -1,16 +1,19 @@
 // The look panel has two sides, you and your pet, each with a few short tabs. Each choice is a
 // picture of you or the pet wearing it, drawn from the room; hair and shirt colours are plain dots.
-import { extras, hairColours, hairs, presets, shirts, tops, MOST_OUTFITS, NAME_LENGTH } from './looks.js';
+import { extras, hairColours, hairs, heights, hooded, hoodEars, hoodUp, onHead, presets, shirts, tops, withExtra, MOST_OUTFITS, NAME_LENGTH } from './looks.js';
 import { animals, coats, dressed, loads, styleOf, surprise, toggled, wears } from './pets.js';
 
 const sides = {
-  me: { outfits: 'lookOutfits', hair: 'lookHair', clothes: 'lookTop', extras: 'lookExtras' },
+  me: { outfits: 'lookOutfits', hair: 'lookHair', face: 'lookFace', clothes: 'lookTop', hood: 'lookHood', extras: 'lookExtras' },
   pet: { animal: 'petAnimal', coat: 'petCoat', load: 'petLoad', wear: 'petWear' },
 };
 // Which square of a picture a button shows: left, top and side.
-const whole = [36, 38, 84], head = [50, 38, 56], chest = [50, 72, 56], pet = [45, 46, 67.2], cat = [45, 52, 67.2]; // the cat lies low
-const parts = { ears: head, headphones: [60, 80, 34], ribbons: [35, 58, 84], charm: [66, 82, 34] };
-const BIG = 336; // the square on the button's canvas; whole pixels for the usual crops
+const whole = [36, 38, 84], pet = [45, 46, 67.2], cat = [45, 52, 67.2]; // the cat lies low
+// Five in a row they are smaller: 66, or 33 to come close.
+const head = [42, 37, 66], chest = [42, 62, 66], hoods = [42, 28, 66];
+const close = [53, 45, 56]; // just the face, three in a row
+const parts = { headphones: chest, ribbons: chest, charm: [88, 88, 33], scarf: chest };
+const BIG = 336, SMALL = 264; // the square on the button's canvas; whole pixels for the usual crops
 
 // Fills `panel`. my: what the page lends it:
 // t: the text for a key. outfits(): what is saved, see cleanSaved(). wear(saved): changes it.
@@ -71,8 +74,12 @@ export function mountLookPanel(panel, my) {
     }));
   }
   const tiles = (...list) => make('div', { className: 'tiles' }, ...list);
+  const many = (...list) => make('div', { className: 'tiles many' }, ...list);
+  const few = (...list) => make('div', { className: 'tiles few' }, ...list);
   const person = look => ({ look, pose: 'sit' });
   const look = () => { const { slot, outfits, pet, ...rest } = worn(); return rest; };
+  // Without a hood or other things, so a picture shows only the choice it is for.
+  const bare = () => ({ ...look(), hood: false, extras: [] });
   const company = pet => ({ cat: pet.animal, asleep: false, plans: '', style: styleOf(pet) });
   const style = () => styleOf(my.pet());
   // One choice for the pet, shown on the pet as it is now.
@@ -125,25 +132,33 @@ export function mountLookPanel(panel, my) {
       )];
     },
     hair: () => [
-      tiles(...hairs.map(hair => tile({ data: { hair }, text: t(hair), square: head, on: () => worn().hair === hair, who: () => person({ ...look(), hair, hood: false }), act: () => wearPart({ hair }) }))),
+      many(...hairs.map(hair => tile({ data: { hair }, text: t(hair), square: head, on: () => worn().hair === hair, who: () => person({ ...bare(), hair }), act: () => wearPart({ hair }) }))),
       dots('hairColour', hairColours.map(([colour]) => colour), 'lookHairColour'),
     ],
+    face: () => [few(...['fringe', 'face'].flatMap(part => heights.map(height => tile({
+      data: { [part]: height }, text: t(part + '-' + height), square: close, on: () => worn()[part] === height,
+      who: () => person({ ...bare(), [part]: height }), act: () => wearPart({ [part]: height }),
+    }))))],
     clothes: () => [
-      tiles(
-        ...tops.map(top => tile({ data: { top }, text: t(top), square: chest, on: () => worn().top === top, who: () => person({ ...look(), top, hood: false }), act: () => wearPart({ top }) })),
-        ...[true, false].map(hood => tile({ data: { hood }, text: t(hood ? 'hoodUp' : 'hoodDown'), square: head, on: () => worn().hood === hood, who: () => person({ ...look(), hood }), act: () => wearPart({ hood }) })),
-      ),
+      many(...tops.map(top => tile({ data: { top }, text: t(top), square: chest, on: () => worn().top === top, who: () => person({ ...bare(), top }), act: () => wearPart({ top }) }))),
       dots('shirt', shirts, 'lookShirt'),
     ],
-    // Cat ears are on the hood: putting them on puts it up, or nobody would see them.
-    extras: () => [tiles(...extras.map(extra => tile({
-      data: { extras: extra }, text: t(extra), square: parts[extra], on: () => worn().extras.includes(extra),
-      who: () => person({ ...look(), hood: extra === 'ears', extras: [extra] }),
-      act: () => {
-        const on = !worn().extras.includes(extra);
-        wearPart({ extras: extras.filter(name => (name === extra ? on : worn().extras.includes(name))), ...(on && extra === 'ears' && { hood: true }) });
-      },
-    })))],
+    // Down, up, or up with ears. Clothes without a hood make way for the hoodie.
+    hood() {
+      const ear = () => hoodEars.find(name => worn().extras.includes(name)), rest = () => worn().extras.filter(name => !hoodEars.includes(name));
+      const now = () => (hoodUp(worn()) ? ear() ?? 'plain' : 'down'), top = () => (hooded.includes(worn().top) ? worn().top : 'hoodie');
+      const wearing = name => (name === 'down' ? { hood: false } : { hood: true, top: top(), extras: name === 'plain' ? rest() : [...rest(), name] });
+      return [many(...['down', 'plain', ...hoodEars].map(name => tile({ data: { hood: name }, text: t({ down: 'hoodDown', plain: 'hoodUp' }[name] ?? name), square: hoods, on: () => now() === name, who: () => person({ ...bare(), ...wearing(name), extras: hoodEars.includes(name) ? [name] : [] }), act: () => { if (now() !== name) wearPart(wearing(name)); } })))];
+    },
+    // Each picture shows that one thing alone. What a hood would cover takes it down.
+    extras: () => [many(...extras.filter(name => !hoodEars.includes(name)).map(name => {
+      const covered = () => onHead.includes(name) && hoodUp(worn()), on = () => worn().extras.includes(name) && !covered();
+      return tile({
+        data: { extras: name }, text: t(name), square: parts[name] ?? head, on,
+        who: () => person({ ...bare(), extras: [name] }),
+        act: () => wearPart(covered() ? { hood: false, extras: worn().extras.includes(name) ? worn().extras : withExtra(worn().extras, name) } : { extras: withExtra(worn().extras, name) }),
+      });
+    }))],
     animal: () => [tiles(...animals.map(name => petTile('pet', name, () => my.pet().animal === name, () => ({ ...my.pet(), animal: name }))))],
     coat: () => [tiles(...coats[my.pet().animal].map(coat => petTile('coat', coat, () => style().coat === coat, () => dressed(my.pet(), { coat }))))],
     load: () => [tiles(...loads[my.pet().animal].map(load => petTile('load', load, () => style().load === load, () => dressed(my.pet(), { load }))))],
@@ -206,11 +221,12 @@ export function mountLookPanel(panel, my) {
         picture.parentNode.parentNode?.classList.toggle('bare', !image);
         if (!image) return picture.replaceChildren();
         let canvas = picture.firstChild;
-        if (!canvas) picture.append(canvas = make('canvas', { width: BIG, height: BIG }));
+        const size = side === 66 || side === 33 ? SMALL : BIG;
+        if (!canvas) picture.append(canvas = make('canvas', { width: size, height: size }));
         const ink = canvas.getContext('2d');
         ink.imageSmoothingEnabled = false;
-        ink.clearRect(0, 0, BIG, BIG);
-        ink.drawImage(image, x, y, side, side, 0, 0, BIG, BIG);
+        ink.clearRect(0, 0, size, size);
+        ink.drawImage(image, x, y, side, side, 0, 0, size, size);
       },
     })));
   }
@@ -229,7 +245,7 @@ export function mountLookPanel(panel, my) {
     open(first = 'me') { turnTo(first); before = []; built = ''; draw(); },
     close() { my.portraits([]); },
     // Hair hides under a hood, so on this tab it comes down, on your own screen only.
-    get hoodless() { return tab === 'hair'; },
+    get hoodless() { return tab === 'hair' || tab === 'face'; },
     get petting() { return side === 'pet'; },
   };
 }

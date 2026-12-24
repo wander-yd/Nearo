@@ -355,6 +355,27 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sound-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-height: 160px; align-content: start; padding: 12px 0 4px; }
 .sheet .sound-tile { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 76px; padding: 6px 2px; border-radius: 16px; font-size: .8125rem; line-height: 1.2; overflow-wrap: anywhere; }
 .sheet .sound-tile[aria-pressed=true] { background: #ebc28b; color: #251b15; }
+/* Songs from Jamendo: the stations at hand, a search, every style in groups, and the artist under each name. */
+.tunes { display: flex; gap: 8px; margin-top: 12px; }
+.tunes[hidden], .tune-search[hidden], .radio-add[hidden], .tune-groups[hidden], .song-list[hidden] { display: none; }
+.song-styles { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; border-radius: 22px; }
+.sheet .tunes button, .sheet .tune-groups button { flex: none; min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: .9rem; white-space: nowrap; }
+.sheet .tunes > button { padding: 0; }
+.song-styles button { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.sheet .tunes [aria-pressed=true], .sheet .tune-groups [aria-pressed=true] { background: #ebc28b; color: #251b15; }
+#sounds .tune-search input, #sounds .radio-add input { width: 100%; min-height: 44px; margin-top: 12px; padding: 0 16px; border: 1px solid #6d5947; border-radius: 22px; background: #251b15; color: inherit; font: inherit; }
+.tune-groups h3 { margin: 14px 0 8px; color: #cbb8a2; font-size: .8125rem; font-weight: 400; }
+.sheet .tune-groups [hidden] { display: none; }
+.tune-groups div { display: flex; flex-wrap: wrap; gap: 8px; }
+.song-list .phone-app { flex: 1; width: auto; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; color: inherit; text-decoration: none; }
+.phone-app span { flex: 1; }
+.sound-player input[hidden] { display: none; }
+.song-list p { margin: 0; padding: 14px; color: #cbb8a2; }
+#sounds .tunes svg { display: block; width: 20px; height: 20px; margin: auto; }
+.sheet .song-list [data-do=like], .sheet .song-list [data-do=never] { flex: none; justify-content: center; width: 44px; padding: 0; }
+.song-list small { display: block; color: #cbb8a2; font-size: .8125rem; font-weight: 400; }
+.song-list a { flex: none; display: grid; place-items: center; width: 44px; min-height: 44px; color: #cbb8a2; }
+.song-list a svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* How long the music plays and stops during a focus. */
 .quiet { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 4px 14px 14px; }
 .quiet[hidden] { display: none; }
@@ -578,23 +599,27 @@ body.mini { display: block; padding: 0; min-height: 0; }
 #own-link { display: grid; gap: 12px; justify-items: center; }
 #list-notice:empty { display: none; }
 
-#look-choices { min-height: 280px; } /* two rows, so the panel keeps its height */
+#look-choices { min-height: 340px; } /* the tallest tab, so the panel keeps its height */
 .look-panel .sheet-head { grid-template-columns: 44px 44px 1fr 44px 44px; margin-bottom: 4px; }
 .look-panel .sheet-head > * { grid-row: 1; }
 .look-panel .seg { grid-column: 3; justify-self: center; }
 #look-dice { grid-column: 4; }
 #look-dice[hidden] { display: none; }
 .look-panel .sheet-head [data-close] { grid-column: 5; }
-.look-tabs { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 14px; }
+.look-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-bottom: 14px; }
 .sheet .look-tabs button { padding: 8px 0; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: .95rem; white-space: nowrap; }
 .sheet .look-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
 .tiles.bare .tile-picture { display: none; }
 .sheet .tiles.bare button { min-height: 52px; padding: 8px 4px; align-content: center; background: #40352b; }
 .tiles.bare button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .look-colours button[aria-pressed=true] { outline: none; color: #fff; font-weight: 700; }
-.look-colours { display: grid; grid-template-columns: repeat(7, 44px); justify-content: space-between; margin-top: 14px; }
-.sheet .look-colours button { width: 44px; min-height: 44px; padding: 0; background: none; border-radius: 50%; display: grid; place-items: center; }
-.look-colours span { width: 36px; height: 36px; border-radius: 50%; border: 2px solid #8d7a68; }
+.look-colours { display: grid; grid-template-columns: repeat(7, minmax(0, 44px)); justify-content: space-between; gap: 4px 0; margin-top: 12px; }
+.tiles.few { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; }
+.tiles.many { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 8px; }
+.tiles.many .tile-picture { height: 66px; }
+.tiles.many .tile-picture canvas { width: 66px; height: 66px; margin-left: -33px; }
+.sheet .look-colours button { width: 100%; min-height: 40px; padding: 0; background: none; border-radius: 50%; display: grid; place-items: center; }
+.look-colours span { width: 32px; height: 32px; border-radius: 50%; border: 2px solid #8d7a68; }
 .look-colours [aria-pressed=true] span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 :is(.look-colours, .look-tabs) button:focus-visible { outline: 3px solid #ffda99; outline-offset: 3px; }
 .look-more { display: flex; gap: 10px; margin: 14px 0 0; }
