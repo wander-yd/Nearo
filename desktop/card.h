@@ -235,7 +235,7 @@ static void askForCode() {
   if (asking) { SetForegroundWindow(asking); return; }
   int dpi = (int)GetDpiForSystem();
   auto px = [&](int n) { return MulDiv(n, dpi, 96); };
-  RECT r = { 0, 0, px(340), px(196) };
+  RECT r = { 0, 0, px(380), px(196) };
   DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
   AdjustWindowRectExForDpi(&r, style, FALSE, WS_EX_TOPMOST, dpi);
   int w = r.right - r.left, h = r.bottom - r.top;
@@ -249,12 +249,12 @@ static void askForCode() {
     SendMessageW(made, WM_SETFONT, (WPARAM)askingFont, TRUE);
     return made;
   };
-  add(L"STATIC", L"在 Nearo 的選單按「連接其他裝置」，\n把那裡的 8 位登入碼打在這裡。", 0, 0, 20, 16, 300, 44);
-  digitsBox = add(L"EDIT", L"", WS_TABSTOP | ES_CENTER | ES_AUTOHSCROLL, 3, 20, 70, 300, 30);
+  add(L"STATIC", L"在 Nearo 按：設定 › 登入方式 › 連接其他裝置\n把那裡的 8 位登入碼打在這裡。", 0, 0, 20, 16, 340, 44);
+  digitsBox = add(L"EDIT", L"", WS_TABSTOP | ES_CENTER | ES_AUTOHSCROLL, 3, 20, 70, 340, 30);
   SendMessageW(digitsBox, EM_SETLIMITTEXT, 12, 0);
-  answerLine = add(L"STATIC", L"", SS_CENTER, 4, 20, 108, 300, 24);
-  add(L"BUTTON", L"打開 Nearo", WS_TABSTOP, 5, 20, 144, 140, 34);
-  goButton = add(L"BUTTON", L"連接", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 180, 144, 140, 34);
+  answerLine = add(L"STATIC", L"", SS_CENTER, 4, 20, 108, 340, 24);
+  add(L"BUTTON", L"打開 Nearo", WS_TABSTOP, 5, 20, 144, 164, 34);
+  goButton = add(L"BUTTON", L"連接", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 196, 144, 164, 34);
   ShowWindow(asking, SW_SHOW);
   SetForegroundWindow(asking);
   SetFocus(digitsBox);

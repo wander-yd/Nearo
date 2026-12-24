@@ -78,7 +78,7 @@ async function drawAllSides() {
   const { width: w, height: h } = FULL, all = document.createElement('canvas'), ink = all.getContext('2d');
   all.width = w * ACROSS; all.height = h * ANGLES / ACROSS;
   view.setLight(s.time, s.lampOn); view.setClock(s.clock);
-  s.seats.forEach((who, i) => { view.seat(i, who); view.showOutdoor(i, !duo && who.plans !== 'out'); });
+  s.seats.forEach((who, i) => { view.seat(i, who.pose === 'read' ? { ...who, stands: false } : who); view.showOutdoor(i, !duo && who.plans !== 'out'); });
   view.showPot(!duo && s.seats.some(who => who.pose === 'cook'));
   view.breathe(0);
   for (let n = 0; n < ANGLES; n++) {
