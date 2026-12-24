@@ -172,6 +172,7 @@ export class Pixels {
     this.cells = this.target(w, h, 2, false); this.pix = this.target(w, h, 1, false);
     this.r.setSize(w, h, false); this.paint.uniforms.size.value = [w, h]; this.show.uniforms.size.value = [w, h];
   }
+  forget() { Object.values(this.targets).forEach(t => t.dispose()); this.targets = {}; }
   pass(material, target) { this.quad.material = material; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
   draw(scene, camera, K, plain) {
     const r = this.r; let col, info;

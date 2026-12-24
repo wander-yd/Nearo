@@ -4,7 +4,7 @@ import { flicker, front, light, outdoor, pot, radioModels } from './furniture.js
 import { person, cat, capybara, onFeet } from './people.js';
 export { setClock } from './clock.js';
 import { Pixels, patch, FACE } from './pixels.js';
-import { atDesk, camera, facing as faceOf, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TILE } from './places.js';
+import { atDesk, camera, facing as faceOf, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TAU, TILE } from './places.js';
 
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
@@ -35,18 +35,25 @@ const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: f
 const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
 // who: { look, pose } for a person, { cat: 'cat' or 'capybara', asleep, plans } for the cat, or null for an empty chair.
-// where: { at, turn, phase } while they are on their way, else their usual spot for that pose.
-export function seat(index, who, where) {
+// where: { at, turn, phase, rise } while they are on their way, else their usual spot for that pose.
+// blend: true to move over from the pose they are in now.
+export function seat(index, who, where, blend = false) {
   const place = sitting[index], key = JSON.stringify(who), name = spotFor(index, who), { at, turn } = where ?? spots[name];
   place.at = at;
+  place.turn = turn;
   place.phase = where?.phase;
+  place.rise = where?.rise;
+  place.name = where?.standing ? null : name;
   place.slow = who?.pose === 'drink'; // a drink that lasts: a sip now and then
   place.spot.rotation.y = turn;
   if (place.key === key) return false;
+  const before = place.who;
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
+  place.pose = who?.pose;
   place.who = !who ? null : who.cat ? (who.cat === 'capybara' ? capybara : cat)(index, who.asleep, who.plans) : person(index, who.look, who.pose, { ...who, atDesk: atDesk(name) });
   if (place.who) {
+    if (blend && before?.joints && place.who.joints) place.who.comeFrom(before);
     if (who.stands ?? onFeet(who.pose)) {
       place.who.root.position.set(0, 0, 0);
       place.who.root.traverse(o => { if (o.isMesh) o.customDistanceMaterial = seeThrough; });
@@ -67,11 +74,34 @@ export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
 // The radio on the cabinet, one of `radios` in places.js.
 export const showRadio = chosen => { for (const [name, model] of Object.entries(radioModels)) model.visible = name === chosen; };
 
-export function breathe(beat) {
-  paint.beat.value = beat % 5040; // rain and snow fall with it
-  sitting.forEach(({ who, phase, slow }, i) => who?.move(phase ?? (slow ? Math.min(1, (beat + i * 40) % 96 / 24) : (beat + i * 9) % 24 / 24)));
+// The fire, and the rain and snow in the window: one step for each beat.
+export function burn(beat) {
+  paint.beat.value = beat % 5040;
   flicker(beat);
 }
+// Moves everyone to second s. tick and few: see move() in people.js.
+// Gives back 2 while someone moves quickly, 1 when this moment should be seen, else 0.
+export function moveAll(s, tick = 0, few = false) {
+  const together = ['sofaLeft', 'sofaRight'].every((name, i) => sitting[i].name === name && sitting[i].pose === 'rest');
+  return Math.max(...sitting.map(({ who, phase, rise, slow, at, turn }, i) => {
+    if (!who) return 0;
+    const other = sitting[1 - i];
+    let glance = 0;
+    if (other.who) { // half way round to the other one, so the face stays in sight
+      const away = Math.atan2(other.at[0] - at[0], other.at[2] - at[2]) - turn;
+      glance = Math.max(-.38, Math.min(.38, (away - Math.round(away / TAU) * TAU) / 2));
+    }
+    return who.move({ s, tick, few, together, glance, rise, phase: phase ?? (slow ? Math.min(1, (s + i * 10) % 24 / 4) : 0) });
+  }));
+}
+export function breathe(beat) { burn(beat); moveAll(beat / 4, beat); }
+// What everyone looks like now, to tell whether a new picture would differ.
+export const posture = () => sitting.map(({ who }) => {
+  if (!who) return '';
+  let sum = who.head.position.y;
+  for (const { quaternion: q, position: p } of who.joints ?? []) sum = sum * 1.1 + q.x + q.y * 2 + q.z * 3 + p.y * 5 + p.z * 7;
+  return [sum.toFixed(4), who.eyes?.shut, who.eyes?.mood].join();
+}).join('|');
 
 // ---- face pixels: small stamps placed where the 3D head is
 const point = new T.Vector3(), middle = new T.Vector3(), facing = new T.Vector3(), toward = new T.Vector3(), right = new T.Vector3(), up = new T.Vector3();
@@ -172,7 +202,7 @@ export function portrait(who) {
   const others = scene.children.filter(o => !o.isLight && o !== sitting[0].spot && o.visible);
   const spot = spotFor(0, who);
   seat(0, who);
-  sitting[0].who.move(0); // eyes open
+  sitting[0].who.move(); // eyes open
   setLight('day', true);
   for (const o of others) o.visible = false;
   draw({ angle: Math.PI / 2 - spots[spot].turn + .35, around: spot, width: PORTRAIT, height: PORTRAIT });
@@ -191,7 +221,7 @@ export function tile(look, name) {
   showPot(pose === 'cook');
   seat(1, null);
   seat(0, { look, pose, mood, stands: spots[spot].standing ?? false });
-  sitting[0].who?.move(0); // open eyes, not halfway through a blink
+  sitting[0].who?.move(); // open eyes, not halfway through a blink
   draw({ angle: from ?? faceOf(spot), around: around ?? [spots[spot].at[0], 1.85, spots[spot].at[2]], ...TILE });
   const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), ink = copy.getContext('2d');
   ink.imageSmoothingEnabled = false;
@@ -211,14 +241,14 @@ export const setWeather = weather => { paint.weather.value = Math.max(0, ['clear
 // ---- finds a way of drawing that really shows a picture on this device:
 // 0 everything, 1 without cast shadows, 2 plain passes. False when none does.
 export const report = [];
-export function start(from = 0) {
+export function start(from = 0, rough = false) {
   const gl = renderer.getContext();
   for (level = from; level < 3; level++) {
     renderer.shadowMap.enabled = level === 0;
     for (const m of [material, plain.colour, plain.info]) m.needsUpdate = true;
     while (gl.getError()) { /* clear old errors */ }
     shaderError = '';
-    draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height });
+    draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height, rough });
     const { code } = pixels.check(), error = gl.getError();
     // The copy on an ordinary canvas is what counts, so look at that.
     const copy = document.createElement('canvas').getContext('2d');
@@ -231,9 +261,12 @@ export function start(from = 0) {
 }
 
 // Milliseconds one full picture really takes, reading a pixel back so the graphics chip has to finish.
-export function measure() {
+export function measure(rough = false) {
   const before = performance.now();
-  draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height });
+  draw({ angle: Math.PI / 4, near: false, width: FULL.width, height: FULL.height, rough });
   pixels.check();
   return performance.now() - before;
 }
+
+// Lets go of the memory of the other way of drawing, after someone changed the detail.
+export const forget = () => pixels.forget();

@@ -1,4 +1,4 @@
-import { createRoom, modes, radios, seats as seatDefaults } from '/room/room.js';
+import { createRoom, modes, radios, seats as seatDefaults, graphicPresets, graphics } from '/room/room.js';
 import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
@@ -1143,11 +1143,14 @@ let retry = 1000;
 
 // ---- How the room looks and turns on this device.
 const viewKey = 'body-doubling:view';
-const viewSettings = { mode: 'step', near: false, saving: false };
+const viewSettings = { mode: 'step', near: false, ...graphicPresets.balanced, custom: { detail: 'standard', motion: 'few', fire: 'on' } }; // custom: their own mix, kept while a preset is on
+const knownParts = kept => Object.fromEntries(Object.entries(graphics).filter(([part, choices]) => choices.includes(kept?.[part])).map(([part]) => [part, kept[part]]));
 try {
   const kept = JSON.parse(localStorage.getItem(viewKey));
   if (modes.includes(kept?.mode)) viewSettings.mode = kept.mode;
-  for (const key of ['near', 'saving']) if (typeof kept?.[key] === 'boolean') viewSettings[key] = kept[key];
+  if (typeof kept?.near === 'boolean') viewSettings.near = kept.near;
+  Object.assign(viewSettings, kept?.saving ? graphicPresets.saving : knownParts(kept)); // saving: how it was kept before there were presets
+  Object.assign(viewSettings.custom, knownParts(kept?.custom));
 } catch {}
 let clockOff = 0; // how far the server's clock is ahead of this device's
 
@@ -1185,11 +1188,16 @@ function hearTime(state, now) {
 }
 
 const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [part, viewSettings[part]]));
+const presetNow = () => Object.keys(graphicPresets).find(name => Object.entries(graphicPresets[name]).every(([part, choice]) => viewSettings[part] === choice)) ?? 'custom';
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
   setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
-  byId('saving').setAttribute('aria-checked', String(viewSettings.saving));
-  stage.toggleAttribute('data-saving', viewSettings.saving);
+  const preset = presetNow();
+  for (const button of document.querySelectorAll('[data-preset]')) button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
+  for (const part in graphics) for (const button of document.querySelectorAll(`#graphics-panel [data-${part}]`)) button.setAttribute('aria-pressed', String(button.dataset[part] === viewSettings[part]));
+  setText(byId('graphics-value'), t({ saving: 'graphicSaving', balanced: 'graphicBalanced', fine: 'graphicFine', custom: 'graphicCustom' }[preset]));
+  stage.toggleAttribute('data-still', viewSettings.fire === 'off');
   nearButton.setAttribute('aria-pressed', String(viewSettings.near));
 }
 function changeView(next) {
@@ -1201,7 +1209,14 @@ const nearButton = byId('near');
 nearButton.addEventListener('click', () => changeView({ near: !viewSettings.near }));
 byId('turn-left').addEventListener('click', () => room.quarter(1));
 byId('turn-right').addEventListener('click', () => room.quarter(-1));
-byId('saving').addEventListener('click', () => changeView({ saving: !viewSettings.saving }));
+byId('graphics-panel').addEventListener('click', event => {
+  const chosen = event.target.closest('button')?.dataset ?? {}, part = Object.keys(graphics).find(part => chosen[part]);
+  if (chosen.preset) changeView(chosen.preset === 'custom' ? viewSettings.custom : graphicPresets[chosen.preset]);
+  else if (part) {
+    changeView({ [part]: chosen[part] });
+    if (presetNow() === 'custom') changeView({ custom: partsNow() });
+  }
+});
 byId('turn-panel').addEventListener('click', event => {
   const mode = event.target.closest('[data-turn]')?.dataset.turn;
   if (mode) changeView({ mode });

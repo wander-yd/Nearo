@@ -2,6 +2,7 @@
 // hair and colours, a pose turns the same joints.
 import { T, shape, soft, group, joinParts, dice } from './shapes.js';
 import { hairColours, shirts } from '../looks.js';
+import { handTo, hold, soften, track } from './motion.js';
 
 const SKIN = '#fbd3ac';
 const HEAD = .86; // height of the middle of the head above the neck
@@ -42,7 +43,6 @@ const faded = index => (index === 0 ? '#5a5260' : '#' + new T.Color(hairColours[
 
 // slot is the seat (0 or 1). look: see looks.js.
 // pose: sit, stretch, focus, rest, eat, phone, laptop or drink. On their feet: walk, carry, warm, cook, sip, read or tune.
-// A walk and a drink run once from 0 to 1 in move(); the other poses breathe.
 export const onFeet = pose => ['walk', 'carry', 'warm', 'cook', 'sip', 'read', 'tune'].includes(pose);
 // gesture: wave or heart, on top of any pose. mood: happy, surprised or sleepy; none is the usual face.
 export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose), gesture = '', mood = '' } = {}) {
@@ -52,11 +52,13 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   const roll = dice(11 + slot), root = new T.Group();
   const part = (geometry, colour, at, name, to, options) => shape(geometry, colour, at, { to, id: 'p' + slot + name, ...options });
 
-  const body = group(root, [0, .92, 0]);
+  const hips = group(root, [0, .92, 0]), body = group(hips); // the legs hang on the hips, so they stay still while the body leans
   part(new T.CylinderGeometry(.43, .62, 1.05, 9), top, [0, .5, 0], 'top', body);
   part(new T.CylinderGeometry(.6, .55, .16, 9), trim, [0, 0, 0], 'hem', body);
   part(new T.TorusGeometry(.38, .14, 5, 9), trim, [0, .98, -.04], 'hood', body).rotation.x = Math.PI / 2 - .12;
   for (const s of [-1, 1]) part(new T.BoxGeometry(.07, .3, .05), look.shirt === 5 || look.top === 'jacket' ? '#b7a99c' : '#fff6e4', [s * .13, .76, .5], '', body, { id: 'detail' }).rotation.x = -.17;
+
+  if (look.top !== 'jacket') part(new T.BoxGeometry(.62, .3, .1), trim, [0, .24, .53], 'pocket', body).rotation.x = -.17;
 
   // head and hair
   const head = group(body, [0, .98, 0]);
@@ -114,15 +116,19 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   }
 
   // the hood, on the head or lying on the shoulders, with or without cat ears
+  const flicking = []; // the cat ears
   const ears = (to, x, y, z, tilt) => {
     for (const s of look.extras.includes('ears') ? [-1, 1] : []) {
       const ear = group(to, [s * x, y, z]);
       ear.rotation.set(tilt, 0, s * -.24);
+      flicking.push({ ear, s });
       part(new T.ConeGeometry(.34, .6, 4).rotateY(Math.PI / 4).scale(1, 1, .6), hoodColour, [0, .2, 0], 'catear' + s, ear);
       part(new T.ConeGeometry(.17, .32, 4).rotateY(Math.PI / 4).scale(1, 1, .4), inEar, [0, .15, .13], 'catin' + s, ear);
     }
   };
   if (look.hood) {
+    // a paler edge, or a dark hood runs into dark hair
+    part(cap(1.15, 11, 0, roll, (x, y, z) => { const out = (x / .84) ** 2 + ((y + .1) / .82) ** 2; return z > .1 && out >= .9 && out < 1.2; }), trim, [0, HEAD + .02, -.03], 'rim', head);
     part(cap(1.16, 9, 0, roll, (x, y, z) => z <= .1 || (x / .84) ** 2 + ((y + .1) / .82) ** 2 >= 1), hoodColour, [0, HEAD + .02, -.06], 'hoodup', head);
     ears(head, .58, HEAD + .96, .08, 0);
   } else {
@@ -163,17 +169,18 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   if (look.hair !== 'buzz' && !look.hood) mark('shine', -.3, .8, .5);
 
   // arms and legs, each with a second joint
-  const limb = (x, y) => { const upper = group(body, [x, y, 0]); return { upper, lower: group(upper) }; };
+  const limb = (to, x, y) => { const upper = group(to, [x, y, 0]); return { upper, lower: group(upper) }; };
   const arms = [1, -1].map(s => {
-    const a = limb(s * .47, .84);
+    const a = limb(body, s * .47, .84);
     a.lower.position.y = -.45;
     part(new T.CylinderGeometry(.17, .19, .5, 6), top, [0, -.22, 0], 'arm' + s, a.upper);
     part(new T.CylinderGeometry(.19, .21, .4, 6), top, [0, -.17, 0], 'arm' + s, a.lower);
-    part(new T.IcosahedronGeometry(.18, 1), SKIN, [0, -.45, 0], 'hand' + s, a.lower);
+    part(new T.CylinderGeometry(.215, .215, .1, 7), trim, [0, -.33, 0], 'cuff' + s, a.lower);
+    part(new T.IcosahedronGeometry(.2, 1), SKIN, [0, -.48, 0], 'hand' + s, a.lower);
     return a;
   });
   const legs = [1, -1].map(s => {
-    const l = limb(s * .27, stands ? 0 : .1); // sitting, the thighs lie on top of the seat
+    const l = limb(hips, s * .27, stands ? 0 : .1); // sitting, the thighs lie on top of the seat
     l.lower.position.y = -.42;
     part(new T.CylinderGeometry(.24, .22, .48, 6), pants, [0, -.2, 0], 'leg' + s, l.upper);
     part(new T.CylinderGeometry(.21, .2, .38, 6), pants, [0, -.13, 0], 'leg' + s, l.lower);
@@ -188,8 +195,8 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   });
 
   // what they hold
-  const held = group(body), prop = (geometry, colour, at, name, options) => shape(geometry, colour, at, { to: held, id: 'p' + slot + name, ...options });
-  let spoon;
+  const held = group(atDesk ? hips : body), prop = (geometry, colour, at, name, options) => shape(geometry, colour, at, { to: held, id: 'p' + slot + name, ...options });
+  let spoon, pen;
   if (atDesk) held.position.set(0, .2, .12); // on the desk instead of on their lap
   if (pose === 'sit' || pose === 'stretch') reach(-.35, .12, -.75, -.75);
   if (pose === 'rest') {
@@ -213,6 +220,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       prop(new T.BoxGeometry(.46, .07, .66), '#fff6e4', [s * .24, .42, .78], 'page' + s).rotation.set(.35, 0, s * .22);
     }
   }
+  if (pose === 'focus') pen = prop(new T.BoxGeometry(.06, .42, .06), '#efb552', [0, 0, 0], 'pen', { own: true });
   if (pose === 'phone') {
     reach(-.55, .1, -1.35, -.75);
     prop(new T.BoxGeometry(.36, .58, .07), '#7fc4dc', [0, .6, .86], 'phone').rotation.x = -.35;
@@ -263,53 +271,184 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
 
   const low = ['focus', 'phone', 'laptop', 'read'].includes(pose);
   const eyes = { shut: false, low: low && !mood, mood };
-  // t runs from 0 to 1 over one breath
-  function move(t) {
-    const b = Math.sin(t * TURN);
-    head.rotation.set(pose === 'rest' ? -.2 : low ? -.16 : -.26, 0, pose === 'rest' ? .1 : 0);
-    head.position.y = .98 - (b > 0 || pose === 'walk' || pose === 'carry' ? 0 : PIXEL * .99);
-    if (pose === 'laptop') {
-      const k = Math.round(Math.sin(t * 12 * Math.PI)) * .09;
-      arms[0].lower.rotation.x = -.75 + k;
-      arms[1].lower.rotation.x = -.75 - k;
+  const joints = [hips, body, head, ...arms.flatMap(a => [a.upper, a.lower]), ...legs.flatMap(l => [l.upper, l.lower])];
+  const deskHeld = held.position.toArray(), point = new T.Vector3(), leaned = new T.Matrix4();
+  const hand = (i, at, out = .6) => handTo(arms[i], i ? -1 : 1, at, out);
+  // the same for something that does not lean with the body
+  const handOn = (i, [x, y, z], out) => {
+    point.set(x, y, z).add(held.position);
+    if (atDesk) { body.updateMatrix(); point.applyMatrix4(leaned.copy(body.matrix).invert()); }
+    hand(i, point.toArray(), out);
+  };
+
+  // s: seconds. tick: goes up by one with every picture, for typing and chewing. few: only breathing and what they are busy with.
+  // phase: how far through a step or a drink; rise: from 0 sitting to 1 standing. glance: which way the other one is.
+  // together: both are resting on the sofa. from: joints to come from, see view.js.
+  // Gives back 2 while something moves quickly, 1 when this moment should be seen, else 0.
+  function move({ s = 0, tick = 0, few = false, phase = 0, rise = null, glance = 0, together = false } = {}) {
+    let quick = 0, hx = low ? -.12 : -.22, hy = 0, hz = 0, shut = false;
+    const moving = () => { quick = 2; }, mine = s + slot * 1.7;
+    const now = few ? 0 : s % 24; // one small thing every 24 seconds
+    const seldom = few ? 0 : (s + slot * 24) % 48;
+    hips.position.set(0, .92, 0); hips.rotation.set(0, 0, 0);
+    body.rotation.set(0, 0, 0);
+    root.position.x = 0;
+    eyes.mood = mood;
+    eyes.low = low && !mood;
+    // the chest fills, the head follows a moment later
+    const breath = later => Math.sin((mine - later) * TURN / 4) > .1;
+    body.scale.set(breath(0) ? 1.035 : 1, 1, breath(0) ? 1.05 : 1);
+    head.position.y = .98 - (breath(.35) ? 0 : PIXEL * .99);
+    const blink = (s + slot * 2) % 5;
+    if (blink >= 1 && blink < 1.25) { shut = true; if (blink < 1.13) quick = 1; }
+    const flick = (s + 14 + slot * 4) % 24;
+    if (!few && flick < .52) moving();
+    for (const { ear, s: side } of flicking) ear.rotation.z = side * -.24 - (!few && side > 0 && (flick < .13 || flick > .26 && flick < .39) ? .38 : 0);
+    for (const [i, { ribbon, rest }] of ribbons.entries()) ribbon.rotation.z = rest + Math.round(Math.sin(mine * TURN / 4 - i * .7) * 2) * .06;
+
+    if (pose === 'sit' || pose === 'stretch') { // looks at the other one; now and then swings the feet or stretches
+      hy = glance * hold(now, 2.2, 5.6, moving);
+      hz = hy * -.12;
+      body.rotation.y = hy * .25;
+      const kick = Math.round(Math.sin(s * TURN / 1.6) * 2) / 2 * hold(seldom, 12, 13.6, moving);
+      if (!stands) legs.forEach((l, i) => { l.lower.rotation.x = (atDesk ? 1.4 : .5) + (i ? -kick : kick) * .3; });
+      const up = pose === 'stretch' ? hold(s % 6, 1.6, 3.6, moving, .4) : hold(seldom, 17, 18.3, moving, .4);
+      hand(0, [.2 + up * .5, .16 + up * 1.4, .52 - up * .5], .5);
+      hand(1, [-.12 - up * .58, .16 + up * 1.4, .56 - up * .5], .5);
+      body.rotation.x = -.16 * up;
+      hx -= .1 * up;
+      if (up > .7) shut = true;
     }
-    if (pose === 'eat') {
-      const up = Math.max(0, b);
-      arms[1].upper.rotation.x = -.55 - up * .6;
-      arms[1].lower.rotation.x = -.9 - up * .7;
-      spoon.position.y = .72 + up * .45;
+    if (pose === 'rest') { // hugs the pillow; two on the sofa put their heads together
+      const inward = slot ? -1 : 1;
+      hand(0, [.22, .5, .85]); hand(1, [-.22, .5, .85]);
+      if (together) {
+        root.position.x = -inward * .3;
+        body.rotation.z = -inward * .18;
+        hz = -inward * (slot ? .1 : .05); hy = inward * .06; hx = -.18;
+      } else { hz = .14; body.rotation.z = .05; }
+      const peek = slot ? 0 : hold(now, 3.4, 5.4, moving);
+      hy += peek * .4;
+      shut = peek <= .5;
     }
-    if (pose === 'walk' || pose === 'carry') { // two steps in one breath
-      const step = Math.sin(t * TURN);
+    if (pose === 'focus') { // writes, stops to think, writes on
+      const think = hold(now, 4.6, 6.7, moving), writes = think ? 0 : 1, x = -.42 + s % 2 / 2 * .4 * writes, z = .8 + tick % 2 * .05 * writes;
+      body.rotation.x = .07 - think * .07;
+      hx = -.2 - think * .08; hy = (slot ? .1 : -.1) + think * (slot ? -.2 : .3); hz = think * -.08;
+      handOn(0, [.42, .22, .5], .9);
+      if (think) hand(1, [-.42 + think * .1, .4 + think * .52, .75 - think * .15], 1); else handOn(1, [x, .26, z - .24], .8);
+      pen.position.set(...(think ? [-.36, .3 + think * .55, .73] : [x, .46, z - .12]));
+      pen.rotation.set(.4, 0, -.5);
+      eyes.low = think < .5 && !mood;
+    }
+    if (pose === 'laptop') { // types, reads what is there with a hand at the chin
+      const reads = hold(now, 3.6, 6, moving), key = reads > .2 ? -1 : tick % 2;
+      body.rotation.x = .14 - reads * .12;
+      hx = -.2; hz = reads * .1;
+      handOn(0, [.22, .24 + (key === 1 ? .1 : 0), .54], .7);
+      if (reads > .1) hand(1, [-.42 + reads * .2, .44 + reads * .42, .66 - reads * .02], .9); else handOn(1, [-.22, .24 + (key === 0 ? .1 : 0), .54], .7);
+    }
+    if (pose === 'eat') { // bends to the bowl, then chews with the head up
+      const time = s % 8, bite = hold(time, .3, .9, moving), chews = time > 1.6 && time < 5.6;
+      held.position.y = deskHeld[1] + bite * .16;
+      body.rotation.x = bite * .16;
+      hx = -.2 + bite * .12 + (chews ? tick % 2 * .05 : 0); hz = chews ? .08 : 0;
+      const x = -.2, y = .62 + bite * .36, z = .86 + bite * .02;
+      hand(0, [.34, .34 + bite * .16, .72], .7);
+      hand(1, [x - .14, y, z - .08], .8);
+      spoon.position.set(x + .02, y + .08 - bite * .32, z + .04);
+      spoon.rotation.z = .5 - bite;
+      if (bite > .6) shut = true;
+      if (chews && time < 4.2) eyes.mood = 'happy';
+    }
+    if (pose === 'phone') { // sunk into the seat, scrolls, sometimes laughs
+      const laugh = hold(now, 4.4, 6, moving, .2) > .5;
+      body.rotation.x = -.14; hips.position.z = .12;
+      hx = .04; hz = .06;
+      if (laugh) { eyes.mood = 'happy'; head.position.y -= tick % 2 * PIXEL; }
+      held.position.y = deskHeld[1] + .06;
+      hand(0, [.25, .36, .78]); hand(1, [-.25, .36 + (tick % 5 ? 0 : .1), .78]);
+    }
+    if (drinking) { // two sips with both hands on the mug, then a happy breath
+      const time = phase * 4, lift = Math.max(hold(time, .4, 1.1, moving), hold(time, 2.1, 2.7, moving)), warm = time > 3.1 && time < 3.95;
+      const y = .42 + lift * .5, z = .74 + lift * .06;
+      mug.position.set(0, y, z); mug.rotation.x = -.55 * lift;
+      hand(0, [.23, y - .02, z - .04], .7); hand(1, [-.23, y - .02, z - .04], .7);
+      body.rotation.x = -.06 * lift; hx = -.2 - lift * .08;
+      if (lift > .7) shut = true;
+      if (warm) eyes.mood = 'happy';
+    }
+    if (pose === 'cook') { // stirs round and round, then tastes
+      const taste = hold(now, 4.8, 6.4, moving), a = tick * TURN / 5, stirs = 1 - taste;
+      hx = -.1; body.rotation.x = .1 * stirs;
+      hand(0, [.5, .14, .2], 1.4);
+      const x = -.45 + Math.cos(a) * .16 * stirs + taste * .2, y = .66 + taste * .4, z = 1.02 + Math.sin(a) * .1 * stirs - taste * .15;
+      ladle.position.set(x, y, z);
+      hand(1, [x - .02, y + .02, z - .28], .7);
+      if (taste > .7) eyes.mood = 'happy';
+    }
+    if ((pose === 'walk' || pose === 'carry') && rise === null) {
+      // six pictures for two steps: lowest when a foot lands, highest when the legs pass
+      const at = Math.round(phase * 6) / 6, step = Math.sin(at * TURN), pass = Math.cos(at * TURN);
       legs.forEach((l, i) => {
-        const s = i ? -step : step;
-        l.upper.rotation.x = -s * .62;
-        l.lower.rotation.x = Math.max(0, -s) * .75 + .08;
-        if (pose === 'walk') arms[i].upper.rotation.x = s * .55;
+        const back = i ? -step : step, swings = Math.max(0, i ? -pass : pass);
+        l.upper.position.y = 0;
+        l.upper.rotation.x = -back * .6 - swings * .35;
+        l.lower.rotation.x = .06 + swings * 1.04;
+        if (pose === 'walk') {
+          arms[i].upper.rotation.set(back * .75, 0, (i ? -1 : 1) * .16);
+          arms[i].lower.rotation.set(-.3 - Math.max(0, -back) * .5, 0, 0);
+        }
       });
-      body.position.y = .92 - Math.abs(step) * .1;
+      if (pose === 'carry') { hand(0, [.36, .36, .74], .7); hand(1, [-.3, .36, .74], .7); }
+      hips.position.y = .94 - Math.abs(step) * .15;
+      hips.rotation.z = pass * .05; // over the foot that stands
+      body.rotation.set(.09, step * .16, 0);
+      hx = -.24; hy = -step * .14; hz = -pass * .03;
+      quick = 2;
     }
-    if (drinking) { // two sips
-      const lift = Math.min(1, Math.abs(Math.sin(t * TURN)) * 1.5);
-      reach(-.7 - lift * .8, 0, -.9 + lift * .2, -.6);
-      mug.position.set(0, .5 + lift * .7, .9 + lift * .12);
-      mug.rotation.x = lift * -.5;
-      eyes.shut = lift > .9;
+    if (rise !== null) { // getting up: bow, push off, stand. The other way round is sitting down
+      const bow = track(rise, [[0, 0], [.35, 1], [.6, .75], [1, 0]]), up = track(rise, [[.35, 0], [.85, 1]]);
+      const push = track(rise, [[0, 0], [.3, 1], [.55, 1], [.8, 0]]);
+      body.rotation.x = bow * .5;
+      hx = -.22 - bow * .25;
+      legs.forEach((l, i) => {
+        l.upper.position.y = .1 * (1 - up);
+        l.upper.rotation.x = -1.45 * (1 - up) - (i ? 0 : Math.sin(up * Math.PI) * .25); // one foot goes first
+        l.lower.rotation.x = 1.35 * (1 - up);
+      });
+      for (const i of [0, 1]) hand(i, pose === 'carry' ? [i ? -.3 : .36, .36, .74] : [(i ? -1 : 1) * (.34 + push * .26), .14 - push * .02 - up * .06, .45 - push * .3 - up * .25], .5);
+      if (rise > .1 && rise < .4) shut = true;
+      quick = 2;
     }
-    if (pose === 'stretch') { const up = Math.min(1, Math.max(0, b * 2 - .6)); reach(-.35 + up * .15, .12 + up * 2, -.75 + up * .7, -.75 + up * 1.05); }
-    if (gesture === 'wave') { // the hand goes from side to side four times
-      const arm = arms[1 - slot], s = slot ? 1 : -1; // the one people see first
-      arm.upper.rotation.set(-.9, 0, s * 2);
-      arm.lower.rotation.set(0, 0, s * (.1 + Math.round(Math.sin(t * TURN * 4)) * .4));
+    if (gesture === 'wave') { // the arm people see first
+      const i = 1 - slot, side = slot ? 1 : -1;
+      hand(i, [side * (.75 + Math.round(Math.sin(s * TURN * 1.3)) * .16), 1.45, .3], .2);
+      hz = side * -.08; body.rotation.z = side * -.05;
+      quick = 2;
     }
-    if (love) { reach(-1.05, .02, -.75, -.5); love.scale.setScalar(b > 0 ? 1.15 : 1); }
-    if (ladle) ladle.position.x = -.45 + Math.round(b * 2) * .06;
-    for (const { ribbon, rest } of ribbons) ribbon.rotation.z = rest + Math.round(b * 2) * .05;
-    if (!drinking) eyes.shut = !mood && (pose === 'rest' || pose === 'eat') || (t > .45 && t < .5);
+    if (love) { reach(-1.05, .02, -.75, -.5); love.scale.setScalar(tick % 4 < 2 ? 1.15 : 1); }
+    head.rotation.set(hx, hy, hz);
+    eyes.shut = shut && !eyes.mood;
+
+    if (blend) { // from the pose before this one
+      blend.start ??= s;
+      const k = s < blend.start ? 1 : soften(Math.min(1, (s - blend.start) / .35)); // the clock starts again at midnight
+      joints.forEach((joint, i) => {
+        joint.quaternion.slerpQuaternions(blend.joints[i].quaternion, turned.copy(joint.quaternion), k);
+        joint.position.lerpVectors(blend.joints[i].position, point.copy(joint.position), k);
+      });
+      if (k === 1) blend = null;
+      quick = 2;
+    }
+    return quick;
   }
-  move(0);
+  let blend = null;
+  const turned = new T.Quaternion();
+  const comeFrom = other => { blend = { joints: other.joints.map(({ quaternion, position }) => ({ quaternion: quaternion.clone(), position: position.clone() })) }; };
+  move();
   joinParts(root);
-  return { root, move, head, headAt: [0, HEAD, 0], marks, eyes, hair, highlight, fringe: look.hair !== 'buzz' };
+  return { root, move, joints, comeFrom, head, headAt: [0, HEAD, 0], marks, eyes, hair, highlight, fringe: look.hair !== 'buzz' };
 }
 
 // Things the animals wear and pack.
@@ -391,14 +530,15 @@ export function cat(slot, asleep, plans = '') {
   part(new T.CylinderGeometry(.14, .13, .8, 7), grey, [0, .4, 0], 'tail', tail);
   part(ball(.15, .2, .15), '#6f6562', [0, .82, 0], 'tip', tail);
   if (asleep) { tail.rotation.set(-.2, 0, -1.4); tail.position.set(-.35, .15, -.5); }
-  function move(t) {
-    const b = Math.sin(t * TURN);
+  function move({ s = 0 } = {}) {
+    const b = Math.sin(s * TURN / 6);
     head.position.y = REST - (b > 0 ? 0 : PIXEL * .99);
     if (!asleep) tail.rotation.z = Math.round(b * 2) * .14;
+    return 0;
   }
-  move(0);
+  move();
   joinParts(root);
-  return { root, move };
+  return { root, move, head };
 }
 
 // The capybara keeps the other person company, with a yuzu on its head. What makes it one: a blunt brick of a
@@ -444,10 +584,11 @@ export function capybara(slot, asleep, plans = '') {
     part(new T.CylinderGeometry(.68, .74, .26, 9), '#4f8a6a', [0, 1.0, .02], 'scarf');
     suitcase(part, group(body, [-1.38, -.05, .5], Math.PI / 4 - .3));
   }
-  function move(t) {
-    head.position.y = high - (Math.sin(t * TURN) > 0 ? 0 : PIXEL * .99);
+  function move({ s = 0 } = {}) {
+    head.position.y = high - (Math.sin(s * TURN / 6) > 0 ? 0 : PIXEL * .99);
+    return 0;
   }
-  move(0);
+  move();
   joinParts(root);
-  return { root, move };
+  return { root, move, head };
 }
