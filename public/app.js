@@ -1,7 +1,8 @@
 import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
 import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
-import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
+import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
+import { mountLookPanel, pets } from '/look-panel.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
@@ -203,7 +204,7 @@ function pushRemove(room) {
   if (token) quietly(api('/api/me/rooms/' + room.path.slice(3), { method: 'DELETE' }));
 }
 
-// Your two looks live in this browser and, with an account, on it too.
+// Your outfits live in this browser and, with an account, on it too.
 const lookKey = 'body-doubling:look';
 
 function storedLook() {
@@ -228,14 +229,14 @@ const sameLook = (a, b) => JSON.stringify(cleanLook(a)) === JSON.stringify(clean
 // Ready-made looks are always one tap away, so they are not worth keeping.
 function keepLooks(saved) {
   const { looks } = keptLooks();
-  for (const look of [cleanLook(saved), saved.other]) {
+  for (const look of (saved?.outfits ?? []).map(cleanLook)) {
     if (look && ![...Object.values(presets), ...looks].some(known => sameLook(known, look))) looks.push(look);
   }
   saveKeptLooks({ told: false, looks });
 }
 function forgetSyncedLooks() {
   const saved = storedLook(), kept = keptLooks();
-  saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !sameLook(look, saved) && !sameLook(look, saved?.other)) });
+  saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !saved?.outfits.some(outfit => sameLook(look, outfit))) });
 }
 
 function pushLook(look) {
@@ -1385,6 +1386,8 @@ function render() {
   const friendText = friendHere
     ? updateSeat(1 - seat, { name: friendName || t('friend'), tag: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
+  // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
+  if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet(), asleep: false, plans: '', visiting: friendHere };
   for (const index of friendHere ? [0, 1] : [seat]) { delete seats[index].scene.dataset.pet; delete seats[index].scene.dataset.said; }
   showWhatYouSee(state, mine);
   setText(byId('me-name'), myName || t('you'));
@@ -1396,7 +1399,7 @@ function render() {
   setText(plain.theirs, friendText + (friendLeft && ' · ' + friendLeft));
   giveHeld(state);
   if (friend) nameFromFriend(cleanName(friend.name));
-  applyLook(seat, myLook);
+  applyLook(seat, openSheet === lookPanel && lookChoices.hoodless ? { ...wearing(), hood: false } : myLook);
   applyLook(1 - seat, cleanLook(friend?.look));
   const canJoin = friendHere && friendState === 'focus' && state !== 'focus' && friend.end - now > 1000;
   if (join.hidden && canJoin) stir(); // a chance to join is worth showing the buttons for
@@ -1558,9 +1561,10 @@ function friendStateAt(now) {
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
+let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, end })); } catch {}
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later }));
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ end, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
 }
 
 // ---- Your own status. It stays until you change it, also after a reload.
@@ -1685,6 +1689,7 @@ drink.addEventListener('click', () => {
 });
 
 function pickStatus(kind, custom = myStatus.custom) {
+  choseAt = Date.now();
   const now = Date.now(), unchanged = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
   if (stateFor(end, now) === 'break') end = 0; // picking a status ends the break
   if (!unchanged) myStatus = { kind, since: now, custom };
@@ -1848,130 +1853,53 @@ function applyLook(index, look) {
   seats[index].seat.style.setProperty('--dot', colour);
 }
 
-// The animal that sits with you while the friend is away. It is yours, whichever seat you have.
+// The animal that sits with you while the friend is away. It is yours, whichever seat you have
+// and whichever outfit you put on.
 const petKey = 'body-doubling:pet';
-const pets = ['cat', 'capybara'];
 let pickedPet = null;
 try { pickedPet = localStorage.getItem(petKey); } catch {}
 function myPet() {
-  return pets.includes(pickedPet) ? pickedPet : wearing().hair === 'long' ? 'capybara' : 'cat';
+  return pets.includes(pickedPet) ? pickedPet : (savedLooks?.outfits[0] ?? seatDefaults[seat].look).hair === 'long' ? 'capybara' : 'cat';
 }
 
 const lookPanel = byId('look-panel');
-// One row of choices: the part of the look it changes, its label, and each choice as [value, text or colour].
-const lookRows = [
-  ['slot', 'lookSlot', [[0, 'slot0'], [1, 'slot1']]],
-  ['preset', 'lookPreset', Object.keys(presets).map(name => [name, name])],
-  ['hair', 'lookHair', hairs.map(name => [name, name])],
-  ['hairColour', 'lookHairColour', hairColours.map(([colour], i) => [i, 'hair' + i, colour])],
-  ['top', 'lookTop', tops.map(name => [name, name])],
-  ['shirt', 'lookShirt', shirts.map((colour, i) => [i, 'shirt' + i, colour])],
-  ['hood', 'lookHood', [[true, 'hoodUp'], [false, 'hoodDown']]],
-  ['extras', 'lookExtras', extras.map(name => [name, name])],
-  ['pet', 'lookPet', pets.map(name => [name, name])], // not part of the look: kept on this device
-];
-const lookButtons = lookRows.flatMap(([part, label, choices]) => {
-  const row = document.createElement('div'), title = document.createElement('span'), list = document.createElement('div');
-  row.className = 'look-row';
-  row.setAttribute('role', 'group');
-  title.className = 'look-title';
-  title.dataset.i18n = label;
-  row.dataset.i18nLabel = label;
-  list.className = 'look-choices';
-  row.append(title, list);
-  lookPanel.append(row);
-  return choices.map(([value, text, colour]) => {
-    const button = document.createElement('button');
-    button.className = colour ? 'swatch' : 'subtle small';
-    button.dataset[part] = value;
-    if (colour) { button.style.background = colour; button.dataset.i18nLabel = text; } else button.dataset.i18n = text;
-    list.append(button);
-    return { button, part, value };
-  });
+const wearing = () => myLook ?? seatDefaults[seat].look;
+const lookChoices = mountLookPanel(byId('look-choices'), byId('look-undo'), {
+  t,
+  outfits: () => savedLooks ?? cleanSaved({ ...seatDefaults[seat].look, slot: 0 }),
+  wear,
+  pet: myPet,
+  pickPet(name) {
+    pickedPet = name;
+    try { localStorage.setItem(petKey, name); } catch {}
+    render();
+  },
+  kept: () => keptLooks().looks,
+  keep: looks => saveKeptLooks({ ...keptLooks(), looks }),
+  portraits: list => room.portraits(list),
+  looked() {
+    render();
+    room.changeSettings({ dressing: lookChoices.petting ? 1 - seat : seat }); // turns to their front
+  },
 });
-// Looks this device had before joining the account. Tapping one swaps it with
-// the look being worn, so neither is lost.
-const keptRow = document.createElement('div');
-keptRow.className = 'look-row';
-keptRow.id = 'kept-looks';
-keptRow.setAttribute('role', 'group');
-keptRow.dataset.i18nLabel = 'lookKept';
-lookPanel.querySelector('.look-row').after(keptRow); // under the two looks
-function showKeptLooks() {
-  const { looks } = keptLooks();
-  keptRow.hidden = !looks.length;
-  const title = Object.assign(document.createElement('span'), { className: 'look-title', textContent: t('lookKept') });
-  const list = Object.assign(document.createElement('div'), { className: 'look-choices' });
-  list.append(...looks.map((look, i) => {
-    const button = Object.assign(document.createElement('button'), { className: 'subtle small', textContent: t('keptN', i + 1) });
-    button.dataset.kept = i;
-    return button;
-  }), Object.assign(document.createElement('button'), { className: 'subtle small', id: 'kept-remove', textContent: t('keptRemove') }));
-  keptRow.replaceChildren(title, list);
-}
-langListeners.push(showKeptLooks, drawOwn);
-showKeptLooks();
+langListeners.push(() => { if (openSheet === lookPanel) lookChoices.draw(); });
+langListeners.push(drawOwn);
 applyStatic();
 
-const wearing = () => myLook ?? seatDefaults[seat].look;
-function showLookChoice() {
-  const look = wearing();
-  for (const { button, part, value } of lookButtons) {
-    if (part === 'preset') continue; // a starting point, not something you wear
-    const on = part === 'pet' ? value === myPet() : part === 'slot' ? (savedLooks?.slot ?? 0) === value : part === 'extras' ? look.extras.includes(value) : look[part] === value;
-    button.setAttribute('aria-pressed', String(on));
-    if (value === 'ears') button.disabled = look.hair === 'long' && !look.hood; // hidden behind the hair
-  }
-}
 // The room comes close to you while you choose, and goes back afterwards.
 function dress(on) {
+  if (on && !stage.classList.contains('dressing')) lookChoices.open(); else if (!on) lookChoices.close();
   stage.classList.toggle('dressing', on);
-  room.changeSettings({ dressing: on ? seat : null });
-  showLookChoice();
+  render();
+  room.changeSettings({ dressing: on ? (lookChoices.petting ? 1 - seat : seat) : null });
 }
-byId('look-done').addEventListener('click', () => closeSheet(true));
-keptRow.addEventListener('click', event => {
-  const button = event.target.closest('button');
-  if (!button) return;
-  const kept = keptLooks();
-  if (button.id === 'kept-remove') {
-    if (!confirm(t('keptConfirm'))) return;
-    saveKeptLooks({ ...kept, looks: [] });
-    showKeptLooks();
-    return byId('look-done').focus();
-  }
-  const i = Number(button.dataset.kept), look = kept.looks[i];
-  if (!look) return;
-  kept.looks[i] = cleanLook(wearing());
-  saveKeptLooks(kept);
-  wear({ ...look, slot: savedLooks?.slot ?? 0, other: savedLooks?.other ?? null });
-});
-lookPanel.addEventListener('click', event => {
-  const choice = lookButtons.find(({ button }) => button === event.target.closest('button'));
-  if (!choice) return;
-  if (choice.part === 'pet') {
-    pickedPet = choice.value;
-    try { localStorage.setItem(petKey, pickedPet); } catch {}
-    render();
-    return showLookChoice();
-  }
-  const { part, value } = choice, slot = savedLooks?.slot ?? 0, other = savedLooks?.other ?? (slot ? seatDefaults[seat].look : presets.wander);
-  const look = wearing();
-  let next;
-  if (part === 'slot') next = value === slot ? { ...look, slot, other } : { ...other, slot: value, other: look };
-  else if (part === 'preset') next = { ...presets[value], slot, other };
-  else if (part === 'extras') next = { ...look, extras: extras.filter(name => look.extras.includes(name) !== (name === value)), slot, other };
-  else next = { ...look, [part]: value, slot, other };
-  wear(next);
-});
 function wear(next) {
-  savedLooks = next;
+  savedLooks = cleanSaved(next);
   myLook = cleanLook(savedLooks);
   try { localStorage.setItem(lookKey, JSON.stringify(savedLooks)); } catch {}
   pushLook(savedLooks);
   publish();
   render();
-  showLookChoice();
 }
 
 let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
@@ -2005,13 +1933,22 @@ function connect() {
       if (came) room.react(seat, 'surprised');
       if (came && stateFor(end, Date.now()) !== 'focus') sounds.alert('came');
       render();
+    } else if (message.type === 'set') {
+      // Chosen on the desktop program. Times are kept, so this page counts on from there.
+      const { status } = message, custom = cleanCustom(message.custom), unchanged = status === myStatus.kind && (status !== 'custom' || same(custom, myStatus.custom));
+      end = message.end;
+      if (!unchanged) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
+      try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
+      publish();
+      render();
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
     } else if (message.type === 'photos') {
       photos.load();
     } else if (message.type === 'react') {
-      const { kind } = message;
-      if (kind in held && seenKind() === 'focus' && seen('focus').later) hold(kind);
+      const { kind, mine } = message;
+      if (mine) playReaction(seat, kind); // sent from the desktop program
+      else if (kind in held && seenKind() === 'focus' && seen('focus').later) hold(kind);
       else playReaction(1 - seat, kind);
     }
   });
@@ -2033,6 +1970,7 @@ function connect() {
 start.addEventListener('click', () => {
   const now = Date.now();
   end = end > now ? now : now + duration;
+  choseAt = now;
   closeCard(false);
   publish();
   render();
@@ -2042,6 +1980,7 @@ start.addEventListener('click', () => {
 join.addEventListener('click', () => {
   if (!friend || friend.end <= Date.now()) return;
   end = friend.end;
+  choseAt = Date.now();
   publish();
   render();
 });
