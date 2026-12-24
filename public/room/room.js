@@ -355,12 +355,14 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       setTimeout(refresh, FEELING + 50);
     },
     // Someone taps the animal in this seat: it closes its eyes, and a heart comes up. name: see pets.js.
+    // False when there is none, or no 3D room to show it in.
     pet(index, name = 'happy') {
-      if (!live || !now?.seats[index].cat) return;
+      if (!live || !now?.seats[index].cat) return false;
       const still = !idles();
       live.play(index, name, still);
       if (still) setTimeout(() => { live?.play(index, ''); refresh(); }, FEELING);
       refresh();
+      return true;
     },
     // Someone goes somewhere because it was tapped. Each gives back how many milliseconds until it happens,
     // or null where people do not move or cannot do it now.

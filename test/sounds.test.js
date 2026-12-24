@@ -42,7 +42,7 @@ async function tap(page, kind) {
 const pause = (page, part) => page.locator(`[data-part=${part}] [data-do=pause]`);
 
 test('every sound has a file, and every name a text', async () => {
-  for (const file of [...Object.values(kinds).flat(), ...songs, 'end-bowl', 'back-bowl', 'wave-wood', 'heart-box', 'kit-props-shop-bell', 'steps-soft', 'sit-chair', 'drink-tea', 'drink-gulp', 'cook-pot', 'ear-page-turn', 'kit-click-rocker-soft']) {
+  for (const file of [...Object.values(kinds).flat(), ...songs, 'end-bowl', 'back-bowl', 'wave-wood', 'heart-box', 'kit-props-shop-bell', 'steps-soft', 'sit-chair', 'drink-tea', 'drink-gulp', 'cook-pot', 'ear-page-turn', 'kit-click-rocker-soft', 'clink-mugs']) {
     const response = await fetch(server.url + '/sounds/' + file + '.mp3');
     assert.equal(response.status, 200, file);
     assert.equal(response.headers.get('content-type'), 'audio/mpeg');
@@ -112,6 +112,25 @@ test('it is silent at first, and loads only what is turned on', async () => {
   await pause(page, 'room').click();
   await heard(page, 'fire-low');
   assert.ok(!page.heard.includes('song-chill'), 'the music stays paused');
+});
+
+test('a tap on the fire in the room lights its sound, and another puts it out', async () => {
+  const page = await enter(), fire = () => page.click('#hearth');
+  await fire();
+  await heard(page, 'fire-soft');
+  await openPanel(page, 'sound');
+  assert.equal(await pressed(page, 'fire'), 'true');
+  await pause(page, 'room').click();
+  await closePanel(page);
+  await fire(); // chosen but paused: it goes on
+  await openPanel(page, 'sound');
+  assert.equal(await pressed(page, 'fire'), 'true');
+  assert.ok(await page.isHidden('.sound-on.paused'));
+  await closePanel(page);
+  await fire();
+  await openPanel(page, 'sound');
+  assert.equal(await pressed(page, 'fire'), 'false');
+  assert.deepEqual(page.errors, []);
 });
 
 test('a mix is kept with one tap, played with another, and taken away again', async () => {

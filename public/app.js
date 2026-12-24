@@ -1534,7 +1534,9 @@ byId('hearth').addEventListener('click', () => {
     warmUntil = Date.now() + wait + 9000;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ react: 'warm' }));
   } else if (there) { warmUntil = 0; room.back(seat); }
-  if (wait === null || !burns) sounds.toggle('fire'); // the first tap lights the sound, the second puts it out
+  // The first tap lights the sound, the second puts it out. Lit again, a paused mix that already has the fire goes on.
+  if (!burns) sounds.adjust('fire', {});
+  else if (wait === null) sounds.toggle('fire');
 });
 
 function playReaction(index, kind) {
@@ -1548,6 +1550,7 @@ function playReaction(index, kind) {
   }
   room.react(index, kind === 'heart' ? 'heart' : 'wave');
   if (index !== seat) sounds.alert(kind === 'heart' ? 'heart' : 'wave');
+  if (kind === 'heart' && room.pet(index)) return; // an animal in the 3D room has its own heart
   const scene = seats[index].scene;
   const key = kind === 'heart' ? 'heart' : 'wave';
   delete scene.dataset[key];
