@@ -4,8 +4,17 @@ const WORDS_FOR = 5000, SMALL = 14;
 
 // An emoji drawn small and shown larger, so that it has pixels like the room.
 const drawn = new Map();
-function pixels(emoji) {
+export function pixels(emoji) {
   if (drawn.has(emoji)) return drawn.get(emoji);
+  if (emoji === '🐾') { // drawn here: a brown paw stands out on paper, and some devices have a blue one
+    const paw = Object.assign(document.createElement('canvas'), { width: SMALL, height: SMALL }), at = paw.getContext('2d');
+    for (const [colour, boxes] of [
+      ['#4a3240', [[3, 0, 4, 5], [7, 0, 4, 5], [0, 3, 4, 5], [10, 3, 4, 5], [3, 6, 8, 7], [2, 8, 10, 5]]],
+      ['#f0a48e', [[4, 1, 2, 3], [8, 1, 2, 3], [1, 4, 2, 3], [11, 4, 2, 3], [5, 7, 4, 2], [3, 9, 8, 3]]],
+    ]) { at.fillStyle = colour; for (const box of boxes) at.fillRect(...box); }
+    drawn.set(emoji, `url(${paw.toDataURL()})`);
+    return drawn.get(emoji);
+  }
   const [large, small] = [112, SMALL].map(size => Object.assign(document.createElement('canvas'), { width: size, height: size }).getContext('2d', { willReadFrequently: true }));
   large.font = '92px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
   large.textAlign = 'center';
@@ -51,11 +60,11 @@ export function createBubbles(stage, people) {
     one.el.hidden = !emoji;
   }
 
-  // Beside or above the head, never over something to tap, a person or the other bubble if there is another place.
+  // Beside or above the head, never over something to tap (the fire is large enough to spare a corner), a person or the other bubble if there is another place.
   function place() {
     if (bubbles.every(({ el }) => !el.offsetWidth)) return;
     const home = stage.getBoundingClientRect(), bodies = bubbles.map(({ hit }) => hit.getBoundingClientRect());
-    const taken = [...stage.querySelectorAll('[data-object], #photo-new, #ask-pair')].map(el => el.getBoundingClientRect()).filter(box => box.width);
+    const taken = [...stage.querySelectorAll('[data-object]:not([data-object=fire]), #photo-new, #ask-pair')].map(el => el.getBoundingClientRect()).filter(box => box.width);
     const placed = bubbles.map(({ person, el }) => ({ at: person.getBoundingClientRect(), w: el.offsetWidth, h: el.offsetHeight }));
     bubbles.forEach((one, i) => {
       const { at, w, h } = placed[i], body = bodies[i];

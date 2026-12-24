@@ -55,7 +55,7 @@ test('every sound has a file, and every name a text', async () => {
 });
 
 test('damaged or old choices never break the page', () => {
-  const fresh = { volume: { music: .7, room: .7 }, alerts: false, actions: false, song: null, order: 'all', calm: { on: [], level: {}, file: {} }, focus: null };
+  const fresh = { volume: { music: .7, room: .7 }, alerts: true, chosen: false, actions: false, song: null, order: 'all', calm: { on: [], level: {}, file: {} }, focus: null, breaks: false, small: false, every: 14, stop: 1 };
   for (const kept of [null, 'x', 7, [], { volume: 'loud', song: 'gone', calm: 3, focus: 'x' }]) {
     const { mixes, ...rest } = cleanSounds(kept);
     assert.deepEqual(rest, fresh);
@@ -65,6 +65,7 @@ test('damaged or old choices never break the page', () => {
   assert.deepEqual(cleanSounds({ mixes: [{ on: ['gone'] }, 7, { on: ['cat', 'gone'], level: { cat: 9 } }] }).mixes, [{ on: ['cat'], level: {}, file: {} }]);
   assert.deepEqual(cleanSounds({ volume: .3 }).volume, { music: .3, room: .3 }, 'one volume for both, from before');
   assert.deepEqual(cleanSounds({ volume: { music: 0, room: 2 } }).volume, { music: 0, room: .7 });
+  assert.deepEqual([{ alerts: false }, { alerts: false, chosen: true }, { alerts: true }].map(kept => cleanSounds(kept).alerts), [true, false, true], 'on until you turn it off');
   const kept = cleanSounds({ calm: { on: ['fire', 'gone'], level: { fire: 2, rain: .2 }, file: { fire: 'rain-soft', breeze: 'breeze-soft' } } });
   assert.deepEqual(kept.calm, { on: ['fire'], level: { rain: .2 }, file: { breeze: 'breeze-soft' } });
 });
@@ -252,12 +253,12 @@ test('the panel is names and switches, and the credits are in the settings', asy
   await openPanel(page, 'sound');
   assert.equal(await page.locator('#sounds p, #sounds a').count(), 0);
   await page.click('#sound-tab-more');
-  for (const what of ['alerts', 'actions']) {
+  for (const [what, first] of [['alerts', true], ['actions', false], ['breaks', false], ['small', false]]) {
     const button = page.locator(`[data-allow=${what}]`);
-    assert.equal(await button.getAttribute('aria-checked'), 'false');
+    assert.equal(await button.getAttribute('aria-checked'), String(first), what);
     await button.click();
-    assert.equal(await button.getAttribute('aria-checked'), 'true');
-    assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem('body-doubling:sounds'))[key], what), true);
+    assert.equal(await button.getAttribute('aria-checked'), String(!first), what);
+    assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem('body-doubling:sounds'))[key], what), !first);
   }
   await closePanel(page);
   await openPanel(page, 'settings');

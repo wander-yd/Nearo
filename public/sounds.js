@@ -1,5 +1,5 @@
 // Every sound in Nearo and what plays it. Each person picks for themselves: the
-// choices stay in this browser, and all of it is off until someone turns it on.
+// choices stay in this browser, and only the alerts are on until someone turns them off.
 const key = 'body-doubling:sounds', playingKey = 'body-doubling:sounds-playing', pairKey = 'body-doubling:sounds-together';
 
 // Seconds of the repeating part. A loop's file has .3 s to spare at both ends,
@@ -75,7 +75,9 @@ const cleanQuiet = kept => ({
 export function cleanSounds(kept) {
   return {
     volume: Object.fromEntries(parts.map(part => [part, [kept?.volume?.[part], kept?.volume].find(share) ?? .7])), // it was one number for both
-    alerts: kept?.alerts === true,
+    // On until someone turns it off. Off in choices from before that became so says nothing, so chosen tells them apart.
+    alerts: kept?.alerts !== false || kept.chosen !== true,
+    chosen: kept?.chosen === true,
     ...cleanQuiet(kept),
     actions: kept?.actions === true,
     song: songs.includes(kept?.song) || isOwn(kept?.song) ? kept.song : null,
@@ -449,6 +451,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     // which: 'alerts' or 'actions'. Turning one on lets you hear an example.
     allow(which) {
       set[which] = !set[which];
+      if (which === 'alerts') set.chosen = true;
       if (set[which]) which === 'alerts' ? play(alerts.wave, { part: 'alerts' }) : play(actions.page, { part: 'room' });
       keep();
       changed();

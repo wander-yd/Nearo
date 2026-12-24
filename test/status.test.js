@@ -118,7 +118,7 @@ test('the bubble shows the words for a moment, then its icon, and stays off the 
   await a.waitForTimeout(700); // the room moves back down
   const covered = await a.evaluate(at => {
     const box = document.querySelector(at).getBoundingClientRect();
-    return [...document.querySelectorAll('[data-object]')].map(el => [el.dataset.object, el.getBoundingClientRect()])
+    return [...document.querySelectorAll('[data-object]:not([data-object=fire])')].map(el => [el.dataset.object, el.getBoundingClientRect()])
       .filter(([, el]) => el.width && box.left < el.right && box.right > el.left && box.top < el.bottom && box.bottom > el.top).map(([name]) => name);
   }, bubble);
   assert.deepEqual(covered, []);
@@ -284,7 +284,7 @@ test('you dress the animal from its card, each keeps its own things, and all can
   const other = 1 - await mySeat(a), on = part => a.$$eval(`#look-panel [data-${part}][aria-pressed=true]`, (buttons, part) => buttons.map(button => button.dataset[part]), part);
   const saved = () => a.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:look')).pet);
   await a.click(`#seat${other}-scene .hit`);
-  await a.click('#pet-menu button');
+  await a.click('#pet-menu [data-open=look]');
   await a.waitForSelector('#look-panel [data-side=pet][aria-pressed=true]');
   assert.deepEqual(await on('pet'), ['cat']);
   await pickLook(a, 'coat', 'orange');
@@ -313,6 +313,33 @@ test('the animal picked before it could be dressed stays', async () => {
   await a.goto(server.url + roomPath());
   const other = 1 - await mySeat(a);
   await until(a, 'the capybara', i => document.getElementById('seat' + i + '-name').textContent === '水豚', other);
+});
+
+test('the cards: yours leaves the status to the bubble, the friend\'s shows it, the animal can be petted', async () => {
+  const path = roomPath(), a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  const mine = await mySeat(a), open = seat => a.click(`#seat${seat}-scene .hit`);
+  // What shows, not what is only read out.
+  const card = () => a.$$eval('.seat.open :is(strong, .status > span, .gone > span)', els => els.filter(el => el.offsetWidth > 1).map(el => el.dataset.emoji ?? el.textContent).filter(Boolean));
+  const bubble = seat => a.$eval(`#seat${seat}-scene .bubble`, el => getComputedStyle(el).visibility);
+  await pick(a, 'rest');
+  await pick(b, 'eat');
+  await statusIs(a, 1 - mine, '吃东西');
+  await open(mine);
+  assert.deepEqual(await card(), [], 'no name and no status');
+  assert.equal(await bubble(mine), 'visible');
+  assert.equal(await a.isVisible('.seat.open [data-open=status]'), false);
+  await open(1 - mine);
+  assert.ok((await card()).includes('吃东西'));
+  assert.equal(await bubble(1 - mine), 'hidden', 'the card takes the place of the bubble');
+  await b.close();
+  await until(a, 'the animal', seat => document.querySelector(`#seat${seat}-scene`).dataset.pet, 1 - mine);
+  await open(1 - mine);
+  await a.click('#pat');
+  assert.ok(await a.$eval(`#seat${1 - mine}-scene`, el => 'heart' in el.dataset));
+  assert.ok(await a.isVisible('#pat'), 'the card stays open');
 });
 
 test('a sip shows on both screens for a moment, then the status is back', async () => {
