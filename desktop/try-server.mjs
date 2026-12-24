@@ -52,7 +52,7 @@ const does = {
   pet: () => call('/api/me/look', { ...black, slot: 0, outfits: [black], pet: { animal: 'rabbit', styles: { rabbit: { coat: 'white', load: 'none', wear: ['crown', 'scarf'] } } } }, mine.token, 'PUT'),
   async paint(asked) { // another room on the site
     const page = new URL('./page/desk.js', import.meta.url), text = usual ??= readFileSync(page, 'utf8');
-    writeFileSync(page, asked.get('how') === 'broken' ? 'nothing();' : text + "document.documentElement.style.filter = 'hue-rotate(200deg)';\n");
+    writeFileSync(page, asked.get('how') === 'broken' ? 'nothing();\n' + text : text + "document.documentElement.style.filter = 'hue-rotate(200deg)';\n");
     server.kill(); await sleep(1500); await start();
   },
   async restart() { server.kill(); await sleep(1500); wanted = true; state.status = 'here'; heard = []; await start(); enter(); },

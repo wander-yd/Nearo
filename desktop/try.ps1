@@ -169,6 +169,8 @@ $blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' });
 [void](Friend 'paint?how=broken'); Start-Sleep 90; Picture 'brokenroom'; Write-Host "RESULT a room that doesn't work: '$((Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }))'"
 # ---- Nearo in a window of its own
 Hover; On-Card 24 28 end; Click; Start-Sleep 12; Picture 'site'
+Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|chrome|firefox)' } | ForEach-Object { Write-Host "BROWSER $($_.Name) $($_.CommandLine)" }
+Write-Host "RESULT opens links: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId)"
 Write-Host "RESULT windows of the browser: $((Get-Process msedge, chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }) -join ', ')"
 # ---- removing it, as from Windows' settings
 Start-Process $own '--remove'; Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 9
