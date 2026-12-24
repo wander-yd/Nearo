@@ -1,5 +1,5 @@
 import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
-import { createDay, totals } from '/day.js';
+import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
@@ -1818,12 +1818,17 @@ function describeDay(kind) {
 const dayPanel = byId('day-panel');
 function showFocused() {
   noteDay();
-  setText(byId('day-value'), elapsed(totals(day.today()).get('focus') ?? 0));
+  setText(byId('day-value'), elapsed(totals(since(day.recent(), midnight(Date.now()))).get('focus') ?? 0));
 }
+const dayViewKey = 'body-doubling:day-view';
+let dayView = null;
+try { dayView = localStorage.getItem(dayViewKey); } catch {}
 const dayWheel = createDayWheel(dayPanel, {
   t,
   language: () => languages[lang][1],
-  today: () => { noteDay(); return day.today(); },
+  recent: () => { noteDay(); return day.recent(); },
+  view: dayView,
+  onView: view => { try { localStorage.setItem(dayViewKey, view); } catch {} },
   describe: describeDay,
   length: ms => elapsed(ms) || t('dayUnderMinute'),
 });
