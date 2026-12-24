@@ -55,12 +55,12 @@ try {
   await sleep(1500);
   shot('0-app');
   shell(`appops set ${app} SYSTEM_ALERT_WINDOW allow`);
-  shell('input keyevent 3');
+  shell('uiautomator dump /sdcard/ui.xml');
+  const start = /text="Float"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(shell('cat /sdcard/ui.xml')).slice(1).map(Number);
+  await tap(Math.round((start[0] + start[2]) / 2), Math.round((start[1] + start[3]) / 2));
   shell('am start -W -a android.settings.SETTINGS'); // an app with a list behind the room
-  // The button does the same; the service is not open to other apps, so root starts it here.
-  adb('root'); await sleep(2000); adb('wait-for-device');
-  shell(`am start-foreground-service -n ${app}/.FloatService`);
-  await until('the room', () => room()?.shown);
+  try { await until('the room', () => room()?.shown); }
+  catch (error) { console.log(shell(`dumpsys activity services ${app}`), shell('dumpsys window windows | grep -A25 -i nearo | head -60')); throw error; }
   await sleep(1500);
 
   await part('floats over another app', async () => {
@@ -126,7 +126,9 @@ try {
     await sleep(1500);
     assert.doesNotMatch(shell('logcat -d'), /Untrusted touch/);
     console.log('behind:', before.trim(), '->', top().trim());
-    shell(`am start-foreground-service -n ${app}/.FloatService -a touch`);
+    // The notification's button; the service is not open to other apps, so root presses it here.
+    adb('root'); await sleep(2000); adb('wait-for-device');
+    console.log(shell(`am start-foreground-service -n ${app}/.FloatService -a touch`).trim());
     await until('touch again', () => room().touchable);
   });
   await part('stops while the screen is off', async () => {
@@ -164,6 +166,6 @@ try {
   console.log(error.stack);
   try { shot('failed'); } catch { /* the emulator is gone */ }
 }
-try { console.log(adb('logcat', '-d').split('\n').filter(line => /NearoFloat|AndroidRuntime|nearo.*(died|crash|Killing)/i.test(line)).slice(-60).join('\n')); } catch { /* the emulator is gone */ }
+try { console.log(adb('logcat', '-d').split('\n').filter(line => /NearoFloat|AndroidRuntime|nearo.*(died|crash|Killing|denied|not allowed|service)/i.test(line)).slice(-60).join('\n')); } catch { /* the emulator is gone */ }
 console.log(failures.length ? 'failed: ' + failures.join(', ') : 'all fine');
 process.exit(failures.length ? 1 : 0);
