@@ -40,6 +40,27 @@ test('the page and /api/version agree on the version', async () => {
   assert.ok(html.includes(`<meta name="nearo-version" content="${version}">`));
 });
 
+test('the site can be installed as an app', async () => {
+  const page = await browser.newPage();
+  await page.goto(server.url + '/');
+  const devtools = await page.context().newCDPSession(page);
+  const { data, errors } = await devtools.send('Page.getAppManifest');
+  assert.deepEqual(errors, []);
+  const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
+  // Incognito test windows can never install; anything else is a real problem.
+  assert.deepEqual(installabilityErrors.filter(error => error.errorId !== 'in-incognito'), []);
+  for (const { src, sizes } of JSON.parse(data).icons) {
+    const width = await page.evaluate(async src => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return image.naturalWidth;
+    }, src);
+    assert.equal(width + 'x' + width, sizes, src);
+  }
+  await page.close();
+});
+
 test('open pages pick up a deploy: idle rooms at once, focusing rooms after focus', async () => {
   const app = copyApp();
   let copy = await startServer({ dir: app.dir });

@@ -33,6 +33,9 @@ const sources = Object.entries({
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
+  // What a phone needs to install the site as an app.
+  '/app.webmanifest': ['app.webmanifest', 'application/manifest+json'],
+  ...Object.fromEntries(['icon-192', 'icon-512', 'apple-touch-icon'].map(name => ['/icons/' + name + '.png', ['icons/' + name + '.png', 'image/png']])),
   // The 3D library, straight from its package.
   '/vendor/three.module.js': ['../node_modules/three/build/three.module.js', 'text/javascript'],
   '/vendor/three.core.js': ['../node_modules/three/build/three.core.js', 'text/javascript'],
