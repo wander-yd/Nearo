@@ -88,11 +88,37 @@ export function burn(beat) {
   paint.beat.value = beat % 5040;
   flicker(beat);
 }
+// A point in the room, seen from someone's own root.
+function from(place, [x, y, z]) {
+  const c = Math.cos(place.turn), s = Math.sin(place.turn), dx = x - place.at[0], dz = z - place.at[2], { position: p } = place.who.root;
+  return [dx * c - dz * s - p.x, y - place.at[1] - p.y, dx * s + dz * c - p.z];
+}
+const middleOf = ({ at, turn, who }) => [at[0] + Math.sin(turn) * who.root.position.z, at[1] + who.root.position.y, at[2] + Math.cos(turn) * who.root.position.z];
+function mugsMeet(place, other) {
+  const [a, b] = [middleOf(place), middleOf(other)];
+  // a little nearer to whoever looks at the room, so two big heads do not hide it
+  return from(place, [(a[0] + b[0]) / 2 + Math.cos(seenFrom) * .55, (a[1] + b[1]) / 2 + 1.35, (a[2] + b[2]) / 2 + Math.sin(seenFrom) * .55]);
+}
+// The top of an animal's head, where a hand strokes it.
+const around3 = new T.Box3(), centre = new T.Vector3();
+function topOf(animal, place) {
+  if (!animal.who.head) return null;
+  if (!animal.top || animal.top.of !== animal.who) {
+    animal.spot.updateMatrixWorld(true);
+    around3.setFromObject(animal.who.head).getCenter(centre);
+    animal.top = { of: animal.who, at: [centre.x, Math.min(around3.max.y, centre.y + .42), centre.z] };
+  }
+  const [x, y, z] = animal.top.at;
+  const far = Math.hypot(place.at[0] - x, place.at[2] - z), near = k => (place.at[k] - animal.top.at[k]) / far * .08; // the side that is nearer to the hand
+  const { turn } = place, side = Math.cos(seenFrom) * Math.cos(turn) - Math.sin(seenFrom) * Math.sin(turn); // which hand is nearer to whoever looks
+  return [...from(place, [x + near(0) + Math.cos(seenFrom) * .15, y, z + near(2) + Math.sin(seenFrom) * .15]), Math.sign(side)];
+}
 // Moves everyone to second s. tick and few: see move() in people.js.
 // Gives back 2 while someone moves quickly, 1 when this moment should be seen, else 0.
 export function moveAll(s, tick = 0, few = false) {
   const together = ['sofaLeft', 'sofaRight'].every((name, i) => sitting[i].name === name && sitting[i].pose === 'rest');
-  return Math.max(...sitting.map(({ who, phase, rise, slow, at, turn }, i) => {
+  return Math.max(...sitting.map((place, i) => {
+    const { who, phase, rise, slow, at, turn } = place;
     if (!who) return 0;
     const other = sitting[1 - i];
     let glance = 0;
@@ -100,9 +126,14 @@ export function moveAll(s, tick = 0, few = false) {
       const away = Math.atan2(other.at[0] - at[0], other.at[2] - at[2]) - turn;
       glance = Math.max(-.38, Math.min(.38, (away - Math.round(away / TAU) * TAU) / 2));
     }
-    return who.move({ s, tick, few, together, glance, rise, phase: phase ?? (slow ? Math.min(1, (s + i * 10) % 24 / 4) : 0) });
+    // which way whoever looks at the room is, for the animals
+    const you = Math.PI / 2 - seenFrom - turn;
+    const meet = place.pose === 'toast' && other.who ? mugsMeet(place, other) : place.pose === 'pet' && other.who ? topOf(other, place) : null;
+    return who.move({ s, meet, you: you - Math.round(you / TAU) * TAU, tick, few, together, glance, rise, phase: phase ?? (slow ? Math.min(1, (s + i * 10) % 24 / 4) : 0) });
   }));
 }
+// Lets the animal in this seat do something now, see pets.js.
+export const play = (index, name, still) => sitting[index].who?.play?.(name, still);
 export function breathe(beat) { burn(beat); moveAll(beat / 4, beat); }
 // What everyone looks like now, to tell whether a new picture would differ.
 export const posture = () => sitting.map(({ who }) => {
@@ -177,11 +208,12 @@ function snap(place, unit) {
 }
 
 // ---- one picture. width and height are the space in room pixels.
-let level = 0;
+let level = 0, seenFrom = Math.PI / 4;
 export function draw({ angle, near, around, width, height, rough = false, shadows = true }) {
   const most = near || around ? [420, 320] : [SHEET.width, SHEET.height]; // no more than the room needs: every pixel costs work and memory
   const w = Math.max(2, Math.min(most[0], Math.floor(width))), h = Math.max(2, Math.min(most[1], Math.floor(height)));
   pixels.resize(w, h);
+  seenFrom = angle;
   const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around);
   toward.set(...t); right.set(...r); up.set(...u);
   view3.position.set(...target).addScaledVector(toward, 34.6);

@@ -7,17 +7,20 @@ const STRIDE = 2.1; // how far two steps go
 const RISE = 800; // milliseconds to get up or sit down
 const TURNING = .7; // how far before and after a corner they already turn
 export const DRINK = 4000;
+export const TOAST = 5400, PET = 4600; // milliseconds for clinking mugs and for petting the animal
+const onTheWay = carry => (carry === true ? 'carry' : carry || 'walk'); // carry: true for the bowl, 'bring' for a mug
 
 // Points on the floor and the free ways between them. Nothing stands on these lines.
 const points = {
   fireLeft: [2.8, 1.2], fireRight: [2.7, 3.95], table: [3.75, 4.6], shelf: [2.35, 7.95], // places to stand
+  bySofa: [5.6, 3.1], byPetSofa: [6.3, 3.2], byChairSide: [3.3, 4.7], byPetChair: [3.3, 5.2], // next to whoever sits there
   hearth: [3.6, 2.9], middle: [3.6, 5.6], corner: [3.3, 6.65], byChair: [3.1, 6.1], passage: [3, 7.7],
   sofaLeft: [5.15, 2.9], sofaRight: [7.25, 2.9], side: [7.6, 4.4], sideFront: [7.4, 6.2],
   deskLeft: [3.95, 6.75], deskRight: [6.05, 6.75], outLeft: [7.6, 5.9], outRight: [7.6, 7.6],
 };
 const ways = `fireLeft-hearth fireRight-hearth fireRight-middle hearth-table table-middle hearth-middle hearth-sofaLeft sofaLeft-sofaRight
   sofaRight-side side-outLeft outLeft-sideFront sideFront-outRight sideFront-deskRight deskRight-deskLeft deskLeft-corner corner-middle corner-byChair byChair-middle
-  byChair-passage passage-shelf`.split(/\s+/).map(way => way.split('-'));
+  byChair-passage passage-shelf sofaLeft-bySofa bySofa-sofaRight sofaLeft-byPetSofa byPetSofa-sofaRight middle-byChairSide middle-byPetChair`.split(/\s+/).map(way => way.split('-'));
 const front = { chair: 'byChair' }; // the point in front of a seat; the others have the seat's own name
 
 // Short visits for people who are just here. at: a point, turn: which way they face there.
@@ -75,7 +78,7 @@ function between(a, b, k) {
 // from: how far up they are already, 0 sitting to 1 standing.
 function rises(spot, up, carry, from = up ? 0 : 1) {
   const door = points[doorOf(spot)], seat = onSeat(spot), { turn, top } = spots[spot], to = up ? 1 : 0;
-  return { ms: RISE * Math.abs(to - from), seat: spot, pose: carry ? 'carry' : 'walk', walks: true, where: k => {
+  return { ms: RISE * Math.abs(to - from), seat: spot, pose: onTheWay(carry), walks: true, where: k => {
     const rise = from + (to - from) * k, out = soften(Math.min(1, Math.max(0, (rise - .3) / .7))); // first bow, then leave the seat
     return { at: [seat[0] + (door[0] - seat[0]) * out, (top - .8) * (1 - out), seat[1] + (door[1] - seat[1]) * out], turn, phase: 0, rise };
   } };
@@ -83,7 +86,7 @@ function rises(spot, up, carry, from = up ? 0 : 1) {
 // first and last: which way they face before and after it.
 function walk({ length, line }, carry, first, last) {
   const near = Math.min(TURNING, length / 2);
-  return { ms: length < .01 ? 0 : length / SPEED * 1000 + 200, pose: carry ? 'carry' : 'walk', walks: true, where: k => {
+  return { ms: length < .01 ? 0 : length / SPEED * 1000 + 200, pose: onTheWay(carry), walks: true, where: k => {
     const gone = length * (k * .7 + soften(k) * .3), at = along(line, gone); // a gentle start and stop
     const back = along(line, Math.max(0, gone - near)), ahead = along(line, Math.min(length, gone + near));
     let turn = Math.atan2(ahead[0] - back[0], ahead[1] - back[1]);
@@ -95,7 +98,8 @@ function walk({ length, line }, carry, first, last) {
 
 // One person's moves. Times are Date.now(), which every window shares.
 export function createWalker(index) {
-  let spot = null, pose = null, steps = [], began = 0, drank = -Infinity;
+  let spot = null, pose = null, steps = [], began = 0, drank = -Infinity, toasts = -Infinity;
+  const lasts = list => list.reduce((sum, step) => sum + step.ms, 0);
   const settled = () => ({ pose, where: { ...spots[spot] }, walks: false });
   function now(t) {
     let left = t - began;
@@ -134,19 +138,38 @@ export function createWalker(index) {
     },
     // A short visit and back. late: how long ago it should have begun.
     visit(name, t, late = 0) {
-      if (steps.length || !spot || standing(spot)) return false;
+      if (steps.length || !spot || standing(spot) || t < toasts + TOAST) return false;
       const { at, turn, ms } = visits[name], [x, y] = points[at], there = { at: [x, 0, y], turn };
       const home = doorOf(spot);
       start(t - late, [...leave(t, at, false, turn), { ms, pose: name, where: k => ({ ...there, phase: name === 'sip' ? k : undefined }) }, walk(route(points[at], [at], home), false, turn, spots[spot].turn), ...arrive(spot)]);
       return true;
     },
+    // Someone tapped something: goes to a point from wherever they are, does it, and goes back. after: does not begin before then.
+    // Gives back when they begin.
+    go(goal, turn, pose, ms, t, { carry, after = 0 } = {}) {
+      const [x, y] = points[goal], there = { at: [x, 0, y], turn }, door = doorOf(spot), way = leave(t, goal, carry, turn);
+      const waits = Math.max(0, after - t - lasts(way.filter(step => step.ms > 1)));
+      const list = [...way, { ms: waits, pose, where: () => ({ ...there, phase: 0 }) }, { ms, pose, where: k => ({ ...there, phase: k }) }];
+      const begins = t + lasts(list.filter(step => step.ms > 1)) - ms;
+      start(t, [...list, walk(route(points[goal], [goal], door), carry, turn, spots[spot].turn), ...arrive(spot, carry)]);
+      return begins;
+    },
+    // Back to their own spot from a walk or a visit. Gives back when they are there.
+    back(t) {
+      if (!steps.length || !now(t).where || !steps.length) return t;
+      start(t, [...leave(t, doorOf(spot), false, spots[spot].turn), ...arrive(spot)]);
+      return t + lasts(steps);
+    },
+    toast(t) { toasts = t; }, // raises a mug from where they sit
+    where: () => spot,
     drink(t) { drank = t; },
     settle() { steps = []; },
     leaveRoom() { spot = pose = null; steps = []; },
     busy: () => steps.length > 0,
     // { pose, where: { at: [x, height, y], turn, phase, rise }, walks }
     now(t) {
-      const found = now(t), k = (t - drank) / DRINK;
+      const found = now(t), k = (t - drank) / DRINK, clinks = (t - toasts) / TOAST;
+      if (!steps.length && clinks >= 0 && clinks < 1) return { pose: 'toast', where: { ...found.where, phase: clinks }, walks: false };
       if (steps.length || k < 0 || k >= 1) return found;
       return { pose: standing(spot) ? 'sip' : 'drink', where: { ...found.where, phase: k }, walks: false };
     },

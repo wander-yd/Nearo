@@ -60,7 +60,7 @@ export function createBubbles(stage, people) {
     one.el.hidden = !emoji;
   }
 
-  // Beside or above the head, never over something to tap (the fire is large enough to spare a corner), a person or the other bubble if there is another place.
+  // Beside or above the head, never (but for the large fire) over something to tap, a person or the other bubble if there is another place.
   function place() {
     if (bubbles.every(({ el }) => !el.offsetWidth)) return;
     const home = stage.getBoundingClientRect(), bodies = bubbles.map(({ hit }) => hit.getBoundingClientRect());
