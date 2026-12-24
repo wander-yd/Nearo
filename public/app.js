@@ -2,6 +2,7 @@ import { createRoom, modes, seats as seatDefaults } from '/room/room.js';
 import { createDay } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, tops } from '/looks.js';
+import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { cleanCustom, cleanStatus, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
@@ -1753,6 +1754,7 @@ function showSheet(name, from) {
   opener?.setAttribute('aria-expanded', 'true');
   if (openSheet === lookPanel) dress(true);
   if (openSheet === dayPanel) dayWheel.draw();
+  if (name === 'album') showAlbum();
   openSheet.focus({ preventScroll: true });
 }
 function closeSheet(refocus) {
@@ -1765,13 +1767,42 @@ function closeSheet(refocus) {
   if (refocus) opener?.focus({ preventScroll: true });
 }
 
+// ---- The album: a tap on the picture on the wall opens it, or asks for its link first.
+const albumLink = byId('album-link'), albumMessage = byId('album-message');
+function showAlbum() {
+  const link = album();
+  for (const el of [byId('album'), byId('album-open')]) {
+    if (link) el.href = link;
+    else el.removeAttribute('href');
+  }
+  byId('album-open').hidden = !link;
+  byId('album-remove').hidden = !link;
+  albumLink.value = link;
+  setText(albumMessage, '');
+}
+byId('album-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const link = cleanAlbum(albumLink.value);
+  if (!link) return setText(albumMessage, t('albumBad'));
+  keepAlbum(link);
+  showAlbum();
+  closeSheet(true);
+  showNotice('albumSaved');
+});
+byId('album-remove').addEventListener('click', () => {
+  keepAlbum('');
+  showAlbum();
+  albumLink.focus();
+});
+showAlbum();
+
 stage.addEventListener('pointerdown', event => { press = { x: event.clientX, y: event.clientY }; }, true);
 stage.addEventListener('click', event => {
   const slipped = event.detail && press && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 6;
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('[data-object]')) return; // things on the walls answer at once
+  if (!asleep || event.target.closest('button[data-object]')) return; // things on the walls answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);
@@ -1781,7 +1812,7 @@ stage.addEventListener('click', event => {
   if (target.closest('[data-close]')) return closeSheet(true);
   const button = target.closest('[data-open]');
   if (button) return openSheet === byId(button.dataset.open + '-panel') ? closeSheet(true) : showSheet(button.dataset.open, button);
-  if (!target.closest('button, .sheet, .seat, .bar')) rest();
+  if (!target.closest('button, a, .sheet, .seat, .bar')) rest();
 });
 stage.addEventListener('input', stir);
 // With a keyboard the buttons must be there to be reached.

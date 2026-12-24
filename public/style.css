@@ -38,7 +38,7 @@ a.muted { padding: 10px; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
 h1 { font-size: clamp(1.4rem, 5vw, 2.3rem); margin: 0; letter-spacing: .08em; }
 button { font: inherit; border: 0; border-radius: 12px; padding: 12px 19px; cursor: pointer; min-height: 44px; }
-button:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-offset: 4px; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #ffda99; outline-offset: 4px; }
 .subtle { background: #302821; color: #f5e8d5; font-size: .85rem; }
 button.small { min-height: 36px; padding: 6px 12px; font-size: .8rem; }
 .primary { background: #ebc28b; color: #251b15; font-weight: 700; }
@@ -117,6 +117,9 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .field span { font-size: .95rem; color: #c9b8a7; }
 .field + .grid { margin-top: 12px; }
 #link { margin-top: 10px; }
+.sheet a.button:not([hidden]) { display: grid; place-items: center; min-height: 44px; margin: 0 0 14px; border-radius: 12px; text-decoration: none; }
+#album-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
+#album-message:not(:empty) { color: #ffb59e; }
 #own-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 #own-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
 .own-row { display: flex; gap: 6px; }
@@ -252,10 +255,12 @@ body.mini { display: block; padding: 0; min-height: 0; }
 .look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
 
 /* Things on the walls that can be tapped, and the wheel of your day behind the clock. */
-[data-object] { position: absolute; transform: translate(-50%, -50%); min-height: 0; padding: 0; background: none; }
+[data-object] { position: absolute; transform: translate(-50%, -50%); min-width: 44px; min-height: 44px; padding: 0; background: none; border-radius: 6px; -webkit-touch-callout: none; }
 [data-object].round { border-radius: 50%; }
 [data-object]:hover { background: #ffda9926; }
 [data-object][hidden] { display: none; }
+/* The picture of you two: a link once the album is known, before that a button that asks for it. */
+a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
 .day-wheel svg { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
 .day-wheel text { fill: #f5e8d5; pointer-events: none; }
 .day-face { fill: #171428; }
