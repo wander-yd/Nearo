@@ -112,7 +112,10 @@ On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; On-Panel 70 204;
 Write-Host "RESULT opacity and the whole cabin: panel open $open, $(Settings)"; Picture 'panelcabin'
 On-Panel 140 260; Click; On-Panel 230 260; Click; $open = Panel; Picture 'panelon'
 Write-Host "RESULT locked and through: panel open $open, $(Settings)"
-On-Panel 250 318; Click; Picture 'panelmore'; [void](Panel); On-Panel 100 79; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 117; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 117; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
+[void](Panel); $t = $q.T; On-Panel 250 318; $since = [Diagnostics.Stopwatch]::StartNew(); [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0)
+do { Start-Sleep -Milliseconds 20; [void](Panel) } while ($q.T -eq $t -and $since.ElapsedMilliseconds -lt 10000)
+Write-Host "RESULT the page behind the dots took $($since.ElapsedMilliseconds) ms"
+Start-Sleep 1; Picture 'panelmore'; On-Panel 100 79; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 117; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 117; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $still = Panel; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $open = Panel
 Write-Host "RESULT Esc goes back, then closes: $still, $open"; Picture 'through'
 Room; $plain_ = Under $midX $low; [Win]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 300; $ctrl = Under $midX $low; RightClick; [Win]::keybd_event(17, 0, 2, 0); $open = Panel
