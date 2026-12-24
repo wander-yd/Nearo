@@ -81,8 +81,12 @@ try {
     await tap(...middle(room()));
     assert.equal(windows().length, 2);
     shot('2-card');
-    await tap(20, 60);
+    await tap(20, 400);
     assert.equal(windows().length, 1);
+    await tap(...middle(room()));
+    assert.equal(windows().length, 2);
+    await tap(...middle(room()));
+    assert.equal(windows().length, 1, 'a second tap on the room closes it too');
   });
   await part('looks, statuses, turning', async () => {
     await tap(...middle(room()));
@@ -143,18 +147,17 @@ try {
   });
   await part('memory in power saving', async () => { console.log(/TOTAL PSS:.*/.exec(shell(`dumpsys meminfo ${app}`))?.[0]); });
 
-  // The emulator has no graphics chip, so this only shows that the page starts and is see-through.
-  await part('live 3D starts, or falls back to the pictures', async () => {
+  // The emulator dies drawing 3D, so the debug build's page has none: this shows that the
+  // see-through page opens and the pictures take over. The 3D itself needs a real phone.
+  await part('live 3D gives way to the pictures where there is none', async () => {
     shell('logcat -c');
     await tap(...middle(room()));
     await press('Live 3D');
     const said = await until('an answer', () => /NearoFloat: (drawn|no3d|gone)/.exec(shell('logcat -d'))?.[1], 90_000);
-    console.log('live 3D:', said);
-    await sleep(2500);
-    shot('5-live');
-    await tap(20, 60);
-    shot('5-live-alone');
-    console.log(/TOTAL PSS:.*/.exec(shell(`dumpsys meminfo ${app}`))?.[0]);
+    assert.equal(said, 'no3d');
+    await until('power saving', () => /name="saver" value="true"/.test(settings()));
+    await tap(20, 400);
+    shot('5-no3d');
   });
   await part('dropping it on the ✕ closes it', async () => {
     const [x, y] = middle(room()), to = [270, Math.round(1204 - 110 * 220 / 160)];

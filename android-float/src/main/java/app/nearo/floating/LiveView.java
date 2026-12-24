@@ -1,7 +1,10 @@
 package app.nearo.floating;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.util.Log;
@@ -15,6 +18,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Map;
 
 /** Live 3D: Nearo's own room in a see-through web view. The page comes with the app; nothing is loaded from the network. */
@@ -44,7 +48,12 @@ class LiveView extends WebView {
         String path = String.valueOf(uri.getPath());
         if (uri.toString().startsWith(SITE + "/") && !path.contains("..")) {
           try {
-            return new WebResourceResponse(path.endsWith(".js") ? "text/javascript" : "text/html", "utf-8", context.getAssets().open("page" + path));
+            InputStream file = context.getAssets().open("page" + path);
+            // The emulator dies drawing 3D, so the debug build it checks gets a room without.
+            if (path.equals("/index.html") && (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+              file = new ByteArrayInputStream(new String(file.readAllBytes(), UTF_8).replace("roomForce = 'live'", "roomForce = 'pictures'").getBytes(UTF_8));
+            }
+            return new WebResourceResponse(path.endsWith(".js") ? "text/javascript" : "text/html", "utf-8", file);
           } catch (IOException missing) { /* answered below */ }
         }
         return new WebResourceResponse("text/plain", "utf-8", 404, "Not here", Map.of(), new ByteArrayInputStream(new byte[0]));

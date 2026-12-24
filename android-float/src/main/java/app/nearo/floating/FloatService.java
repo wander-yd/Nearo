@@ -21,6 +21,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
@@ -56,6 +57,7 @@ public class FloatService extends Service {
   private SheetView sheet;
   private LiveView live;
   private Card card;
+  private long cardClosed;
   private View bin;
   private String time = "";
   private boolean asleep;
@@ -299,8 +301,7 @@ public class FloatService extends Service {
           float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
           if (!moved && Math.hypot(dx, dy) < slop) return true;
           if (!moved) { moved = true; closeCard(); showBin(true); }
-          x = startX + Math.round(dx); y = startY + Math.round(dy);
-          apply();
+          follow(event);
           bin.setScaleX(overBin(event) ? 1.25f : 1);
           bin.setScaleY(overBin(event) ? 1.25f : 1);
         }
@@ -309,14 +310,23 @@ public class FloatService extends Service {
           showBin(false);
           if (drop) { stopSelf(); return true; }
           if (moved || pinching) {
+            if (!pinching && event.getActionMasked() == MotionEvent.ACTION_UP) follow(event); // a quick flick ends past its last move
             keepOnScreen();
             apply();
             prefs.edit().putInt("x", x).putInt("y", y).putInt("size", size).apply();
-          } else if (event.getActionMasked() == MotionEvent.ACTION_UP) performClick();
+          } else if (event.getActionMasked() == MotionEvent.ACTION_UP && (card != null || cardClosed < event.getDownTime())) {
+            performClick(); // unless this same tap, outside the card, has just closed it
+          }
         }
         default -> { }
       }
       return true;
+    }
+
+    private void follow(MotionEvent event) {
+      x = startX + Math.round(event.getRawX() - downX);
+      y = startY + Math.round(event.getRawY() - downY);
+      apply();
     }
 
     @Override public boolean performClick() {
@@ -371,7 +381,7 @@ public class FloatService extends Service {
   }
 
   private void closeCard() {
-    if (card != null) manager.removeView(card);
+    if (card != null) { manager.removeView(card); cardClosed = SystemClock.uptimeMillis(); }
     card = null;
   }
 
