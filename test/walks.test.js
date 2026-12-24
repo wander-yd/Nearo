@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createWalker, strollAt, visits } from '../public/room/walks.js';
 import { spots, spotFor } from '../public/room/places.js';
 
-const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook'];
+const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out'];
 // What stands on the floor: [left, top, right, bottom].
 const furniture = {
   chair: [.35, 4.8, 2.5, 7.35], table: [4.5, 3.55, 6.9, 5.15], sofa: [3.95, .2, 8.45, 2.3], fire: [0, .8, 1.8, 4.4],

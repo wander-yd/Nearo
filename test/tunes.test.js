@@ -15,7 +15,7 @@ before(async () => {
     const url = new URL(request.url, 'http://localhost'), tag = url.searchParams.get('tags');
     asked.push(url);
     const results = url.pathname.endsWith('/similar/') ? [song(91, 'Alike')]
-      : tag === 'rock' ? [song(1, 'One <b>'), song(2, 'Two'), song(3, 'Three'), song(4, 'Elsewhere', { audio: 'https://evil.example/a.mp3' }), song('x', 'No number')] : tag === 'lofi' ? [song(7, 'Seven')] : url.searchParams.get('search') === '初音 miku' ? [song(8, 'Found')] : [];
+      : tag === 'rock' ? [song(1, 'One <b>'), song(2, 'Two'), song(3, 'Three'), song(4, 'Elsewhere', { audio: 'https://evil.example/a.mp3' }), song('x', 'No number')] : tag === 'lofi' ? [song(7, 'Seven')] : url.searchParams.get('search') === '初音 miku' ? [song(8, 'Found')] : url.searchParams.get('search') === 'vocaloid' ? Array.from({ length: 9 }, (_, i) => song(50 + i, 'Voice ' + i)) : [];
     response.end(JSON.stringify({ headers: { status: 'success' }, results }));
   }).listen(0);
   await new Promise(resolve => jamendo.once('listening', resolve));
@@ -56,6 +56,7 @@ test('only known lists and songs count', async () => {
   assert.deepEqual(lists[0], lists[1]);
   assert.deepEqual(lists[0].songs.map(({ id }) => id).sort(), ['1', '2', '3'], 'songs from anywhere else are left out');
   assert.equal(asked.filter(url => url.searchParams.get('tags') === 'rock').length, 1, 'asked once');
+  assert.equal(asked.filter(url => url.searchParams.get('search') === 'rock').length, 1, 'few have the tag, so the word is looked for as well');
   assert.equal(asked.find(url => url.searchParams.get('tags') === 'rock').searchParams.get('vocalinstrumental'), 'instrumental');
 });
 
@@ -122,9 +123,12 @@ test('every style is one tap further, and a search becomes a station', async () 
   await page.screenshot({ path: join(output, 'tunes-every.png') });
   assert.equal(await page.locator('.tune-groups [data-style]').count(), styles.length);
   assert.ok(!(await page.locator('.tune-groups').textContent()).includes('sound'), 'every one has a name');
-  await page.click('.tune-groups [data-style=vocaloid]');
-  await until(page, 'nothing there', () => document.querySelector('.song-list p'));
-  assert.equal(asked.at(-1).searchParams.get('vocalinstrumental'), null, 'sung or not');
+  await page.click('.tune-groups [data-style=vocaloid]:visible');
+  await page.click('[data-do=every]');
+  assert.equal(await page.isVisible('.tune-groups [data-style=vtuber]'), false, 'too few songs');
+  await page.click('[data-do=every]');
+  await until(page, 'its songs', () => document.querySelectorAll('.song-list [data-pick]').length === 9);
+  assert.equal(asked.findLast(url => url.searchParams.get('tags') === 'vocaloid').searchParams.get('vocalinstrumental'), null, 'sung or not');
   assert.equal(await page.getAttribute('.song-styles [data-style=vocaloid]', 'aria-pressed'), 'true');
   await page.click('[data-do=search]');
   await page.fill('.tune-search input', ' 初音  Miku ');

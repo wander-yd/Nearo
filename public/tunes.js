@@ -10,7 +10,7 @@ export const groups = {
   japan: ['jpop', 'vocaloid', 'anime', 'vtuber'],
 };
 export const styles = Object.values(groups).flat();
-export const tags = { guitar: 'acousticguitar', bossanova: 'bossanova', postrock: 'postrock' };
+const tags = { guitar: 'acousticguitar' };
 // Mostly sung: these come as they are. The others come without singing, and with it as rock-sung.
 export const mixed = new Set([...groups.song.slice(0, 6), ...groups.japan, 'hiphop']);
 // The lists there are: a style, the same with singing, songs like the one with that number (like-123),
@@ -27,6 +27,33 @@ const shape = new RegExp(`^jam:(${lists})/\\d{1,12}$`);
 export const isTune = song => typeof song === 'string' && isList(shape.exec(song)?.[1]);
 export const styleOf = song => shape.exec(song)?.[1] ?? null;
 export const numberOf = song => song.slice(song.indexOf('/') + 1);
+
+// A list, best known first. ask(question) puts a question to Jamendo and gives its answer. Used by the server.
+export async function gather(list, ask) {
+  const words = wordsOf(list), [name, more] = list.split('-'), found = new Map();
+  const add = async (what, options) => {
+    const { headers, results } = await ask(what + '?' + new URLSearchParams({ format: 'json', limit: 100, audioformat: 'mp32', ...options }));
+    if (headers?.status !== 'success') throw new Error(headers?.error_message);
+    for (const song of results) {
+      if (!/^\d{1,12}$/.test(song.id) || !(song.duration > 0) || !theirs(song.audio)) continue;
+      found.set(String(song.id), { id: String(song.id), name: String(song.name), artist: String(song.artist_name), seconds: Number(song.duration), audio: song.audio, page: theirs(song.shareurl) ? song.shareurl : 'https://www.jamendo.com/track/' + song.id });
+    }
+  };
+  if (name === 'like') await add('tracks/similar/', { id: more });
+  else if (words !== null) await add('tracks/', { search: words, durationbetween: '60_900' });
+  else {
+    const sung = more ? { vocalinstrumental: 'vocal' } : mixed.has(name) ? {} : { vocalinstrumental: 'instrumental' };
+    const options = { ...sung, order: 'popularity_total', durationbetween: '60_600' }, few = groups.japan.includes(name);
+    await add('tracks/', { tags: tags[name] ?? name, ...options, ...(!few && { groupby: 'artist_id' }) }); // one song by each artist
+    // Not many have the tag: look for the word too.
+    if (found.size < 30) await add('tracks/', { search: name, ...sung, durationbetween: '60_600' });
+  }
+  return [...found.values()];
+}
+const theirs = address => {
+  const { protocol, hostname } = URL.canParse(address) ? new URL(address) : {};
+  return protocol === 'https:' && /(^|\.)jamendo\.com$/.test(hostname);
+};
 
 // changed: called when a list has come in.
 export function createTunes(changed = () => {}) {
@@ -53,6 +80,8 @@ export function createTunes(changed = () => {}) {
     allow() { on = true; changed(); },
     list, load, find,
     came: style => had.has(style),
+    // Of some styles Jamendo may have next to nothing: these show once there is enough to listen to.
+    enough: style => !groups.japan.includes(style) || list(style).length >= 8,
     // The song with its address, or an error.
     async get(song) {
       await load(styleOf(song));

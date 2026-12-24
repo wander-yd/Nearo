@@ -233,6 +233,9 @@ export function mountSoundPanel(box, sounds, mine, tunes, pals, t, failed) {
       ...now.stations.map(name => make('button', { 'data-style': name }, listText(name))),
     ]);
     for (const button of all('[data-style]')) press(button, button.dataset.style === plain(style));
+    if (shows === 'every') for (const name of groups.japan) if (!tunes.came(name)) tunes.load(name).catch(() => {});
+    for (const button of all('.tune-groups [data-style]')) button.hidden = !tunes.enough(button.dataset.style);
+    for (const title of all('.tune-groups h3')) title.hidden = !title.nextElementSibling.querySelector('button:not([hidden])');
     for (const button of all('[data-tape]')) {
       const { tape: name } = button.dataset, words = name === 'folder' ? folder ?? t('soundAddFolder') : name === 'jam' ? 'Jamendo' : t(name === 'mine' ? 'soundMine' : 'soundLofi');
       if (button.lastChild.textContent !== words) button.lastChild.textContent = words;

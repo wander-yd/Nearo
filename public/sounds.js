@@ -1,5 +1,5 @@
 // Every sound in Nearo and what plays it. Each person picks for themselves: the
-// choices stay in this browser, and all of it is off until someone turns it on.
+// choices stay in this browser, and only the alerts are on until someone turns them off.
 const key = 'body-doubling:sounds', playingKey = 'body-doubling:sounds-playing', pairKey = 'body-doubling:sounds-together';
 
 const firstStations = ['lofi', 'chillhop', 'jazz', 'piano', 'rock', 'metal'], mostStations = 10;
@@ -78,7 +78,9 @@ const cleanQuiet = kept => ({
 export function cleanSounds(kept) {
   return {
     volume: Object.fromEntries(parts.map(part => [part, [kept?.volume?.[part], kept?.volume].find(share) ?? .7])), // it was one number for both
-    alerts: kept?.alerts === true,
+    // On until someone turns it off. Off in choices from before that became so says nothing, so chosen tells them apart.
+    alerts: kept?.alerts !== false || kept.chosen !== true,
+    chosen: kept?.chosen === true,
     ...cleanQuiet(kept),
     stations: [...new Set(Array.isArray(kept?.stations) ? kept.stations.filter(isList) : firstStations)].slice(0, mostStations),
     ...Object.fromEntries(['liked', 'never'].map(name => [name, (Array.isArray(kept?.[name]) ? kept[name] : []).filter(id => /^\d{1,12}$/.test(id)).slice(0, 500)])), // songs from Jamendo, by number
@@ -546,6 +548,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     // which: 'alerts' or 'actions'. Turning one on lets you hear an example.
     allow(which) {
       set[which] = !set[which];
+      if (which === 'alerts') set.chosen = true;
       if (set[which]) which === 'alerts' ? play(alerts.wave, { part: 'alerts' }) : play(actions.page, { part: 'room' });
       keep();
       changed();

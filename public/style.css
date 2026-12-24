@@ -365,6 +365,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sheet .tunes [aria-pressed=true], .sheet .tune-groups [aria-pressed=true] { background: #ebc28b; color: #251b15; }
 #sounds .tune-search input { width: 100%; min-height: 44px; margin-top: 12px; padding: 0 16px; border: 1px solid #6d5947; border-radius: 22px; background: #251b15; color: inherit; font: inherit; }
 .tune-groups h3 { margin: 14px 0 8px; color: #cbb8a2; font-size: .8125rem; font-weight: 400; }
+.sheet .tune-groups [hidden] { display: none; }
 .tune-groups div { display: flex; flex-wrap: wrap; gap: 8px; }
 .song-list p { margin: 0; padding: 14px; color: #cbb8a2; }
 #sounds .tunes svg { display: block; width: 20px; height: 20px; margin: auto; }

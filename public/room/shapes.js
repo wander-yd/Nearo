@@ -151,6 +151,13 @@ export function joinStill(root) {
   join(all, root, mesh => mesh.matrixWorld);
 }
 
+// A box with round corners: pillows, bodies, bread.
+export const brick = (x, y, z, square = .62) => {
+  const g = new T.IcosahedronGeometry(1, 3), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...[p.getX(i) , p.getY(i), p.getZ(i)].map((v, k) => Math.sign(v) * Math.abs(v) ** square * [x, y, z][k]));
+  return g;
+};
+
 // A person or cat keeps its joints: only the meshes on the same joint are joined.
 export function joinParts(root) {
   const joints = [];

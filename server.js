@@ -10,7 +10,7 @@ import { cleanJpeg } from './jpeg.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
-import { groups, isList, mixed, tags, wordsOf } from './public/tunes.js';
+import { gather, isList } from './public/tunes.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
 
@@ -702,28 +702,19 @@ function tunesOf(style) {
   tuneLists.set(style, entry);
   return entry.songs;
 }
-const japan = new Set(groups.japan); // few of these, so several by one artist are welcome
 let tunesAsked = { day: 0, times: 0 };
 async function askTunes(style) {
-  // Jamendo allows 35,000 questions a month, for everyone together.
-  const today = Math.floor(Date.now() / 86_400_000);
-  if (tunesAsked.day !== today) tunesAsked = { day: today, times: 0 };
-  if (++tunesAsked.times > 1000) throw new Error('enough for today');
-  const [name, more] = style.split('-'), like = name === 'like', words = wordsOf(style);
-  const url = new URL((process.env.JAMENDO_URL || 'https://api.jamendo.com/v3.0/') + (like ? 'tracks/similar/' : 'tracks/'));
-  url.search = new URLSearchParams({ client_id: process.env.JAMENDO_ID, format: 'json', limit: 100, audioformat: 'mp32', ...(like ? { id: more } : words ? { search: words, durationbetween: '60_900' } : {
-    tags: tags[name] ?? name, order: 'popularity_total', durationbetween: '60_600', ...(!japan.has(name) && { groupby: 'artist_id' }),
-    ...(more ? { vocalinstrumental: 'vocal' } : !mixed.has(name) && { vocalinstrumental: 'instrumental' }),
-  }) });
-  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-  const { headers, results } = await response.json();
-  if (headers?.status !== 'success') throw new Error(headers?.error_message);
-  const theirs = address => { const { protocol, hostname } = URL.parse(address) ?? {}; return protocol === 'https:' && /(^|\.)jamendo\.com$/.test(hostname); };
-  const songs = results.filter(song => /^\d{1,12}$/.test(song.id) && song.duration > 0 && theirs(song.audio))
-    .map(song => ({ id: String(song.id), name: String(song.name), artist: String(song.artist_name), seconds: Number(song.duration), audio: song.audio, page: theirs(song.shareurl) ? song.shareurl : 'https://www.jamendo.com/track/' + song.id }));
-  if (like || words) return songs; // the best first
+  const day = Math.floor(Date.now() / 86_400_000);
+  const songs = await gather(style, async question => {
+    // Jamendo allows 35,000 questions a month, for everyone together.
+    if (tunesAsked.day !== day) tunesAsked = { day, times: 0 };
+    if (++tunesAsked.times > 1000) throw new Error('enough for today');
+    const url = (process.env.JAMENDO_URL || 'https://api.jamendo.com/v3.0/') + question + '&client_id=' + encodeURIComponent(process.env.JAMENDO_ID);
+    return (await fetch(url, { signal: AbortSignal.timeout(10_000) })).json();
+  });
+  if (/^(like|find)-/.test(style)) return songs; // the best first
   // Another order each day, so it does not always start with the same ones.
-  const day = Math.floor(Date.now() / 86_400_000), place = new Map(songs.map(({ id }) => [id, createHash('sha256').update(day + id).digest('hex')]));
+  const place = new Map(songs.map(({ id }) => [id, createHash('sha256').update(day + id).digest('hex')]));
   return songs.sort((a, b) => (place.get(a.id) < place.get(b.id) ? -1 : 1));
 }
 
