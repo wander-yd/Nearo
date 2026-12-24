@@ -282,7 +282,7 @@ export const strings = {
     showRoom: 'Show room',
     later: 'replies later', waitsForFriend: 'They will see it after their focus',
     held: (waves, hearts) => 'While you focused, your friend sent ' + [waves && waves + ' 👋', hearts && hearts + ' ❤️'].filter(Boolean).join(' and '),
-    airLight: 'Lamp', airWeather: 'Weather', airClear: 'Clear', airRain: 'Rain', airSnow: 'Snow', airAuto: 'Auto', airDay: 'Day', airEvening: 'Evening', airNight: 'Night', airRadio: 'Radio', radioTapes: 'Tapes', radioBoombox: 'Boombox', radioWooden: 'Wooden', clockShown: 'Clock', onlyStatus: 'Status only',
+    airLight: 'Lamp', airWeather: 'Weather', airClear: 'Clear', airRain: 'Rain', airSnow: 'Snow', airAuto: 'Auto', airDay: 'Day', airEvening: 'Evening', airNight: 'Night', airRadio: 'Radio', radioTapes: 'Tapes', radioBoombox: 'Stereo', radioWooden: 'Wooden', clockShown: 'Clock', onlyStatus: 'Status only',
     tapHint: 'Tap to show the buttons',
     sound: 'Sound', soundRoom: 'Surroundings', soundSongs: 'Music',
     soundAlerts: 'Alerts', soundActions: 'Small actions',
