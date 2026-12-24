@@ -66,6 +66,9 @@
       <svg class="hills" viewBox="0 0 400 112" preserveAspectRatio="none" aria-hidden="true"><path d="M0 60l14-34 14 34 10-20 12 24 16-40 16 40 14-16 60 8 80-6 66 6 14-30 14 30 12-46 18 46 14-22 12 24 14-34 10 24v78H0z"/><path class="snow" d="M0 78q90-24 190-4t210-10v48H0z"/></svg>
       <section id="scene" class="scene-wrap" aria-label="双人房间" data-i18n-label="roomAria">
         <canvas width="1" height="1" aria-hidden="true"></canvas>
+        <button class="round" data-object="clock" data-open="day" aria-label="今天的时间" data-i18n-label="day" hidden></button>
+        <button id="album-first" data-object="album" data-open="album" aria-label="相册" data-i18n-label="album" aria-controls="album-panel" aria-expanded="false" hidden></button>
+        <a id="album" data-object="album" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="打开相册" data-i18n-label="albumOpen" hidden></a>
         <div id="seat0-scene" class="person"><button class="hit" aria-expanded="false"></button><span class="bubble" aria-hidden="true"><span class="bubble-name" translate="no"></span> <span class="bubble-emoji"></span><span class="bubble-words" translate="no"></span><span class="bubble-later" data-i18n="later" hidden></span></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
         <div id="seat1-scene" class="person"><button class="hit" aria-expanded="false"></button><span class="bubble" aria-hidden="true"><span class="bubble-name" translate="no"></span> <span class="bubble-emoji"></span><span class="bubble-words" translate="no"></span><span class="bubble-later" data-i18n="later" hidden></span></span><span class="wave-hand" aria-hidden="true">👋</span><span class="heart" aria-hidden="true">❤️</span></div>
       </section>
@@ -117,12 +120,30 @@
         <div class="langs" role="group" aria-label="语言" data-i18n-label="language" translate="no"></div>
         <label class="field"><span data-i18n="myName">你的名字</span><input id="my-name" translate="no" maxlength="20" autocomplete="off"></label>
         <label class="field"><span data-i18n="roomName">房间名字</span><input id="room-name" translate="no" maxlength="30" autocomplete="off"></label>
-        <div class="grid"><button id="invite" class="subtle"><span data-i18n="invite">复制我的链接</span></button><button id="look" class="subtle" data-open="look"><span data-i18n="myLook">我的形象</span></button><button id="my-rooms" class="subtle"><span data-i18n="myRooms">我的房间</span></button><button id="signins" class="subtle" data-open="account" hidden><span data-i18n="signIns">登录方式</span></button><button id="pip" class="subtle" hidden><span data-i18n="pip">小窗</span></button></div>
+        <div class="grid"><button id="invite" class="subtle"><span data-i18n="invite">复制我的链接</span></button><button id="day" class="subtle" data-open="day"><span data-i18n="day">今天的时间</span></button><button id="album-entry" class="subtle" data-open="album"><span data-i18n="album">相册</span></button><button id="look" class="subtle" data-open="look"><span data-i18n="myLook">我的形象</span></button><button id="my-rooms" class="subtle"><span data-i18n="myRooms">我的房间</span></button><button id="signins" class="subtle" data-open="account" hidden><span data-i18n="signIns">登录方式</span></button><button id="pip" class="subtle" hidden><span data-i18n="pip">小窗</span></button></div>
         <input id="link" class="link" type="url" aria-label="你的链接" data-i18n-label="linkLabel" readonly hidden>
         <h3 data-i18n="turnAria">怎么转</h3>
         <div class="thirds" role="group" aria-label="怎么转" data-i18n-label="turnAria"><button class="subtle" data-turn="step" data-i18n="turnStep">一格一格转</button><button class="subtle" data-turn="smooth" data-i18n="turnSmooth">顺滑地转</button><button class="subtle" data-turn="four" data-i18n="turnFour">四个方向</button></div>
         <button id="saving" class="subtle wide" aria-pressed="false" data-i18n="saving">省电模式</button>
         <p class="muted" data-i18n="savingHint">省电模式：房间平时静止，有变化才更新。</p>
+      </section>
+      <section id="day-panel" class="sheet day" tabindex="-1" aria-label="今天的时间" data-i18n-label="day" hidden>
+        <div class="sheet-head"><h2 class="day-title"></h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <div class="day-wheel"></div>
+        <p class="muted day-empty"></p>
+        <ul class="day-list"></ul>
+        <p class="muted" data-i18n="dayNote">只有你看得到，只记在这台设备上。</p>
+      </section>
+      <section id="album-panel" class="sheet" tabindex="-1" aria-label="相册" data-i18n-label="album" hidden>
+        <div class="sheet-head"><h2 data-i18n="album">相册</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>
+        <a id="album-open" class="button primary wide" target="_blank" rel="noopener noreferrer" data-i18n="albumOpen" hidden>打开相册</a>
+        <form id="album-form">
+          <label for="album-link" data-i18n="albumLink">Google Drive 文件夹的链接</label>
+          <div class="own-row"><input id="album-link" type="url" placeholder="https://drive.google.com/drive/folders/…" translate="no" autocomplete="off" enterkeyhint="done"><button class="primary" data-i18n="albumSave">保存</button></div>
+        </form>
+        <p id="album-message" role="alert"></p>
+        <p class="muted" data-i18n="albumHint"></p>
+        <button id="album-remove" class="subtle wide" data-i18n="albumRemove" hidden>移除链接</button>
       </section>
       <section id="account-panel" class="sheet" tabindex="-1" aria-label="登录方式" data-i18n-label="signIns" hidden>
         <div class="sheet-head"><h2 data-i18n="signIns">登录方式</h2><button class="subtle" data-close data-i18n="close">关闭</button></div>

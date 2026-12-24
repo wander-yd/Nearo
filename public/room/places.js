@@ -21,6 +21,16 @@ export const plan = {
   plant: { at: [8.05, 9.3], size: .8 },
 };
 
+// Things on the walls that can be tapped. The page has an element for each, with its
+// name in data-object; room.js lays it over the thing. at: the middle, [x, height, y];
+// size: [length along the wall, height]; wall: 1 to 4 as in furniture.js, it hides together with it.
+// seen: how far the view can turn from straight in front of the wall, either way, before
+// something else on the wall is in the way.
+export const objects = {
+  clock: { wall: 1, at: [1.18, 4.75, plan.fire], size: [1.8, 1.8] },
+  album: { wall: 1, at: [.13, 4.1, 4.88], size: [2.24, 1.74], seen: [-1, 1.15] }, // the two of you, between the chimney and the shelves
+};
+
 // Every spot a person can be on. at: [x, height, y], turn: which way they face.
 // A seat also says how far forward people sit, so their feet reach past its front edge,
 // and how high its top is.
@@ -69,6 +79,17 @@ export function project(view, point) {
   const d = point.map((v, i) => v - view.target[i]);
   const dot = axis => d.reduce((sum, v, i) => sum + v * axis[i], 0) * view.unit;
   return [dot(view.right), dot(view.up)];
+}
+
+// The box around an object on the picture, or null when its wall has dissolved or the
+// object cannot be seen from there.
+export function objectBox(view, angle, { wall, at, size: [length, height], seen: [from, to] = [-1.32, 1.32] }) {
+  const side = angle - (wall - 1) * Math.PI / 2, turned = side - Math.round(side / TAU) * TAU;
+  if (turned < from || turned > to) return null;
+  const along = wall % 2 ? [0, 0, length / 2] : [length / 2, 0, 0];
+  const corners = [-1, 1].flatMap(a => [-1, 1].map(b => project(view, [at[0] + a * along[0], at[1] + b * height / 2, at[2] + a * along[2]])));
+  const [xs, ys] = [0, 1].map(i => corners.map(corner => corner[i]));
+  return { left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) };
 }
 
 // The point just above the head of whoever is there, for the bubble. where: a spot, or a place on the way.

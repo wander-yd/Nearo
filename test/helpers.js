@@ -114,12 +114,12 @@ export async function until(page, label, fn, arg, timeout = 8000) {
 export const roomReady = page => until(page, 'the room to start', () =>
   !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== '');
 
-// Opens a panel of the room page the way a person does: 'status', 'view', 'menu' or 'look'.
+// Opens a panel of the room page the way a person does: 'status', 'view', 'menu', 'look' or 'album'.
 export async function openPanel(page, name) {
   if (await page.isVisible('#' + name + '-panel')) return;
   await closePanel(page);
-  if (name === 'look') await page.click('#menu');
-  await page.click({ status: '#now', view: '#view', menu: '#menu', look: '#look' }[name]);
+  if (name === 'look' || name === 'album') await page.click('#menu');
+  await page.click({ status: '#now', view: '#view', menu: '#menu', look: '#look', album: '#album-entry' }[name]);
 }
 export async function closePanel(page) {
   const close = page.locator('.sheet:visible :is([data-close], #look-done)');

@@ -2,6 +2,7 @@
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
 import { flicker, front, light, outdoor, pot } from './furniture.js';
 import { person, cat, capybara, onFeet } from './people.js';
+export { setClock } from './clock.js';
 import { Pixels, patch, FACE } from './pixels.js';
 import { atDesk, camera, seats, spotFor, spots, CAT, FULL, SHEET } from './places.js';
 

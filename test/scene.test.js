@@ -1,5 +1,7 @@
 // The room: live 3D where a device manages it, stored pictures where it does not.
 // Screenshots go to test-output/ for a person to look at; they are not compared.
+// npm test runs this file by itself after the others: drawing 3D without a graphics chip
+// keeps every processor core busy, and next to other browsers it runs out of time.
 import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
