@@ -120,8 +120,12 @@ export async function openPanel(page, name) {
   if (await page.isVisible('#' + name + '-panel')) return;
   await closePanel(page);
   const button = { status: '#now', view: '#view', sound: '#sound', menu: '#menu' }[name];
-  if (!button) await page.click('#menu');
-  await page.click(button ?? `#menu-panel [data-open=${name}]`);
+  if (!button) {
+    await page.click('#menu');
+    const through = { look: 'me', lang: 'settings', turn: 'settings', account: 'settings' }[name];
+    if (through) await page.click(`#menu-panel [data-open=${through}]`);
+    await page.click(`.sheet:visible [data-open=${name}]:visible`);
+  } else await page.click(button);
   await panelStill(page);
 }
 // Lets an opening panel finish its slide: a click on something that still moves can end up on its neighbour.
@@ -134,7 +138,9 @@ export async function closePanel(page) {
 }
 export async function pickStatus(page, kind) {
   await openPanel(page, 'status');
-  await page.click(`[data-status=${kind}]`);
+  await page.click(kind === 'custom' ? '#status-tab-own' : '#status-tab-all');
+  await page.click(`#status-pick [data-status=${kind}]`);
+  await closePanel(page);
 }
 
 // Sets the name a person shows to their friend.

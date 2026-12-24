@@ -53,6 +53,16 @@ const goes = [
 export const spotFor = (index, who) => goes[index][who?.pose] ?? goes[index].sit; // cats and empty seats: the usual spot
 export const atDesk = spot => spot.startsWith('desk');
 
+// The small pictures of someone doing each thing, in the order they are stored in.
+// around: what is in the middle; from: the angle it is seen from, else from in front of them.
+export const TILE = { width: 80, height: 80 };
+export const tiles = {
+  here: { pose: 'sit' }, rest: { pose: 'rest' }, eat: { pose: 'eat' }, cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop' },
+  sleep: { pose: 'sit', mood: 'sleepy' }, out: { pose: 'sit', around: [8.8, .7, 4.7], from: DIAGONAL }, read: { pose: 'read' }, drink: { pose: 'drink' },
+};
+// The angle that shows the face of whoever is on this spot.
+export const facing = spot => TAU / 4 - spots[spot].turn + (spots[spot].turn ? 2 : -2) * STEP;
+
 // What people wear until they pick something themselves.
 export const seats = [{ look: presets.black }, { look: presets.white }];
 
@@ -61,11 +71,11 @@ const UNIT = 12.4 * Math.sqrt(1.5);
 export const FULL = { width: 232, height: 226 }; // the whole room at any angle fits in this
 export const SHEET = { width: 244, height: 236, across: 8, angles: 40 }; // one stored picture
 
-// near: closer to the two people. around: closer, with this spot in the middle.
+// near: closer to the two people. around: closer, with this spot or this [x, height, y] in the middle.
 export function camera(angle, near, around) {
-  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), at = around && spots[around].at;
+  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), at = Array.isArray(around) ? around : around && spots[around].at;
   return {
-    target: at ? [at[0], 2.05, at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
+    target: at ? [at[0], Array.isArray(around) ? at[1] : 2.05, at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
     zoom: near || around ? 1.6 : 1,
     unit: UNIT * (near || around ? 1.6 : 1),
     toward: [c / l, Math.SQRT1_2 / l, s / l],

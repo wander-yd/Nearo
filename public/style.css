@@ -33,6 +33,8 @@ header { margin-bottom: 22px; }
 .google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
 .ways form button { width: min(100%, 272px); }
 a.muted { padding: 10px; }
+.sheet > a.muted { display: block; padding: 14px; }
+#account-hint:empty { display: none; }
 :is(#have-account, #have-invite, #rooms-back, #room-list, #link-device)[hidden] { display: none; }
 #pair-status, #pair-message { color: #c9b8a7; min-height: 1.3em; }
 #rooms-view #list-new-room { background: #ebc28b; color: #251b15; font-weight: 700; }
@@ -76,22 +78,20 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .scene-wrap:active { cursor: grabbing; }
 .scene-wrap canvas { display: block; max-width: none; pointer-events: none; }
 /* Hidden controls also cannot be reached by the keyboard; any key brings them back. */
-:is(.bar .subtle, #start, #join, .menu-button, .room-tools) { transition: opacity .2s; }
-.bar-icons { display: flex; gap: 8px; flex: none; }
-.bar .bar-icons button { flex: none; width: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
-#stage:not(.awake) :is(.bar .subtle, #start, #join, .menu-button, .room-tools) { opacity: 0; visibility: hidden; }
+:is(.bar button, #join, #ask-pair, #old-room, .room-tools) { transition: opacity .2s; }
+#stage:not(.awake) :is(.bar button, #join, #ask-pair, #old-room, .room-tools) { opacity: 0; visibility: hidden; }
 
-.bar { position: absolute; z-index: 2; left: 12px; right: 12px; bottom: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 64px; padding: 8px; border: 2px solid transparent; border-radius: 34px; }
+.bar { position: absolute; z-index: 2; left: 12px; right: 12px; bottom: 14px; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 6px 8px; border: 2px solid transparent; border-radius: 28px; }
 .awake .bar { background: var(--panel); border-color: var(--line); box-shadow: 0 6px 18px #0007; }
-#stage:not(.awake) .bar > :is(button, .bar-icons) { display: none; }
-.bar button { border-radius: 24px; min-height: 48px; flex: 1 1 auto; min-width: 0; padding: 6px 12px; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar .subtle { background: #40352b; }
-#now { flex: 1 1 0; padding: 6px 10px; }
-#start { flex: none; }
-[data-state=focus] #start { flex: 1 1 auto; }
+#stage:not(.awake) .bar > button { display: none; }
+/* Every button in the bar has its name under it. */
+.bar .nav { flex: 1 1 0; min-width: 0; min-height: 56px; padding: 4px 2px; display: grid; justify-items: center; align-content: center; gap: 4px; background: none; color: #d8c8b6; border-radius: 18px; font-size: .75rem; line-height: 1.2; }
+.bar .nav[hidden] { display: none; }
+.bar .nav[aria-expanded=true] { background: #4a3c30; color: #f5e8d5; }
+.bar .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#now-emoji { font-size: 1.4rem; line-height: 26px; }
+#start { flex: none; min-height: 56px; max-width: 7.4em; padding: 6px 14px; border-radius: 20px; font-size: .95rem; line-height: 1.2; }
 [data-state=focus] #now { display: none; }
-[data-state=break] #now { flex: none; }
-[data-state=break] #now .label { display: none; }
 .clock { flex: none; text-align: center; font-variant-numeric: tabular-nums; line-height: 1.1; }
 #timer, #wall { font-size: 1.6rem; font-weight: 700; }
 #timer[hidden], #wall[hidden], .under-clock [hidden] { display: none; }
@@ -103,18 +103,18 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #stage:not(.awake) .under-clock { font-size: .85rem; text-shadow: 0 1px 4px #000; }
 #stage[data-time=day]:not(.awake) :is(#timer, #wall, .under-clock, #together) { color: #2c2a3a; text-shadow: none; }
 .no-time .clock { display: none; }
-#join { position: absolute; z-index: 2; left: 50%; bottom: 92px; transform: translateX(-50%); max-width: calc(100% - 24px); white-space: nowrap; background: #fffaf0; color: #3a2730; font-weight: 700; box-shadow: 0 6px 18px #0007; }
-.menu-button { position: absolute; z-index: 2; right: 12px; top: 12px; width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--panel) 82%, transparent); color: #f5e8d5; }
+#join { position: absolute; z-index: 2; left: 50%; bottom: 98px; transform: translateX(-50%); max-width: calc(100% - 24px); white-space: nowrap; background: #fffaf0; color: #3a2730; font-weight: 700; box-shadow: 0 6px 18px #0007; }
+#old-room { position: absolute; z-index: 2; left: 50%; top: 72px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; padding: 5px 5px 5px 16px; border-radius: 26px; background: var(--panel); border: 2px solid var(--line); font-size: .9rem; }
+#old-room[hidden] { display: none; }
+#old-room button { min-height: 40px; padding: 4px 16px; border-radius: 20px; }
 .room-tools { position: absolute; z-index: 2; left: 12px; top: 12px; display: flex; gap: 6px; }
 .room-tools button { width: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--panel) 82%, transparent); color: #f5e8d5; }
 
-/* A narrow phone: the emoji alone says what you are doing. */
+/* Phones have no mini window, and a narrow window has no room for its button. */
+@media (orientation: portrait) and (max-width: 500px) { .bar #pip { display: none; } }
 @media (max-width: 379px) {
-  .bar { gap: 6px; }
-  #now { flex: none; min-width: 48px; }
-  #now .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .bar button { padding: 6px 10px; }
-  #start { flex: 1 1 auto; }
+  .bar { left: 6px; right: 6px; gap: 2px; padding: 6px; }
+  #start { max-width: 6.4em; padding: 6px 10px; font-size: .9rem; }
 }
 
 /* ---- Panels: from below on a phone, on the right on a wide screen. */
@@ -160,6 +160,10 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .seg button span { margin-top: 3px; font-size: .8125rem; line-height: 1.3; white-space: nowrap; }
 .seg button[aria-pressed=true] { color: #f5e8d5; }
 .seg button[aria-pressed=true] .i { background: #ebc28b; color: #251b15; }
+@media (max-width: 379px) {
+  .sheet .seg button { min-width: 42px; }
+  .seg button .i { width: 38px; height: 38px; }
+}
 /* Cards of rows, as in a phone's settings. */
 .card { background: #3a3027; border-radius: 18px; overflow: hidden; margin-top: 12px; }
 .sheet .row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 54px; padding: 8px 14px; background: none; border-radius: 0; color: inherit; font-size: 1rem; text-align: start; outline-offset: -3px; }
@@ -172,11 +176,15 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff3dc; transition: transform .15s; }
 [aria-checked=true] .switch { background: #ebc28b; }
 [aria-checked=true] .switch::after { transform: translateX(20px); }
-.sheet .me { padding: 12px 14px; }
-.me > .face { flex: none !important; width: 60px; height: 60px; border-radius: 50%; background: #ebc28b; color: #251b15; display: grid; place-items: center; }
-.me > .face .i { width: 38px; height: 38px; stroke-width: 1.5; }
-.me > span:nth-of-type(2) { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
-.me b { font-size: 1.1rem; } .me small { color: #c9b8a7; font-size: .85rem; }
+/* The two of you, side by side on top of the menu. */
+.pair { display: flex; gap: 10px; }
+.sheet .who { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 14px 8px; border-radius: 18px; background: #3a3027; color: inherit; text-align: center; overflow-wrap: anywhere; outline-offset: -3px; }
+.sheet .who[hidden] { display: none; }
+.who .face { width: 60px; height: 60px; margin-bottom: 4px; border-radius: 50%; background: #ebc28b; color: #251b15; display: grid; place-items: center; }
+.who .face .i { width: 38px; height: 38px; stroke-width: 1.5; }
+.who b { font-size: 1.05rem; } .who small { color: #c9b8a7; font-size: .85rem; }
+#pairing.alone { background: none; border: 2px dashed #ebc28b; }
+#pairing.alone .face { background: #40352b; color: #ebc28b; }
 .sheet .pick.langs { display: block; }
 .sheet .pick button { width: 100%; min-height: 54px; padding: 8px 16px; background: none; border-radius: 0; text-align: start; font-size: 1rem; outline: none; }
 .pick button + button { border-top: 1px solid #4b3e32; }
@@ -208,20 +216,29 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sheet a.button:not([hidden]) { display: grid; place-items: center; min-height: 44px; margin: 0 0 14px; border-radius: 12px; text-decoration: none; }
 #album-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
 #album-message:not(:empty) { color: #ffb59e; }
-#own-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-#own-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
-.own-row { display: flex; gap: 6px; }
-.own-row #own-emoji { flex: 0 0 54px; padding: 0; text-align: center; font-size: 1.35rem; }
-.own-row button { flex: none; }
-.emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 8px; }
-.sheet .emojis button { padding: 0; font-size: 1.3rem; }
+/* What you are doing: two rows show, more can be scrolled. */
+.does { height: 232px; margin: 8px -5px 0; padding: 6px 5px; align-content: start; overflow: hidden auto; }
+.does[hidden] { display: none; }
+.sheet .does button { position: relative; }
+.sheet .does button > .label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
+.does .edit { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; padding: 4px; border-radius: 50%; background: var(--panel); color: #ebc28b; }
+.tile-picture.doing { font-size: 1.9rem; line-height: 1; }
+.tile-picture.doing canvas { position: static; margin: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: auto; }
+#own-form .sheet-head #own-back { grid-column: 1; grid-row: 1; }
+#own-form .sheet-head #own-remove { grid-column: 3; }
+.own-line { display: flex; gap: 8px; }
+.own-line .tile-picture { flex: 0 0 52px; height: 52px; font-size: 1.6rem; }
+.own-line input { flex: 1; height: 52px; border-radius: 14px; }
+.own-line .primary { flex: 0 0 52px; padding: 0; display: grid; place-items: center; border-radius: 14px; }
+.emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 12px; }
+.sheet .emojis button { padding: 0; min-height: 46px; font-size: 1.4rem; border-radius: 12px; }
+.sheet .emojis [aria-pressed=true]:not(:focus-visible) { outline: 3px solid #ebc28b; }
 
 /* Light and weather: the whole room moves up above the panel, so each change can be seen. */
 @media (orientation: portrait) {
   .airing .scene-wrap { inset: 8px 0 calc(var(--sheet) + 4px); }
-  .airing :is(.room-tools, .menu-button, .bar, #join) { display: none; }
+  .airing :is(.room-tools, .bar, #join, #ask-pair, #old-room) { display: none; }
 }
-@media (max-width: 379px) { .bar-icons { gap: 6px; } }
 
 /* The sound panel. */
 .sound-tabs { display: grid; grid-template-columns: 1fr 1fr; }
@@ -247,11 +264,10 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #sounds input::-moz-range-track { height: 16px; border: 2px solid currentColor; border-radius: 10px; background: linear-gradient(90deg, currentColor var(--full), #0000 var(--full)); }
 #sounds input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; opacity: 0; }
 #sounds input::-moz-range-thumb { width: 16px; height: 16px; border: 0; opacity: 0; }
-#sounds select { font: inherit; color: #f5e8d5; background: #40352b; border: 0; border-radius: 10px; min-height: 44px; padding: 0 10px; width: 100%; min-width: 0; }
-#sounds .grid button { display: grid; align-content: start; gap: 2px; padding: 10px 12px; }
-#sounds small { color: #c9b8a7; font-size: .8125rem; font-weight: 400; line-height: 1.35; }
-#sounds [aria-pressed=true] small { color: #5b4025; }
-#sounds > a { display: block; padding: 10px 0; }
+.sound-pick { position: relative; display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 100%; min-height: 44px; margin: -13px 0; } /* the name is the button for the other versions */
+.sound-pick svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.sound-pick:focus-within { outline: 3px solid #ffda99; border-radius: 10px; }
+.sound-pick select { position: absolute; inset: 0; width: 100%; min-height: 44px; font-size: 1rem; color: #f5e8d5; background: #40352b; opacity: 0; cursor: pointer; }
 .sheet:has(> #sounds) { padding-bottom: 0; }
 .sound-player { position: sticky; bottom: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 8px; margin: 6px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #251b15; box-shadow: 0 -6px 16px #0006; }
 @media (max-height: 499px) { .sound-player { position: static; } } /* a phone on its side needs the room */
@@ -284,46 +300,60 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .plain dd { margin: 0; overflow-wrap: anywhere; }
 #stage.no-room:not(.awake) :is(#timer, #wall, .under-clock) { color: #f5e8d5; }
 
-#notice { position: absolute; z-index: 5; left: 50%; bottom: 96px; transform: translateX(-50%); width: max-content; max-width: 86%; margin: 0; padding: 8px 14px; border-radius: 10px; background: #fffaf0; color: #3a2730; font-size: .95rem; text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; }
+#notice { position: absolute; z-index: 5; left: 50%; bottom: 102px; transform: translateX(-50%); width: max-content; max-width: 86%; margin: 0; padding: 8px 14px; border-radius: 10px; background: #fffaf0; color: #3a2730; font-size: .95rem; text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; }
 #notice.shown { opacity: 1; }
-#join:not([hidden]) ~ #notice { bottom: 148px; }
+#join:not([hidden]) ~ #notice { bottom: 154px; }
 .sheeted #notice { bottom: auto; top: 12px; }
 
 /* Choosing clothes: the person stays in sight above the panel. */
 .dressing .scene-wrap { inset: 8px 0 58%; }
 .dressing #look-panel { max-height: 57%; }
-.dressing :is(.bar, .bubble, #join, .room-tools, .menu-button) { display: none; }
+.dressing :is(.bar, .bubble, #ask-pair, #join, #old-room, .room-tools) { display: none; }
 .dressing .room-tools { display: flex; }
 .dressing #near { display: none; }
 
-/* A wide screen, or a phone on its side: the time top left, the buttons bottom right. */
+/* A wide screen, or a phone on its side: the time top left, the bar down the right side, panels as cards next to it. */
 @media (orientation: landscape) {
   .hills { display: none; }
   .scene-wrap { inset: 14px 0; }
-  .bar { left: auto; right: 16px; bottom: 16px; width: 176px; flex-direction: column; align-items: stretch; min-height: 0; }
-  .bar button { flex: none; }
-  .bar { border-radius: 28px; }
-  .bar .bar-icons { justify-content: center; }
-  [data-state=break] #now .label { display: inline; }
+  /* Centred with margins: a transform here would pull the time, which is inside, along. */
+  .bar { left: auto; right: 16px; top: 0; bottom: 0; margin-block: auto; height: fit-content; width: 104px; flex-direction: column; align-items: stretch; padding: 8px; }
+  .bar .nav { flex: none; width: 100%; font-size: .8125rem; }
+  #start { max-width: none; padding: 6px 4px; margin-top: 4px; }
   .clock { position: fixed; top: 20px; left: 28px; text-align: start; }
   .awake #wall:not([hidden]) { display: block; }
   #stage :is(#timer, #wall), #stage:not(.awake) :is(#timer, #wall) { font-size: 2.6rem; text-shadow: 0 2px 8px #0009; }
   #stage .under-clock { font-size: .85rem; }
   #stage[data-time=day]:not(.no-room) :is(#timer, #wall, .under-clock, #together) { color: #2c2a3a; text-shadow: none; }
   .room-tools { left: 16px; top: auto; bottom: 16px; }
-  .menu-button { right: 16px; }
-  #join { left: auto; right: 208px; bottom: 16px; transform: none; }
+  #old-room { top: 16px; }
+  #join { left: auto; right: 136px; bottom: 16px; transform: none; }
   #notice { bottom: 24px; }
   #join:not([hidden]) ~ #notice { bottom: 76px; }
-  .sheet { animation-name: across; }
   .segs { display: block; }
-  .sheet, .dressing #look-panel { left: auto; top: 0; bottom: 0; width: 316px; max-height: none; border: 0; border-left: 2px solid var(--line); border-radius: 0; }
-  .sheeted .scene-wrap, .sheeted .plain { right: 316px; }
-  .sheeted :is(.bar .subtle, #start, .menu-button, #join) { display: none; }
-  .sheeted .bar { background: none; border-color: transparent; box-shadow: none; }
+  #own-form { min-height: 354px; }
+  .sheet, .dressing #look-panel { animation-name: across; left: auto; right: 132px; top: 16px; bottom: 16px; margin-block: auto; width: 340px; height: fit-content; max-height: calc(100% - 32px); border: 2px solid var(--line); border-radius: 24px; box-shadow: 0 10px 30px #0008; }
+  .dressing #look-panel { right: 16px; width: 380px; }
   .dressing .bar { display: flex; }
-  .dressing .scene-wrap { inset: 14px 380px 14px 0; }
-  .dressing #look-panel { width: 380px; }
+  .dressing .bar button { display: none; }
+  .dressing .bar { background: none; border-color: transparent; box-shadow: none; }
+  .dressing .scene-wrap { inset: 14px 400px 14px 0; }
+}
+/* Not wide enough for the room and a panel side by side: the room moves over. */
+@media (orientation: landscape) and (max-width: 1400px) {
+  .sheeted:not(.dressing) :is(.scene-wrap, .plain) { right: 340px; }
+  .sheeted #old-room { display: none; }
+}
+@media (orientation: landscape) and (max-width: 1000px) {
+  .sheet { right: 16px; }
+  .sheeted :is(.bar button, .clock, #join) { display: none; }
+  .sheeted .bar { background: none; border-color: transparent; box-shadow: none; }
+}
+@media (orientation: landscape) and (max-height: 440px) {
+  .bar { padding: 5px; }
+  .bar .nav, #start { min-height: 48px; }
+  .bar .nav { gap: 1px; }
+  #pip { display: none; }
 }
 /* With the room hidden the time takes its place, if the screen is high enough. */
 @media (min-height: 500px) {
@@ -346,6 +376,11 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .person[data-said] .bubble::before, .person[data-said] .bubble::after { content: ''; position: absolute; left: calc(50% - 4px); bottom: -11px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #4a3240; background: #b9aeb4; }
 .person[data-said] .bubble::after { left: calc(50% - 9px); bottom: -18px; width: 4px; height: 4px; }
 .person[data-pet] .bubble:has(.bubble-name:empty), .person .heart, .person .wave-hand { display: none; }
+/* The invitation in the empty chair, above the friend's name if there is one. */
+#ask-pair { position: absolute; left: 0; bottom: 14px; transform: translateX(-50%); width: max-content; max-width: 15em; min-height: 40px; padding: 5px 14px; border: 2px solid #4a3240; border-radius: 16px; background: #ebc28b; color: #251b15; font-size: .95rem; font-weight: 700; pointer-events: auto; }
+#ask-pair[hidden], [data-state=focus] #ask-pair { display: none; }
+#ask-pair::after { content: ''; position: absolute; left: calc(50% - 6px); bottom: -8px; width: 12px; height: 12px; background: inherit; border: solid #4a3240; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.person:has(.bubble-name:not(:empty)) #ask-pair { bottom: 40px; }
 .person .wave-hand, .person .heart { position: absolute; left: 2px; bottom: 54px; font-size: 26px; line-height: 1; }
 .person .wave-hand { left: -28px; }
 .person[data-wave] .wave-hand, .person[data-heart] .heart { display: block; }
@@ -357,15 +392,18 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 /* ---- The mini window: always the same few buttons. */
 body.mini { display: block; padding: 0; min-height: 0; }
 .mini .scene-wrap { inset: 0 0 60px; }
-.mini .bar { left: 6px; right: 6px; bottom: 6px; width: auto; flex-direction: row; align-items: center; min-height: 48px; padding: 4px 6px; }
-.mini .bar button { min-height: 36px; font-size: .85rem; padding: 4px 8px; }
+.mini .bar { left: 6px; right: 6px; top: auto; bottom: 6px; margin: 0; width: auto; flex-direction: row; align-items: center; min-height: 48px; padding: 4px 6px; }
+.mini .bar button { min-height: 36px; font-size: .85rem; padding: 4px 8px; margin: 0; }
+.mini #start { flex: 1; max-width: none; }
+.mini #now { flex: none; width: 48px; }
+.mini #now .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .mini .clock { position: static; }
 #stage:is(.mini > *) :is(#timer, #wall) { font-size: 1.3rem; }
-.mini :is(.hills, .bar-icons, .menu-button, #near, .under-clock) { display: none; }
+.mini :is(.hills, #sound, #view, #menu, #pip, #near, #ask-pair, #old-room, .under-clock) { display: none; }
 .mini .room-tools { left: 6px; top: 6px; bottom: auto; }
 .mini .room-tools button { min-height: 32px; width: 34px; padding: 2px; }
 .mini #join { left: 50%; right: auto; bottom: 64px; transform: translateX(-50%); min-height: 36px; padding: 6px 12px; font-size: .85rem; white-space: nowrap; }
-.mini .sheet { left: 0; top: auto; width: auto; max-height: 92%; border-top: 2px solid var(--line); border-left: 0; }
+.mini .sheet { left: 0; right: 0; top: auto; bottom: 0; margin: 0; width: auto; max-height: 92%; border: 0; border-top: 2px solid var(--line); border-radius: 20px 20px 0 0; }
 .mini .sheeted .scene-wrap { right: 0; }
 #pip-note { position: absolute; inset: 0; margin: auto; height: max-content; text-align: center; color: #c9b8a7; }
 #pip-note[hidden] { display: none; }
@@ -385,6 +423,17 @@ body.mini { display: block; padding: 0; min-height: 0; }
 #look-panel button:disabled { opacity: .4; cursor: not-allowed; }
 .look-panel button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 2px; }
 .look-panel .swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; border: 3px solid #5a3a2a; }
+
+/* Small pictures of yourself with a name under them, four in a row. Lighter behind them, or dark clothes would not show. */
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.sheet .tiles button { display: grid; justify-items: center; align-content: start; gap: 5px; min-height: 0; padding: 0; background: none; border-radius: 16px; font-size: .8125rem; line-height: 1.3; color: #e4d6c5; }
+.tiles button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-picture { position: relative; display: grid; place-items: center; justify-self: stretch; height: 84px; border-radius: 16px; background: #8d7a68; overflow: hidden; }
+.tile-picture canvas { position: absolute; left: 50%; top: 0; width: 84px; height: 84px; margin-left: -42px; image-rendering: pixelated; }
+.tiles button[aria-pressed=true] { outline: none; color: #fff; font-weight: 700; }
+.tiles [aria-pressed=true] .tile-picture { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
+.tile-new .tile-picture { background: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
+.tiles button:focus-visible { outline: 3px solid #ffda99; outline-offset: 3px; }
 
 /* Things on the walls that can be tapped, and the wheel of your day behind the clock. */
 [data-object] { position: absolute; transform: translate(-50%, -50%); min-width: 44px; min-height: 44px; padding: 0; background: none; border-radius: 6px; -webkit-touch-callout: none; }
@@ -409,3 +458,23 @@ a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
 .day-list i { width: 12px; height: 12px; border-radius: 4px; flex: none; }
 .day-list strong { margin-left: auto; font-variant-numeric: tabular-nums; }
 .day-empty:empty { display: none; }
+
+/* ---- The first visit: the cabin itself, from the stored pictures. */
+.cabin { display: none; }
+#link-view.welcome { position: fixed; inset: 0; width: auto; display: flex; flex-direction: column; justify-content: flex-end; background: linear-gradient(#0d1230 55%, #302821 70%); overflow: auto; }
+#link-view.welcome[hidden] { display: none; }
+.welcome .cabin { display: block; flex: none; width: min(100% - 16px, 52vh); margin: auto; background: url(/room/pictures/night-1-long.webp), url(/room/pictures/night-0-buzz.webp), url(/room/pictures/night.webp); background-size: 800% 500%; background-position: 0 0; image-rendering: pixelated; aspect-ratio: 244 / 236; }
+.welcome header { margin: 0; padding: 12px 20px 0; flex: none; }
+.welcome .panel { flex: none; margin: 0; padding: 14px 20px calc(24px + env(safe-area-inset-bottom)); background: none; border: 0; }
+.welcome #own-link { width: 100%; display: grid; gap: 12px; justify-items: center; }
+.welcome #own-link h2 { display: none; }
+.welcome #own-link .button, .welcome #solo { width: min(100%, 420px); min-height: 52px; display: grid; place-items: center; border-radius: 16px; text-decoration: none; font-size: 1rem; }
+.welcome #own-link [hidden] { display: none; }
+.welcome #solo { background: #40352b; }
+.welcome .button.primary { background: #ebc28b; color: #251b15; font-weight: 700; }
+@media (orientation: landscape) {
+  #link-view.welcome { background: #0d1230; display: grid; grid-template: 1fr auto auto 1fr / minmax(0, 1fr) minmax(300px, 400px); column-gap: 32px; padding: 16px 48px 16px 16px; }
+  .welcome .cabin { grid-area: 1 / 1 / 5 / 2; width: min(100%, 94vh); }
+  .welcome header { grid-area: 2 / 2; padding: 22px 24px 0; background: #302821; border-radius: 24px 24px 0 0; }
+  .welcome .panel { grid-area: 3 / 2; background: #302821; border-radius: 0 0 24px 24px; padding: 14px 24px 24px; }
+}

@@ -248,6 +248,10 @@ static const Status statuses[] = { // as in public/status.js and app.js
   { L"cook", L"🍲", L"煮飯", L"cook", L"說要去煮飯" }, { L"phone", L"📱", L"玩手機", L"phone", L"說要玩手機" }, { L"laptop", L"💻", L"用電腦", L"laptop", L"說要用電腦" },
   { L"sleep", L"🌙", L"去睡覺", L"sit", L"說要去睡覺" }, { L"out", L"🧳", L"出門", L"sit", L"說要出門" },
 };
+static const wchar_t *poseFor(const wstring &emoji) { // of a status someone wrote: ownPose in public/status.js
+  if (emoji == L"📚" || emoji == L"📖") return L"read";
+  return emoji == L"☕" || emoji == L"🍵" || emoji == L"🧋" ? L"drink" : L"sit";
+}
 struct Person {
   long long end = 0;
   wstring status = L"here", emoji, words, name, look; // emoji and words: their own status; look: as JSON, or empty
@@ -293,7 +297,7 @@ static wstring mateName() { return mate.name.empty() ? L"對方" : mate.name; }
 // One seat of the scene, as page/desk.js wants it.
 static wstring seatOf(const Person &who) {
   Timer timer = timerOf(who.end);
-  const wchar_t *pose = timer == FOCUSING ? (who.away ? L"phone" : L"focus") : timer == RESTING ? L"stretch" : who.status == L"custom" ? L"sit" : statusNamed(who.status).pose;
+  const wchar_t *pose = timer == FOCUSING ? (who.away ? L"phone" : L"focus") : timer == RESTING ? L"stretch" : who.status == L"custom" ? poseFor(who.emoji) : statusNamed(who.status).pose;
   wstring text = L"{\"look\":" + (who.look.empty() ? L"null" : who.look) + L",\"pose\":\"" + pose + L"\"";
   if (timer == IDLE && who.status == L"here" && !saver) text += L",\"free\":true"; // may get up for a walk
   if (timer == IDLE && who.status == L"sleep") text += L",\"mood\":\"sleepy\"";

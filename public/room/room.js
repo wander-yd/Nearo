@@ -1,7 +1,7 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
 import { createWalker, strollAt, DRINK } from './walks.js';
-import { camera, objectBox, objects, overHead, project, spotFor, spots, DIAGONAL, FULL, SHEET, STEP, TAU } from './places.js';
+import { camera, facing, objectBox, objects, overHead, project, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 250, WALK = 125; // fire and breathing; someone walking
@@ -61,7 +61,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       did[i] = does;
       if (before && does !== before && moves && !hidden()) doing(i, does, before);
       const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: s.mood && pose === 'sit' ? s.mood : pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
-      live.seat(i, { look: s.look, pose, mood, gesture: walks || pose === 'drink' || pose === 'sip' ? undefined : gesture }, where); // hands full on the way
+      live.seat(i, { look: s.look, pose, stands: pose === 'read' && !where.standing ? false : undefined, mood, gesture: walks || pose === 'drink' || pose === 'sip' ? undefined : gesture }, where); // hands full on the way
     });
     now.seats.forEach((s, i) => live.showOutdoor(i, s.plans !== 'out')); // out in their own coat and shoes
     live.showPot(now.seats.some(s => s.pose === 'cook'));
@@ -208,11 +208,42 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   wrap.addEventListener('pointercancel', drop);
   wrap.addEventListener('click', event => { if (dragged) { dragged = false; event.stopPropagation(); event.preventDefault(); } }, true);
 
+  // ---- small pictures of one person or animal, a few at a time so the page stays quick
+  const portraits = new Map(); // what they show -> the picture
+  let wanted = [], painting = 0;
+  // Where there is no 3D room: pictures made beforehand, one row for each hairstyle.
+  async function storedTile({ look, does }) {
+    const row = Object.assign(new Image(), { src: '/room/pictures/tiles-' + look.hair + '.webp' });
+    await row.decode();
+    const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), to = copy.getContext('2d');
+    to.imageSmoothingEnabled = false;
+    to.drawImage(row, Object.keys(tiles).indexOf(does) * TILE.width, 0, TILE.width, TILE.height, 0, 0, copy.width, copy.height);
+    return copy;
+  }
+  function paint() {
+    painting = 0;
+    if (!wanted.length || !(live || pictures)) return;
+    const until = performance.now() + 12;
+    while (wanted.length && performance.now() < until) {
+      const { who, done } = wanted.shift(), name = JSON.stringify(who);
+      if (live && !portraits.has(name)) {
+        if (portraits.size > 100) portraits.clear();
+        portraits.set(name, who.does ? live.tile(who.look, who.does) : live.portrait(who));
+      }
+      if (portraits.has(name)) done(portraits.get(name));
+      else if (who.does) storedTile(who).then(done, () => done(null));
+      else done(null); // none without a 3D room
+    }
+    if (live) { live.setLight(now.time, now.lampOn); live.setWeather(now.weather); act(); refresh(); }
+    if (wanted.length) painting = setTimeout(paint, 20);
+  }
+
   // ---- starting
   function usePictures() {
     pictures = true; live = null; slow = rough = false;
     wrap.dataset.kind = 'pictures';
     refresh();
+    paint();
   }
   function apply() { // tells the 3D room what app.js told us
     live.setLight(now.time, now.lampOn);
@@ -233,7 +264,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       // Drawing without a graphics chip works but would keep the processor busy.
       if (window.roomForce !== 'live' && next.measure() > TOO_SLOW) return usePictures();
       live = next;
-      const useLive = () => { live = next; pictures = false; wrap.dataset.kind = 'live'; apply(); refresh(); };
+      const useLive = () => { live = next; pictures = false; wrap.dataset.kind = 'live'; apply(); refresh(); paint(); };
       // Phones, iPhones above all, take the graphics chip away from a page in the background and may give it back.
       next.canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); usePictures(); });
       next.canvas.addEventListener('webglcontextrestored', () => setTimeout(useLive)); // after three.js has set itself up again
@@ -279,11 +310,22 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       setTimeout(refresh, FEELING + 50);
     },
     visit(index, name) { if (idles() && walkers[index].visit(name, Date.now())) refresh(); },
+    // who may also be { look, does }: someone doing one of the things in places.js, with the room around them.
+    // Pictures of people or animals: each is given to done(canvas), or done(null) where
+    // there is no 3D room. A new list takes the place of the one before.
+    portraits(list) {
+      wanted = list.filter(({ who, done }) => {
+        const picture = portraits.get(JSON.stringify(who));
+        if (picture) done(picture);
+        return !picture;
+      });
+      if (wanted.length && !painting) painting = setTimeout(paint);
+    },
     changeSettings(next) {
       Object.assign(settings, next);
       if ('dressing' in next) { // turn to see their face, and back afterwards
         const spot = around();
-        const to = spot ? QUARTER - spots[spot].turn + (spots[spot].turn ? 2 : -2) * STEP : DIAGONAL;
+        const to = spot ? facing(spot) : DIAGONAL;
         spin = 0;
         ease = { from: angle, to: to + Math.round((angle - to) / TAU) * TAU, start: view().performance.now() };
       }

@@ -104,12 +104,14 @@ for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { 
     await b.click('#start');
     await until(a, 'a friend to join', () => !document.getElementById('join').hidden);
     await openPanel(a, 'status');
+    await a.click('#status-tab-own');
+    await a.click('#own-new');
     await a.fill('#own-words', '一二三四五六七八九十一二三四五六七八九十');
     await a.click('#own-form .primary');
     for (const lang of ['zh', 'hant', 'en']) {
       await openPanel(a, 'lang');
       await a.click(`#lang-panel [data-lang=${lang}]`);
-      for (const panel of ['menu', 'me', 'turn', 'status', 'view', 'look', null]) {
+      for (const panel of ['menu', 'me', 'settings', 'turn', 'status', 'view', 'look', null]) {
         if (panel) await openPanel(a, panel); else await closePanel(a);
         assert.deepEqual(await overflowing(a), [], lang + ' ' + panel);
         if (panel !== 'look') await a.screenshot({ path: join(output, `ui-${name.replaceAll(' ', '-')}-${lang}-${panel ?? 'room'}.png`) });
@@ -196,7 +198,7 @@ test('the light, weather and time of day change only your own view and stay afte
   await page.reload();
   await roomReady(page);
   assert.deepEqual(await page.evaluate(() => ({ weather: document.getElementById('stage').dataset.weather, time: document.getElementById('stage').dataset.time, light: document.getElementById('light').value })), { weather: 'rain', time: 'evening', light: '30' });
-  await openPanel(page, 'menu');
+  await openPanel(page, 'settings');
   await page.click('#saving');
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.weather'), '::before').animationName), 'none', 'power saving keeps the room still');
   assert.deepEqual(page.errors, []);
