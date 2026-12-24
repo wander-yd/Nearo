@@ -57,17 +57,20 @@ test('every look, pose and cat draws, at every time of day', { timeout: 120_000 
       return view.canvas.toDataURL();
     };
     const seen = {};
-    const add = (name, who) => { for (const i of [0, 1]) { view.seat(i, who); view.seat(1 - i, null); view.breathe(1); seen[name + ' in seat ' + i] = shot(); } };
+    const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop'];
+    const add = (name, who, where) => { for (const i of [0, 1]) { view.seat(i, who, where); view.seat(1 - i, null); view.breathe(1); seen[name + ' in seat ' + i] = shot(); } };
     view.setLight('night', true);
     view.seat(0, null); view.seat(1, null); view.breathe(1);
     seen.empty = shot();
     const { cleanLook, extras, hairColours, hairs, presets, shirts, tops } = await import('/looks.js');
-    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop']) add(name + ' ' + pose, { look, pose });
+    for (const [name, look] of Object.entries(presets)) for (const pose of poses) add(name + ' ' + pose, { look, pose });
+    const { visits } = await import('/room/walks.js');
+    for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
     for (const hair of hairs) for (const top of tops) for (const hood of [false, true]) add([hair, top, hood].join(' '), { look: cleanLook({ hair, top, hood, shirt: 0 }), pose: 'sit' });
     for (const extra of extras) add('with ' + extra, { look: cleanLook({ hair: 'short', shirt: 0, hood: extra === 'ears', extras: [extra] }), pose: 'sit' });
     hairColours.forEach((_, hairColour) => { if (hairColour !== 2) add('hair colour ' + hairColour, { look: cleanLook({ hair: 'short', shirt: 0, hairColour }), pose: 'sit' }); }); // 2 is the usual one, seen above
     const { spotFor } = await import('/room/places.js');
-    const shared = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop'].flatMap(a => ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop'].filter(b => spotFor(0, { pose: a }) === spotFor(1, { pose: b })));
+    const shared = poses.flatMap(a => poses.filter(b => spotFor(0, { pose: a }) === spotFor(1, { pose: b })));
     for (let shirt = 1; shirt < shirts.length; shirt++) add('shirt ' + shirt, { look: cleanLook({ hair: 'short', shirt }), pose: 'sit' });
     for (const asleep of [false, true]) add('cat ' + asleep, { cat: true, asleep });
     for (const [time, lampOn] of [['evening', true], ['day', false], ['day', true]]) { view.setLight(time, lampOn); seen[time + lampOn] = shot(); }
@@ -101,6 +104,55 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   await page.reload();
   await until(page, 'settings kept', () => document.querySelector('[data-turn=four]').getAttribute('aria-pressed') === 'true'
     && document.getElementById('near').getAttribute('aria-pressed') === 'true' && document.getElementById('saving').getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(page.errors, []);
+});
+
+test('people walk to where a status belongs, and power saving puts them there at once', { timeout: 60_000 }, async () => {
+  const page = await open(withGl, 'live');
+  const spot = () => page.evaluate(() => (document.querySelector('.person:not([data-pet])')).style.transform);
+  const start = await spot();
+  await page.evaluate(() => {
+    const person = document.querySelector('.person:not([data-pet])');
+    window.seen = new Set();
+    new MutationObserver(() => window.seen.add(person.style.transform)).observe(person, { attributes: true, attributeFilter: ['style'] });
+  });
+  await page.click('[data-status=cook]');
+  await sleep(4500);
+  const places = await page.evaluate(() => window.seen.size);
+  assert.ok(places > 3, 'places on the way: ' + places); // few, because this runs without a graphics chip
+  const there = await spot();
+  assert.notEqual(there, start);
+  await page.click('#view');
+  await page.click('#saving');
+  for (const [status, place] of [['here', start], ['cook', there]]) {
+    await page.evaluate(() => window.seen.clear());
+    await page.click(`[data-status=${status}]`);
+    await until(page, status, place => document.querySelector('.person:not([data-pet])').style.transform === place, place);
+    assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test('someone who is just here gets up by the shared clock, and nobody else does', { timeout: 60_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.addInitScript(() => { window.roomForce = 'live'; });
+  await page.route('**/__stroll', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="scene" style="width:400px;height:400px"><canvas></canvas><div id="seat0-scene"></div><div id="seat1-scene"></div></div>' }));
+  for (const free of [false, true]) {
+    await page.goto(server.url + '/__stroll');
+    const moved = await page.evaluate(async free => {
+      const { createRoom, seats } = await import('/room/room.js'), { strollAt } = await import('/room/walks.js');
+      const { seat, start } = strollAt('/r/test', 0), wrap = document.getElementById('scene'), seen = [new Set(), new Set()];
+      let ahead = -Date.now(); // the shared clock stands at 0 until the room is there
+      const room = createRoom(wrap, { mode: 'step', near: false, saving: false }, { name: '/r/test', clock: () => Date.now() + ahead });
+      room.show({ time: 'night', lampOn: true, seats: seats.map(({ look }) => ({ look, pose: 'sit', free })) });
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      while (!wrap.dataset.drawn) await wait(100);
+      ahead = start - 300 - Date.now();
+      for (let i = 0; i < 20; i++) { await wait(150); [0, 1].forEach(j => seen[j].add(document.getElementById(`seat${j}-scene`).style.transform)); }
+      return [seen[seat].size > 1, seen[1 - seat].size > 1];
+    }, free);
+    assert.deepEqual(moved, [free, false]);
+  }
   assert.deepEqual(page.errors, []);
 });
 

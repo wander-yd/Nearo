@@ -165,6 +165,9 @@ body.mini { padding: 8px; display: block; place-items: normal; min-height: 0; }
 .status-row[hidden], #timer[hidden] { display: none; }
 .status-row button { padding: 8px 12px; }
 .status-row button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: 1px; }
+.moments { display: flex; justify-content: center; margin-top: 10px; }
+.mini .moments { margin-top: 6px; }
+.moments button:disabled { opacity: .35; }
 .mini .status-row { gap: 6px; margin-top: 6px; }
 .mini .status-row button { min-height: 32px; padding: 4px 9px; }
 .mini .status-row .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

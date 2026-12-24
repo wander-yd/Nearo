@@ -21,25 +21,30 @@ export const plan = {
   plant: { at: [8.05, 9.3], size: .8 },
 };
 
-// Every spot a person can sit on. at: [x, height, y], turn: which way they face.
+// Every spot a person can be on. at: [x, height, y], turn: which way they face.
+// A seat also says how far forward people sit, so their feet reach past its front edge,
+// and how high its top is.
 export const spots = {
-  chair: { at: [1.42, 0, 6.07], turn: Math.PI / 2 },
-  sofaLeft: { at: [5.15, 0, 1.28], turn: 0 },
-  sofaRight: { at: [7.25, 0, 1.28], turn: 0 },
-  deskLeft: { at: [3.95, 0, 7.9], turn: 0 },
-  deskRight: { at: [6.05, 0, 7.9], turn: 0 },
+  chair: { at: [1.42, 0, 6.07], turn: Math.PI / 2, forward: .5, top: .8 },
+  sofaLeft: { at: [5.15, 0, 1.28], turn: 0, forward: .62, top: .92 },
+  sofaRight: { at: [7.25, 0, 1.28], turn: 0, forward: .62, top: .92 },
+  deskLeft: { at: [3.95, 0, 7.9], turn: 0, forward: .35, top: .92 },
+  deskRight: { at: [6.05, 0, 7.9], turn: 0, forward: .35, top: .92 },
+  // on their feet, on either side of the pot
+  fireLeft: { at: [2.8, 0, 1.2], turn: -.15, standing: true },
+  fireRight: { at: [2.7, 0, 3.95], turn: -2.5, standing: true },
 };
+export const CAT = .35; // the cat curls up further back
 // Where each seat's person goes for each pose, so two people never share a spot.
 const goes = [
-  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft' },
-  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight' },
+  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft' },
+  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight' },
 ];
 export const spotFor = (index, who) => goes[index][who?.pose] ?? goes[index].sit; // cats and empty seats: the usual spot
 export const atDesk = spot => spot.startsWith('desk');
 
 // What people wear until they pick something themselves.
 export const seats = [{ look: presets.black }, { look: presets.white }];
-export const cushion = .92; // height of every seat
 
 // Pixels per unit of length, before the picture is enlarged.
 const UNIT = 12.4 * Math.sqrt(1.5);
@@ -48,9 +53,9 @@ export const SHEET = { width: 244, height: 236, across: 8, angles: 40 }; // one 
 
 // near: closer to the two people. around: closer, with this spot in the middle.
 export function camera(angle, near, around) {
-  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5);
+  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), at = around && spots[around].at;
   return {
-    target: around ? [spots[around].at[0], 2.05, spots[around].at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
+    target: at ? [at[0], 2.05, at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
     zoom: near || around ? 1.6 : 1,
     unit: UNIT * (near || around ? 1.6 : 1),
     toward: [c / l, Math.SQRT1_2 / l, s / l],
@@ -66,8 +71,8 @@ export function project(view, point) {
   return [dot(view.right), dot(view.up)];
 }
 
-// The point just above the head of whoever sits on this spot, for the bubble.
-export function overHead(spot, who) {
-  const { at, turn } = spots[spot], forward = .35;
-  return [at[0] + Math.sin(turn) * forward, who.cat ? 2.3 : who.look?.hood ? 4 : 3.75, at[2] + Math.cos(turn) * forward];
+// The point just above the head of whoever is there, for the bubble. where: a spot, or a place on the way.
+export function overHead({ at, turn, forward = 0 }, who) {
+  if (who.cat) forward = CAT;
+  return [at[0] + Math.sin(turn) * forward, at[1] + (who.cat ? 2.3 : who.look?.hood ? 4 : 3.75), at[2] + Math.cos(turn) * forward];
 }

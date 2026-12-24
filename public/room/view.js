@@ -1,9 +1,9 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
-import { flicker, front, light } from './furniture.js';
-import { person, cat } from './people.js';
+import { flicker, front, light, pot } from './furniture.js';
+import { person, cat, onFeet } from './people.js';
 import { Pixels, patch, FACE } from './pixels.js';
-import { atDesk, camera, cushion, seats, spotFor, spots, FULL, SHEET } from './places.js';
+import { atDesk, camera, seats, spotFor, spots, CAT, FULL, SHEET } from './places.js';
 
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
@@ -29,21 +29,27 @@ const pixels = new Pixels(renderer);
 const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, -1, .1, 80);
 
 // ---- who sits where
-const FORWARD = .35; // people sit a little towards the front of the cushion
+// Someone standing right at the fire would darken half the room, so the fire's light goes past them.
+const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
 const sitting = seats.map(seat => ({ spot: group(scene), at: spots.chair.at, key: '', who: null }));
 
 // who: { look, pose } for a person, { cat: true, asleep } for the cat, or null for an empty chair.
-export function seat(index, who) {
-  const place = sitting[index], key = JSON.stringify(who);
+// where: { at, turn, phase } while they are on their way, else their usual spot for that pose.
+export function seat(index, who, where) {
+  const place = sitting[index], key = JSON.stringify(who), name = spotFor(index, who), { at, turn } = where ?? spots[name];
+  place.at = at;
+  place.phase = where?.phase;
+  place.spot.rotation.y = turn;
   if (place.key === key) return false;
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
-  const name = spotFor(index, who);
-  place.at = spots[name].at;
-  place.spot.rotation.y = spots[name].turn;
   place.who = !who ? null : who.cat ? cat(index, who.asleep) : person(index, who.look, who.pose, atDesk(name));
   if (place.who) {
-    place.who.root.position.set(0, who.cat ? .1 : cushion - .92 + .12, FORWARD);
+    if (onFeet(who.pose)) {
+      place.who.root.position.set(0, 0, 0);
+      place.who.root.traverse(o => { if (o.isMesh) o.customDistanceMaterial = seeThrough; });
+    }
+    else place.who.root.position.set(0, who.cat ? .1 : spots[name].top - .8, who.cat ? CAT : spots[name].forward);
     place.spot.add(place.who.root);
     if (place.who.hair) paint.uHair.value[index].setFromColor(new T.Color(place.who.hair));
     paint.uFringe.value.setComponent(index, place.who.fringe === false ? 0 : 1);
@@ -51,8 +57,11 @@ export function seat(index, who) {
   return true;
 }
 
+// The pot hangs over the fire while someone cooks.
+export const showPot = on => { pot.visible = on; };
+
 export function breathe(beat) {
-  sitting.forEach(({ who }, i) => who?.move((beat + i * 9) % 24 / 24));
+  sitting.forEach(({ who, phase }, i) => who?.move(phase ?? (beat + i * 9) % 24 / 24));
   flicker(beat);
 }
 
