@@ -495,7 +495,8 @@ div.pal > svg { opacity: .5; }
   .bar { left: auto; right: 16px; top: 0; bottom: 0; margin-block: auto; height: fit-content; width: 72px; flex-direction: column; padding: 8px; }
   .bar .nav { flex: none; width: 52px; }
   #start { margin-top: 4px; }
-  .clock, .awake .clock:not(:has(#timer:not([hidden]))) { position: fixed; top: 20px; left: 28px; padding: 0; pointer-events: none; } /* without the room it is as wide as the page */
+  .clock, .awake .clock:not(:has(#timer:not([hidden]))) { position: fixed; top: 20px; left: 28px; padding: 0; }
+  .bar .clock { pointer-events: none; } /* without the room it is as wide as the page */
   .awake #wall:not([hidden]) { display: block; }
   #stage :is(#timer, #wall), #stage:not(.awake) :is(#timer, #wall) { font-size: 2.6rem; text-shadow: 0 2px 8px #0009; }
   #stage[data-time=day]:not(.no-room) :is(#timer, #wall, .clock .i) { color: #2c2a3a; text-shadow: none; }
