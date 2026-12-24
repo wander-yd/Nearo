@@ -1,3 +1,4 @@
+import { isTune } from './tunes.js';
 // Songs shown to each other on the two cat tapes. Used by the page and the server.
 // A share is one of Nearo's own songs with the moment it began, { song, at }, or a song in
 // a music app, { app, id, title, artist }. The server looks up the title and the artist.
@@ -8,7 +9,7 @@ const words = value => (typeof value === 'string' ? value.replace(/\p{C}/gu, ' '
 
 // A checked copy, or null.
 export function cleanShare(share, now) {
-  if (together.includes(share?.song)) return Number.isSafeInteger(share.at) && share.at <= now + 5000 && share.at > now - 24 * 60 * 60_000 ? { song: share.song, at: share.at } : null;
+  if (together.includes(share?.song) || isTune(share?.song)) return Number.isSafeInteger(share.at) && share.at <= now + 5000 && share.at > now - 24 * 60 * 60_000 ? { song: share.song, at: share.at } : null;
   if (!Object.hasOwn(ids, share?.app ?? '') || !ids[share.app].test(share.id)) return null;
   return { app: share.app, id: share.id, title: words(share.title), artist: words(share.artist) };
 }

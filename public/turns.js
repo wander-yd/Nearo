@@ -62,5 +62,16 @@ export function quiet(turn, now, { breaks, small, every, stop }) {
   return now < silent ? { until: 0, next: silent } : { until: over, next: over };
 }
 
+// All of these times in one turn: [[from, to], ...].
+export function rests(turn, options) {
+  const all = [];
+  for (let at = turn.end && (turn.up || turn.from || turn.end - 1); at;) {
+    const { until, next } = quiet(turn, at, options);
+    if (until) all.push([at, until]);
+    at = until || next;
+  }
+  return all;
+}
+
 // The break after counting up: longer after a longer focus.
 export const restAfter = ms => (ms <= 25 * minute ? 5 : ms <= 50 * minute ? 8 : 10) * minute;
