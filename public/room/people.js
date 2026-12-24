@@ -82,7 +82,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   const around = (count, from, step, build) => { for (let k = 0; k < count; k++) build(from + k * step, k); };
   if (look.hair === 'buzz') {
     // From the top down: a height, how far round from the nose (in degrees) the skin reaches, then the short sides.
-    const rows = [[.73, 0, 0], [.66, 0, 75], [.58, 0, 68], [.5, 0, 61], [.42, 61, 66], [.28, 54, 80], [.2, 51, 89], [.02, 85, 103], [-.12, 112, 110], [-.35, 107, 105]];
+    const rows = [[.63, 0, 0], [.56, 0, 75], [.48, 0, 68], [.4, 0, 61], [.32, 61, 66], [.28, 54, 80], [.2, 51, 89], [.02, 85, 103], [-.12, 112, 110], [-.35, 107, 105]];
     const zone = (x, y, z) => {
       const round = Math.atan2(Math.abs(x), z) * 180 / Math.PI, row = rows.find(([height]) => y >= height);
       return !row || round < row[1] ? 'skin' : round < row[2] ? 'sides' : 'top';
@@ -93,7 +93,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   } else if (look.hair === 'long') {
     part(looseCap(false, roll), hair, [0, HEAD + .03, -.02], 'hair', head);
     if (!hood) {
-      [-.68, -.4, -.13, .15, .42, .7].forEach(x => lock(x, .8, .76 - .55 * x * x, .36, .24, -.45, x * .25));
+      [-.68, -.4, -.13, .15, .42, .7].forEach(x => lock(x, .7, .8 - .55 * x * x, .36, .24, -.45, x * .25));
       const back = new T.CylinderGeometry(.98, .8, 2, 9, 2, false, Math.PI * .5, Math.PI);
       back.scale(1.06, 1.1, .94);
       part(back, hair, [0, HEAD - .85, -.12], 'hairback', head);
@@ -109,7 +109,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     }
   } else if (look.hair !== 'messy') hairstyle(look.hair, { part, lock, head, hair, roll, covered: hood, hat });
   else {
-    part(looseCap(true, roll, 1.04, .1), hair, [0, HEAD + .03, -.02], 'hair', head);
+    part(looseCap(true, roll, 1.04, .1, .5), hair, [0, HEAD + .03, -.02], 'hair', head);
     for (const [x, length, tilt] of [[-.66, .56, .12], [-.06, .46, -.2], [.08, .52, .16], [.68, .6, -.12]]) lock(x, .56, .86 - .4 * x * x, length * (hood ? .75 : 1), .15, -.12, tilt);
     if (!hood) {
       // loose strands all around, purple ones underneath, and two that stand up

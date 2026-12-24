@@ -107,7 +107,7 @@ export const posture = () => sitting.map(({ who }) => {
 // ---- face pixels: small stamps placed where the 3D head is
 const point = new T.Vector3(), middle = new T.Vector3(), facing = new T.Vector3(), toward = new T.Vector3(), right = new T.Vector3(), up = new T.Vector3();
 const SHINE = [[-4, 1], [-3, 0], [-2, 0], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [-3, 1], [-2, 1], [0, 0], [1, 0]];
-const INK = 0x2e1a20, IRIS = 0x6b4038, LIP = 0xa5423c, BLUSH = 0xf0907e;
+const INK = 0x2e1a20, LID = 0xc98a68, IRIS = 0x6b4038, LIP = 0xa5423c, BLUSH = 0xf0907e;
 function stampFace(slot, w, h, size) {
   const data = pixels.face, { who } = sitting[slot], at = { eye: [], cheek: [] };
   for (let y = 0; y < FACE; y++) data.fill(0, (y * FACE * 2 + slot * FACE) * 4, (y * FACE * 2 + slot * FACE + FACE) * 4);
@@ -156,7 +156,8 @@ function stampFace(slot, w, h, size) {
     if (mood === 'surprised') for (const i of [-1, 0, 1]) dot(e, i, -5 - (i === 0 ? 1 : 0), INK, 80);
     if (who.eyes.shut) { for (const [i, j] of [[-2, 0], [-1, 1], [0, 1], [1, 1], [2, 0]]) dot(e, i, j, INK, 100); continue; }
     for (const i of thin ? [0, 1] : [-1, 0, 1]) for (let j = who.eyes.low ? 0 : -2; j < 3; j++) dot(e, i, j, j === 2 ? IRIS : INK, 100);
-    if (!who.eyes.low) for (const j of [-2, -1]) dot(e, thin ? 0 : -1, j, 0xfff6e4, 100);
+    if (who.eyes.low) for (const i of thin ? [0, 1] : [-1, 0, 1]) dot(e, i, -1, LID, 100); // a lowered lid, or the forehead looks taller
+    else for (const j of [-2, -1]) dot(e, thin ? 0 : -1, j, 0xfff6e4, 100);
   }
 }
 

@@ -23,10 +23,11 @@ export function cap(size, detail, rough, roll, keep) {
   return g;
 }
 // Loose hair, with an opening for the face that closes towards the ears, so no skin shows at the
-// temples from the side. pixels.js draws the fringe edge.
-const temple = (x, z) => .5 - Math.max(0, Math.atan2(Math.abs(x), z) - .8) * 1.45;
-export const looseCap = (short, roll, size = 1.03, rough = .07) => cap(size, 3, rough, roll, (x, y, z) => (z > .12
-  ? y >= Math.min(short ? .48 + .06 * Math.sin(x * 9) : .5, temple(x, z))
+// temples from the side. The opening starts low, just above the eyes: the camera looks down on people,
+// so a higher one shows a big forehead. pixels.js draws the fringe edge.
+const temple = (x, z, line) => line - Math.max(0, Math.atan2(Math.abs(x), z) - .8) * 1.45;
+export const looseCap = (short, roll, size = 1.03, rough = .07, line = .38) => cap(size, 3, rough, roll, (x, y, z) => (z > .12
+  ? y >= Math.min(short ? line - .02 + .06 * Math.sin(x * 9) : line, temple(x, z, line))
   : y >= (short ? -.45 : -.6)));
 
 // ---- hair. lock(x, y, z, length, width, tiltX, tiltZ, name): one pointed strand on the head.
@@ -49,7 +50,7 @@ export function hairstyle(kind, { part, lock, head, hair, roll, covered, hat }) 
   if (covered) {
     if (kind === 'twin') for (const s of [-1, 1]) lock(s * .74, .45, .5, 1.9, .25, -.04, s * -.02, 'lock' + s);
     if (kind === 'braids') for (const s of [-1, 1]) for (let i = 0; i < 5; i++) puff(s * (.76 - i * .02), -.42 - i * .27, .52 + i * .01, [.22, .19, .2], 'braid' + s + i);
-  } else [-.62, -.3, .04, .36, .66].forEach((x, i) => lock(x, .78, .74 - .52 * x * x, .34, .24, -.45, x * .3 + (i % 2 ? -.12 : .08)));
+  } else (kind === 'bob' ? [-.3, .04, .36] : [-.62, -.3, .04, .36, .66]).forEach((x, i) => lock(x, .68, .78 - .52 * x * x, .34, .24, -.45, x * .3 + (i % 2 ? -.12 : .08)));
   if (kind === 'braids') for (const s of [-1, 1]) puff(s * .7, covered ? -1.66 : -1.36, covered ? .58 : .5, [.13, .09, .13], 'tie', TIE);
   if (covered) return;
 
