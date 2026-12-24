@@ -18,7 +18,9 @@ const enter = (token, first, hear, name) => { const ws = new WebSocket(site.repl
 let seen = '';
 enter(ebby.token, { end: 0, name: 'Ebby', status: 'here', look: null, later: true }, m => { if (m.type !== 'presence') return; const now = (m.friend ? (m.friend.look?.hair ?? 'none') : 'gone'); if (now !== seen) log('Ebby sees', seen = now); }, 'Ebby');
 const phone = enter(mine.token, { end: 0, name: 'Andrew', status: 'here', look: B, later: true }, () => {}, 'phone');
+const lines = new Set();
 net.createServer(from => {
+  lines.add(from); from.on('close', () => lines.delete(from));
   const to = net.connect(3998, '127.0.0.1'); let first = true, line = '';
   from.on('data', d => { if (first) { line = d.toString('latin1').split('\r\n')[0].replace(/id=.*/, ''); log('desktop asks', line); first = false; } });
   from.pipe(to); to.pipe(from);
@@ -28,6 +30,6 @@ net.createServer(from => {
 const does = {
   up: () => ({}), code: () => call('/api/pair', {}, mine.token),
   say(q) { log('phone says', q.get('status')); phone.send(JSON.stringify({ end: 0, name: 'Andrew', status: q.get('status'), look: B, later: true, ago: 0 })); },
-  leave() { log('phone leaves'); phone.close(); }, note(q) { log(q.get('text')); },
+  leave() { log('phone leaves'); phone.close(); }, cut() { log('connection cut'); for (const one of lines) one.destroy(); }, note(q) { log(q.get('text')); },
 };
 createServer(async (q, r) => { const u = new URL(q.url, 'http://x'); r.end(JSON.stringify(await does[u.pathname.slice(1)]?.(u.searchParams) ?? {})); }).listen(3999);
