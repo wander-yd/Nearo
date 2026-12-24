@@ -196,6 +196,7 @@ try {
 
   await part('Android closing Nearo behind the camera does no harm', async () => {
   await openCamera();
+  await sleep(5000); // Android keeps the place of an app only once it is off screen
   page.close();
   shell('kill -9 ' + shell('pidof app.nearo').trim());
   await sleep(1500);
@@ -204,7 +205,12 @@ try {
   page = await connect();
   await until('the room again', () => page.run(`location.pathname === ${JSON.stringify(path)} && !document.getElementById('room-view').hidden && document.getElementById('seat0-status').textContent !== ''`));
   });
-  if (!onTop()) { shell('am start -n app.nearo/.MainActivity'); await sleep(3000); }
+  if (!onTop()) { // so that the parts after a failure still say something
+    shell('am start -n app.nearo/.MainActivity');
+    page = await connect();
+    await page.run(`location.href = ${JSON.stringify(path)}`);
+    await sleep(8000);
+  }
 
   try {
   await part('a locked, sleeping phone still tells that the timer ended', async () => {
