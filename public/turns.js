@@ -3,9 +3,10 @@
 //   up    when a focus without a set length began, else 0. Its end is only a
 //         limit, for someone who forgets to stop.
 //   rest  how long the break after it is
+//   from  when a focus with a set length would have begun, 0 when nobody said
 const minute = 60_000;
 export const longest = 120 * minute, longestUp = 240 * minute;
-export const noTurn = Object.freeze({ end: 0, up: 0, rest: 5 * minute });
+export const noTurn = Object.freeze({ end: 0, up: 0, rest: 5 * minute, from: 0 });
 
 const whole = (value, most) => Number.isSafeInteger(value) && value >= 0 && value <= most;
 
@@ -14,7 +15,7 @@ const whole = (value, most) => Number.isSafeInteger(value) && value >= 0 && valu
 export function cleanTurn(turn, now) {
   const up = whole(turn?.up, now + minute) ? turn.up : 0;
   if (!whole(turn?.end, now + (up ? longestUp : longest) + minute)) return null;
-  return { end: turn.end, up, rest: whole(turn.rest, 30 * minute) ? turn.rest : noTurn.rest };
+  return { end: turn.end, up, rest: whole(turn.rest, 30 * minute) ? turn.rest : noTurn.rest, from: whole(turn.from, turn.end) && turn.end - turn.from <= longestUp ? turn.from : 0 };
 }
 
 export function stateOf(turn, now) {
@@ -42,9 +43,24 @@ export function stopAt([focus, rest], now, onHour) {
   while (stop - now < 10 * minute) stop += round;
   return stop;
 }
-export const turnFor = (rhythm, now, onHour) => (rhythm[0]
-  ? { end: stopAt(rhythm, now, onHour), up: 0, rest: rhythm[1] * minute }
-  : { end: now + longestUp, up: now, rest: noTurn.rest });
+export function turnFor(rhythm, now, onHour) {
+  if (!rhythm[0]) return { end: now + longestUp, up: now, rest: noTurn.rest, from: 0 };
+  const end = stopAt(rhythm, now, onHour);
+  return { end, up: 0, rest: rhythm[1] * minute, from: end - rhythm[0] * minute };
+}
+
+// ---- Music that stops to say it is time for a break: `every` minutes of music and `stop` minutes
+// without, over and over during a focus (small), and all of the break after it (breaks).
+// Returns { until, next }: when the music goes on, 0 while it plays, and when this changes again, 0 for never.
+export function quiet(turn, now, { breaks, small, every, stop }) {
+  const state = stateOf(turn, now), from = turn.up || turn.from;
+  if (state === 'break') return breaks ? { until: overAt(turn), next: overAt(turn) } : { until: 0, next: 0 };
+  if (state !== 'focus' || !small || !from || now < from) return { until: 0, next: state === 'focus' && breaks ? turn.end : 0 };
+  const round = (every + stop) * minute, begun = now - (now - from) % round, silent = begun + every * minute, over = begun + round;
+  // Right before the break there is none: the music would come back for a moment only.
+  if (!turn.up && turn.end - over < 5 * minute) return { until: 0, next: breaks ? turn.end : 0 };
+  return now < silent ? { until: 0, next: silent } : { until: over, next: over };
+}
 
 // The break after counting up: longer after a longer focus.
 export const restAfter = ms => (ms <= 25 * minute ? 5 : ms <= 50 * minute ? 8 : 10) * minute;
