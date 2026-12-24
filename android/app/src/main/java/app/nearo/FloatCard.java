@@ -39,13 +39,14 @@ class FloatCard extends LinearLayout {
 
     // The other one, and a wave or a heart for them.
     LinearLayout friend = row();
-    friend.setGravity(Gravity.CENTER_VERTICAL);
     TextView doing = new TextView(context);
     doing.setTextColor(TEXT);
     doing.setTextSize(15);
     doing.setMaxLines(1);
+    doing.setGravity(Gravity.CENTER_VERTICAL);
+    doing.setMinHeight(dp(54)); // as high as the buttons beside it
     doing.setPadding(dp(8), 0, dp(4), 0);
-    friend.addView(doing, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 2));
+    friend.addView(doing, new LayoutParams(0, LayoutParams.MATCH_PARENT, 2));
     View wave = choice(friend, "👋", R.string.float_wave, false, () -> false, () -> room.react("wave"));
     View heart = choice(friend, "❤️", R.string.float_heart, false, () -> false, () -> room.react("heart"));
     refreshers.add(() -> {
