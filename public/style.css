@@ -508,7 +508,7 @@ body.mini { display: block; padding: 0; min-height: 0; }
 .tile-new .tile-picture { background: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
 .tiles button:focus-visible { outline: 3px solid #ffda99; outline-offset: 3px; }
 
-/* Things on the walls that can be tapped, and the wheel of your day behind the clock. */
+/* Things in the room that can be tapped, and the wheel of your day behind the clock. */
 [data-object] { position: absolute; transform: translate(-50%, -50%); min-width: 44px; min-height: 44px; padding: 0; background: none; border-radius: 6px; -webkit-touch-callout: none; }
 [data-object].round { border-radius: 50%; }
 [data-object]:hover { background: #ffda9926; }

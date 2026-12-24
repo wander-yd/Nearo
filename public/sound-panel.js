@@ -47,7 +47,7 @@ export const fileText = file => 'sound' + file.split('-').map(capital).join('');
 
 // Puts the panel into `box`. sounds: createSounds(). t: the text for a key.
 // Texts carry data-i18n, so the page's own translation fills them in; draw()
-// writes what depends on the choices and is called after each change.
+// writes what depends on the choices and is called after each change. show() turns to a tab, 'room' or 'songs'.
 export function mountSoundPanel(box, sounds, t) {
   // A sound with several versions: its name opens the list of them.
   const name = kind => {
@@ -114,5 +114,5 @@ export function mountSoundPanel(box, sounds, t) {
     else if (target.type === 'range') sounds.adjust(target.parentNode.dataset.kind, { level: Number(target.value) });
     else if (target.dataset.kind) sounds.adjust(target.dataset.kind, { file: target.value });
   });
-  return draw;
+  return { draw, show(name) { tab = name; draw(); } };
 }
