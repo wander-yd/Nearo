@@ -69,7 +69,7 @@ test('the clock on the wall opens your day, and nothing about it leaves the brow
   await panelStill(page);
   const rows = () => page.$$eval('.day-list li', items => items.map(item => item.innerText.replace(/\s+/g, ' ').trim()));
   assert.deepEqual(await rows(), ['📖 专注 25 分钟', '🛋️ 休息 5 分钟', '🍜 吃东西 22 分钟']);
-  await page.locator('.day-piece').nth(1).click();
+  await page.locator('.day-piece[aria-label^="专注"]').click(); // by name: on a slow machine a few seconds of being here come first
   assert.match(await page.textContent('.day-centre'), /📖25 分钟13:12–13:37/);
   await page.screenshot({ path: join(output, 'day-wheel.png') });
 
