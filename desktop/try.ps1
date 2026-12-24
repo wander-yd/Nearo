@@ -16,8 +16,8 @@ public static class Win {
 [void][Win]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0) # animations on, as on an ordinary computer; servers have them off
 $exe = Resolve-Path "$PSScriptRoot/out/Nearo.exe"
 $node = Start-Process node "$PSScriptRoot/try-server.mjs" -PassThru -NoNewWindow
-for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod localhost:3999/up | Out-Null; break } catch { Start-Sleep 1 } }
-function Friend($what) { Invoke-RestMethod "localhost:3999/$what" }
+for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod http://localhost:3999/up | Out-Null; break } catch { Start-Sleep 1 } }
+function Friend($what) { Invoke-RestMethod "http://localhost:3999/$what" }
 $home_ = "$env:LOCALAPPDATA\NearoDesk"; New-Item -ItemType Directory -Force $home_ | Out-Null
 (New-Object -ComObject Shell.Application).MinimizeAll()
 
@@ -58,8 +58,8 @@ $W = 268
 
 # ---- signing in with the 8 digits
 Try-It 'signin' "look=floor" 14
-[System.Windows.Forms.SendKeys]::SendWait('12345678{ENTER}'); Start-Sleep 2; Picture 'wrongcode'
-[System.Windows.Forms.SendKeys]::SendWait("$((Friend 'code').code){ENTER}"); Start-Sleep 4
+[System.Windows.Forms.SendKeys]::SendWait('12345678{ENTER}'); Start-Sleep 4; Picture 'wrongcode'
+[System.Windows.Forms.SendKeys]::SendWait("$((Friend 'code').code){ENTER}"); Start-Sleep 8
 Write-Host "RESULT signed in: $(Friend 'seen' | ConvertTo-Json -Compress)"
 Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $home_\account -Pattern (Friend 'token').token -SimpleMatch -Quiet))"
 [void](Friend 'say?status=eat'); Start-Sleep 1
