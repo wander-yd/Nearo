@@ -21,7 +21,7 @@ const roomSecret = process.env.ROOM_SECRET || defaultSecret;
 if (roomSecret === defaultSecret) {
   console.warn('ROOM_SECRET is not set. Personal links work, but anyone who reads this code can work out the room for two public links. Set ROOM_SECRET to a long random string and never change it.');
 }
-const publicCode = self => createHash('sha256').update('nearo-link:' + self).digest('hex').slice(0, 16);
+const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
 const sources = Object.entries({
@@ -168,8 +168,10 @@ function limited(request, key, max, windowMs) {
   return entry.count > max;
 }
 
+const tokenOf = request => /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+
 async function signedIn(request, response) {
-  const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+  const token = tokenOf(request);
   const account = token ? await db.accountFor(token) : null;
   if (!account) reply(response, 401);
   return account;
@@ -231,7 +233,9 @@ async function handleApi(request, response, path) {
     if (typeof friend !== 'string' || !/^[a-f0-9]{16}$/.test(friend)) return reply(response, 400);
     const mine = publicCode(data.self);
     if (mine === friend) return reply(response, 200, { own: true });
-    return reply(response, 200, { code: pairRoom(mine, friend) });
+    if (!db.enabled) return reply(response, 200, { code: pairRoom(mine, friend) });
+    const room = await db.sharedRoom(await db.accountFor(tokenOf(request)), mine, friend, pairRoom);
+    return reply(response, 200, room ? { code: room } : { own: true });
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
@@ -255,7 +259,8 @@ async function handleApi(request, response, path) {
     if (data === undefined) return;
     const code = String(data?.code ?? '').replace(/\D/g, '');
     if (code.length !== 8) return reply(response, 400);
-    const token = await db.claimPairCode(code, cleanRooms(data?.rooms));
+    const self = typeof data?.self === 'string' && personId.test(data.self) ? data.self : null;
+    const token = await db.claimPairCode(code, { rooms: cleanRooms(data?.rooms), self, token: tokenOf(request) });
     return token ? reply(response, 200, { token }) : reply(response, 404);
   }
 
