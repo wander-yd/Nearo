@@ -27,6 +27,7 @@ if (roomSecret === defaultSecret) {
 const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
+const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'pixels', 'view', 'walks', 'room'];
 const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
@@ -51,10 +52,10 @@ const sources = Object.entries({
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
   ...Object.fromEntries(readdirSync(new URL('./public/sounds/', import.meta.url)).filter(name => name.endsWith('.mp3'))
     .map(name => ['/sounds/' + name, ['sounds/' + name, 'audio/mpeg']])),
-  ...Object.fromEntries(['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'pixels', 'view', 'walks', 'room']
+  ...Object.fromEntries(roomFiles
     .map(name => ['/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   // The café is drawn by the same code from its own folder, so that the files in it find the café's furniture and seats.
-  ...Object.fromEntries(['shapes', 'clock', 'motion', 'people', 'animals', 'pixels', 'view'].map(name => ['/cafe/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
+  ...Object.fromEntries(roomFiles.filter(name => !['places', 'furniture'].includes(name)).map(name => ['/cafe/room/' + name + '.js', ['room/' + name + '.js', 'text/javascript']])),
   ...Object.fromEntries(['places', 'furniture'].map(name => ['/cafe/room/' + name + '.js', ['cafe/room/' + name + '.js', 'text/javascript']])),
   ...Object.fromEntries(['looks', 'pets'].map(name => ['/cafe/' + name + '.js', [name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
