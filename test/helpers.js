@@ -132,8 +132,13 @@ export async function openPanel(page, name) {
 export const panelStill = page => page.evaluate(() => {
   for (const slide of document.getAnimations()) if (['up', 'across'].includes(slide.animationName)) slide.finish();
 });
+// Picks one choice in the open look panel, such as 'hair', 'long'.
+export async function pickLook(page, part, value) {
+  await page.click(`[data-tab=${{ hair: 'hair', hairColour: 'hair', top: 'clothes', shirt: 'clothes', hood: 'clothes', extras: 'extras', pet: 'pet' }[part]}]`);
+  await page.click(`#look-panel [data-${part.replace('C', '-c')}="${value}"]`);
+}
 export async function closePanel(page) {
-  const close = page.locator('.sheet:visible :is([data-close], #look-done)');
+  const close = page.locator('.sheet:visible [data-close]');
   if (await close.count()) await close.click();
 }
 export async function pickStatus(page, kind) {
