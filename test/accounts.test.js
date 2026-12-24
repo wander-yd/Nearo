@@ -45,7 +45,7 @@ async function link(first, second) {
   const code = (await list.textContent('#pair-code')).replace(/\D/g, '');
   await list.close();
   const claim = await open(second, '/pair#' + code);
-  await claim.waitForURL(/\/\?list/);
+  await claim.waitForURL(/\/r\//);
   await claim.close();
 }
 const ownSeat = page => page.evaluate(() => (/^(你|You)/.test(document.querySelector('.seat-0 strong').textContent) ? 0 : 1));
@@ -239,12 +239,11 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   await until(other, 'an account', () => localStorage.getItem('body-doubling:token'));
   const oldSelf = await get(other, 'self');
   await other.close();
-  // The friend already shares a room with the second device through its old link.
-  const visit = await open(friend, '/f/' + linkCode(oldSelf));
-  await visit.waitForURL(/\/r\//);
-  await until(visit, 'an account', () => localStorage.getItem('body-doubling:token'));
-  const shared = new URL(visit.url()).pathname, friendSelf = await get(visit, 'self');
-  await visit.close();
+  // The friend is paired with the second device.
+  const friendSelf = hex32();
+  const { token: friendToken } = await call('/api/account', { name: '小友', rooms: [], self: friendSelf });
+  const { code: invite } = await call('/api/invite', {}, await get(await open(two, '/f/' + linkCode(oldSelf)), 'token'));
+  const { room: shared } = await call('/api/invite/accept', { code: invite }, friendToken);
 
   await link(one, two);
   other = await open(two, ownRoom);
@@ -261,13 +260,13 @@ test('a device that joins an account keeps its look, rooms and personal link', {
   assert.equal(await seatLook(other, await ownSeat(other)), 'long #7fa6c9', 'and the account\'s was not lost');
   assert.equal(await other.evaluate(p => JSON.parse(localStorage.getItem('body-doubling:rooms')).some(room => room.path === p), ownRoom), true);
 
-  // Whichever link is opened, from either side, it is the room they already had.
-  for (const [context, self] of [[friend, oldSelf], [friend, newSelf], [one, friendSelf], [two, friendSelf]]) {
+  // The pairing came along: every link, old or new, leads to the same home.
+  for (const [context, self] of [[one, friendSelf], [two, friendSelf]]) {
     const page = await open(context, '/f/' + linkCode(self));
-    await page.waitForURL(/\/r\//);
-    assert.equal(new URL(page.url()).pathname, shared);
+    await page.waitForURL(server.url + '/r/' + shared);
     await page.close();
   }
+  for (const self of [oldSelf, newSelf]) assert.equal((await call('/api/friend', { self: friendSelf, friend: linkCode(self) }, friendToken)).together, true);
   const own = await open(two, '/f/' + linkCode(oldSelf));
   await own.waitForSelector('#own-link:not([hidden])');
   const rows = await sql('SELECT merged_into FROM accounts WHERE self_id = $1', [oldSelf]);

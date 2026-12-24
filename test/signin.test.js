@@ -108,7 +108,7 @@ test('a passkey brings a new device to the same account', { skip }, async () => 
   const joined = await room(two); // it already has an account of its own, with a room
   await two.goto(server.url + '/pair');
   await two.click('#signin-passkey');
-  await two.waitForURL(/\?list/);
+  await two.waitForURL(/\/r\//);
   assert.equal(await stored(two, 'self'), await stored(one, 'self'), 'the same person');
   assert.equal(await stored(two, 'name'), 'Ada ' + run);
   const codes = (await me(one)).rooms.map(({ code }) => '/r/' + code);
@@ -144,7 +144,7 @@ test('an answer from a passkey works only once', { skip }, async () => {
   const sent = page.waitForRequest('**/api/signin/passkey');
   await page.click('#signin-passkey');
   const body = (await sent).postData();
-  await page.waitForURL(/\?list/);
+  await page.waitForURL(/\/r\//);
   const again = await fetch(server.url + '/api/signin/passkey', { method: 'POST', body });
   assert.equal(again.status, 400);
 });
@@ -154,7 +154,6 @@ test('signing in on someone else\'s browser leaves their account alone', { skip 
   const herReader = await reader(hers);
   await room(hers, 'Bea ' + run);
   await addPasskey(hers);
-  const herRooms = (await me(hers)).rooms.length;
 
   // He has a way to sign in, so his account can stand on its own.
   fake.sub = 'cal-' + run;
@@ -167,18 +166,18 @@ test('signing in on someone else\'s browser leaves their account alone', { skip 
   await reader(shared, await herReader.passkeys());
   await shared.goto(server.url + '/pair');
   await shared.click('#signin-passkey');
-  await shared.waitForURL(/\?list/);
+  await shared.waitForURL(/\/r\//);
   assert.equal(await stored(shared, 'self'), await stored(hers, 'self'));
   assert.equal(await stored(shared, 'name'), 'Bea ' + run);
-  assert.equal((await me(hers)).rooms.length, herRooms, 'his rooms did not come along');
+  assert.ok(!(await me(hers)).rooms.some(({ code }) => '/r/' + code === hisRoom), 'his rooms did not come along');
 
   await shared.goto(server.url + '/pair');
   await shared.click('#signin-google');
-  await shared.waitForURL(/\?list/);
+  await shared.waitForURL(/\/r\//);
   assert.equal(await stored(shared, 'self'), hisSelf, 'he gets his own account back');
   const back = await me(shared);
   assert.equal(back.name, 'Cal ' + run);
-  assert.deepEqual(back.rooms.map(({ code }) => '/r/' + code), [hisRoom]);
+  assert.deepEqual(back.rooms.filter(({ code }) => !back.pairing.past.includes(code)).map(({ code }) => '/r/' + code), [hisRoom]);
 });
 
 test('Google: a new account asks first, then signs other devices in', { skip }, async () => {
@@ -192,14 +191,14 @@ test('Google: a new account asks first, then signs other devices in', { skip }, 
   assert.ok(!one.url().includes('code='), 'the code is not left in the address');
   await one.click('#google-first');
   await until(one, 'an account', () => localStorage.getItem('body-doubling:token'));
-  await one.waitForURL(server.url + '/');
+  await one.waitForURL(/\/r\//);
   await room(one, 'Dan ' + run);
   await openSignIns(one);
   assert.match(await one.textContent('#signin-list'), new RegExp(fake.sub + '@example.com'));
 
   await two.goto(server.url + '/pair');
   await two.click('#signin-google');
-  await two.waitForURL(/\?list/);
+  await two.waitForURL(/\/r\//);
   assert.equal(await stored(two, 'self'), await stored(one, 'self'));
 
   // Its own account, made by itself: Google that already opens another account is not taken over.
@@ -221,7 +220,7 @@ test('Google waits while the person signs in another way, and is then added', { 
   await two.click('#signin-google');
   await two.click('#google-have');
   await two.click('#signin-passkey');
-  await two.waitForURL(/\?list/);
+  await two.waitForURL(/\/r\//);
   assert.equal(await stored(two, 'self'), await stored(one, 'self'));
   await openPanel(one, 'menu');
   await one.click('#signins');
