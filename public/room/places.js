@@ -110,5 +110,5 @@ export function objectBox(view, angle, { wall, at, size: [length, height, depth 
 // The point just above the head of whoever is there, for the bubble. where: a spot, or a place on the way.
 export function overHead({ at, turn, forward = 0 }, who) {
   if (who.cat) forward = CAT;
-  return [at[0] + Math.sin(turn) * forward, at[1] + (who.cat ? (who.cat === 'capybara' || who.plans ? 2.95 : 2.3) : who.look?.hood ? 4 : 3.75), at[2] + Math.cos(turn) * forward];
+  return [at[0] + Math.sin(turn) * forward, at[1] + (who.cat ? (who.cat !== 'cat' || who.plans ? 2.95 : 2.3) + (who.style?.wear.length ? .3 : 0) : who.look?.hood ? 4 : 3.75), at[2] + Math.cos(turn) * forward];
 }
