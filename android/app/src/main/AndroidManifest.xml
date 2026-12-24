@@ -36,6 +36,7 @@
     <!-- Where the camera app puts a photo. Only the app that is asked gets in, once. -->
     <provider android:name=".Shot" android:authorities="app.nearo.shot" android:exported="false" android:grantUriPermissions="true" />
     <receiver android:name=".TimerEnd" android:exported="false" />
+    <receiver android:name=".Rests" android:exported="false" />
     <receiver android:name=".Update" android:exported="false" />
   </application>
 </manifest>

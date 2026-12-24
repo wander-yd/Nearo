@@ -279,6 +279,22 @@ try {
   await until('the next song', () => heard() === 'playing pause play next', 10_000);
   assert.ok(onTop());
   });
+  await part('and for a planned rest, with the screen off', async () => {
+  // Two rests; in the second the music is already off, so it stays off.
+  const heard = () => (shell('logcat -d -s Player').match(/Player\s*: (\w+)/g) ?? []).map(line => line.split(': ')[1]).join(' ');
+  shell('logcat -c');
+  await page.run(`nearoMusic.postMessage('rests ' + JSON.stringify([[Date.now() + 5000, Date.now() + 13000], [Date.now() + 25000, Date.now() + 30000]]))`);
+  shell('input keyevent 223');
+  await until('the pause', () => heard() === 'pause', 15_000);
+  await until('the music after it', () => heard() === 'pause play', 20_000);
+  shell('cmd media_session dispatch pause');
+  await until('the second rest', () => (shell('logcat -d -s Nearo').match(/Rest over/g) ?? []).length === 2, 40_000);
+  await sleep(2000);
+  assert.equal(heard(), 'pause play pause');
+  });
+  shell('input keyevent 224');
+  shell('wm dismiss-keyguard');
+  await sleep(1500);
   shell('am force-stop test.player');
   // The emulator's old web view may have none; the phone's is newer.
   console.log('passkeys:', await page.run(`typeof PublicKeyCredential`), 'in', /Current WebView package.*/.exec(shell('dumpsys webviewupdate'))?.[0]);
