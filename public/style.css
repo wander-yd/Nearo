@@ -508,21 +508,49 @@ body.mini { display: block; padding: 0; min-height: 0; }
 [data-object][hidden] { display: none; }
 /* The picture of you two: a link once the album is known, before that a button that asks for it. */
 a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
-.day-wheel svg { display: block; width: 100%; max-width: 360px; margin: 0 auto; }
-.day-wheel text { fill: #f5e8d5; pointer-events: none; }
-.day-face { fill: #171428; }
-.day-hour { fill: #231f38; }
+.day-views { display: flex; justify-self: center; grid-column: 2; grid-row: 1; padding: 3px; border-radius: 16px; background: #211a15; }
+.sheet .day-views button { width: 54px; min-height: 44px; padding: 0; display: grid; place-items: center; background: none; border-radius: 13px; outline-offset: -2px; }
+.sheet .day-views button[aria-pressed=true] { background: #574639; }
+.day-views button[aria-pressed=true]:not(:focus-visible) { outline: none; }
+.day-views button[aria-pressed=false] svg { opacity: .55; }
+.day-views svg { width: 28px; height: 28px; }
+.day-title { margin: 0 0 8px; text-align: center; font-size: .875rem; font-weight: 400; color: #c9b8a7; }
+.day-wheel svg { display: block; width: 100%; max-width: 340px; margin: 0 auto; }
+.day-wheel text { fill: #f5e8d5; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.day-piece, .day-wheel text { transition: opacity .15s; }
 .day-piece { cursor: pointer; outline: none; }
-.day-piece:hover, .day-piece:focus-visible { filter: brightness(1.2); stroke: #fff3d8; stroke-width: 3; }
-.day-line { stroke: #e8c98a; stroke-width: 2; pointer-events: none; }
-.day-now { stroke: #ff5a5a; stroke-width: 4; stroke-linecap: round; pointer-events: none; }
-.day-wheel .day-number, .day-wheel .day-quiet { fill: #c9b8a7; }
-.day-wheel .day-inner { stroke: #171428; stroke-width: 5; paint-order: stroke; }
-.day-list { list-style: none; margin: 10px 0 0; padding: 0; }
-.day-list li { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-top: 1px solid #3a2f27; }
-.day-list li:first-child { border-top: 0; }
-.day-list i { width: 12px; height: 12px; border-radius: 4px; flex: none; }
-.day-list strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+.day-piece:hover { filter: brightness(1.1); }
+.day-piece:focus-visible { stroke: #fff3d8; stroke-width: 3; }
+.day-wheel .dim { opacity: .16; }
+.day-now { stroke-width: 5; stroke-linecap: round; pointer-events: none; }
+.day-edge { fill: #4b2a1b; } .day-wood { fill: #8a5433; } .day-rim { fill: #cdb68c; } .day-dial { fill: #f7e6bf; }
+.day-tick { stroke: #8a6a48; stroke-width: 4; }
+.day-wooden text { fill: #3b2418; }
+.day-wooden .day-now { stroke: #c0392b; }
+.day-hand { stroke: #3b2418; stroke-linecap: round; pointer-events: none; }
+.day-pin { fill: #c0392b; }
+.day-ground { fill: #15122a; } .day-light { fill: #443639; } .day-night { fill: #1e2450; } .day-sky { fill: #2f2f66; }
+.day-rings .day-now { stroke: #fff3d8; }
+.day-line { stroke: #e8c98a; stroke-width: 1.6; pointer-events: none; }
+.day-wheel .day-number { fill: #c9b8a7; }
+.day-wheel .day-inner { stroke: #15122a; stroke-width: 6; paint-order: stroke; }
+.day-sun { fill: #f6bf26; } .day-rays { stroke: #f6bf26; stroke-width: 3; stroke-linecap: round; } .day-moon { fill: #d5daf5; }
+.day-list { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 12px 0 0; padding: 0; }
+.day-list i { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; font-size: 1.2rem; font-style: normal; }
+.day-list strong { font-variant-numeric: tabular-nums; }
+.sheet .day-list button { display: grid; grid-template-columns: 38px 1fr; column-gap: 10px; align-items: center; width: 100%; padding: 5px; background: none; color: inherit; border-radius: 14px; text-align: start; line-height: 1.25; }
+.sheet .day-list button[aria-pressed=true] { background: #463a2f; }
+.day-list button i { grid-row: span 2; }
+.day-list button span { align-self: end; font-size: .84rem; color: #d9c9b8; overflow-wrap: anywhere; }
+.day-list button strong { align-self: start; font-size: .92rem; }
+[data-shows=bars] .day-list { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+[data-shows=bars] .day-list li { display: grid; grid-template-columns: 38px 1fr 44px; gap: 10px; align-items: center; padding: 4px 0; }
+[data-shows=bars] .day-list strong { font-size: .9rem; text-align: end; }
+.day-scale { position: relative; height: 26px; margin: 4px 54px 2px 48px; font-size: .8125rem; color: #c9b8a7; }
+.day-scale span { position: absolute; transform: translateX(-50%); }
+.day-track { position: relative; height: 26px; border-radius: 7px; overflow: hidden; background: #1c1a30; }
+.day-track b { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 4px; }
+.day-track u { position: absolute; top: 0; bottom: 0; width: 1px; background: #e8c98a55; }
 .day-empty:empty { display: none; }
 
 /* ---- The first visit: the cabin itself, from the stored pictures. */

@@ -1,7 +1,7 @@
-// Your own day: what you were doing and when. It is kept in this browser only
+// Your own day: what you were doing and when, for the last 24 hours. It is kept in this browser only
 // and never sent anywhere; the friend and the server see just the current status.
 //
-// A day is a list of spans [kind, start, end], oldest first, none overlapping.
+// It is a list of spans [kind, start, end], oldest first, none overlapping.
 const key = 'body-doubling:day';
 const joined = 2000; // spans of one kind this close together are one span
 // Phones freeze a page in the background, so a status you picked still counts
@@ -12,16 +12,20 @@ const awake = 2 * 60_000; // a page in the background still runs about once a mi
 // leaving it: that counts until you are back.
 const silenceFor = status => ({ here: awake, sleep: Infinity, out: Infinity })[status] ?? longestSilence;
 const saveEvery = 15_000;
+const kept = 24 * 60 * 60_000;
 
-// The start of today, or another hour of today; 24 is the end of it.
-export function midnight(now, hour = 0) {
+// The start of today.
+export function midnight(now) {
   const date = new Date(now);
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour).getTime();
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
 
-// Anything malformed, from the future or from before today is dropped.
+// What is left of the spans from a moment on.
+export const since = (spans, from) => spans.filter(span => span[2] > from).map(([kind, start, end]) => [kind, Math.max(start, from), end]);
+
+// Anything malformed, from the future or older than a day is dropped.
 export function cleanSpans(list, now) {
-  const from = midnight(now), result = [];
+  const from = now - kept, result = [];
   for (const span of Array.isArray(list) ? list : []) {
     if (!Array.isArray(span)) continue;
     const [kind, start, end] = span;
@@ -60,19 +64,19 @@ export function totals(spans) {
 }
 
 export function createDay() {
-  let spans = [], since = 0, was = null; // was: the status at `since`
+  let spans = [], last = 0, was = null; // last: when the page was last awake; was: the status then
   let saved = 0, writing = false, stopped = false;
   function load(now) {
     try {
-      const kept = JSON.parse(localStorage.getItem(key));
-      spans = cleanSpans(kept?.spans, now);
-      since = Number.isFinite(kept?.since) && kept.since <= now ? kept.since : now;
-      was = typeof kept?.status === 'string' ? kept.status : null;
-    } catch { since = now; }
+      const stored = JSON.parse(localStorage.getItem(key));
+      spans = cleanSpans(stored?.spans, now);
+      last = Number.isFinite(stored?.since) && stored.since <= now ? stored.since : now;
+      was = typeof stored?.status === 'string' ? stored.status : null;
+    } catch { last = now; }
   }
   function save(now) {
     saved = now;
-    try { localStorage.setItem(key, JSON.stringify({ since, status: was, spans })); } catch {}
+    try { localStorage.setItem(key, JSON.stringify({ since: last, status: was, spans })); } catch {}
   }
   // Only one tab writes: the one you looked at last. It takes over from the others.
   function takeOver() {
@@ -90,16 +94,16 @@ export function createDay() {
     // Called all the time with what is going on now.
     note({ timerAt, turns, status }) {
       if (!writing) return;
-      const now = Date.now(), before = spans.length, last = spans.at(-1)?.[0], changed = was !== status;
-      if (now < since) since = now; // the device's clock was set back
-      const from = Math.max(since, midnight(now));
+      const now = Date.now(), before = spans.length, kind = spans.at(-1)?.[0], changed = was !== status;
+      if (now < last) last = now; // the device's clock was set back
+      const from = Math.max(last, now - kept);
       catchUp(spans, { since: from, now, timerAt, turns, status: was ?? status });
-      since = now;
+      last = now;
       was = status;
       spans = cleanSpans(spans, now);
-      if (changed || spans.length !== before || spans.at(-1)?.[0] !== last || now - saved > saveEvery) save(now);
+      if (changed || spans.length !== before || spans.at(-1)?.[0] !== kind || now - saved > saveEvery) save(now);
     },
-    today() {
+    recent() {
       if (!writing) load(Date.now());
       return spans;
     },
