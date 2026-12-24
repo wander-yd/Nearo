@@ -242,8 +242,11 @@ function forgetSyncedLooks() {
   saveKeptLooks({ ...kept, looks: kept.looks.filter(look => !saved?.outfits.some(outfit => sameLook(look, outfit))) });
 }
 
+let lookSaves = 0; // on their way: what the server says meanwhile is older
 function pushLook(look) {
-  if (token && look) quietly(api('/api/me/look', { method: 'PUT', body: look }));
+  if (!token || !look) return;
+  lookSaves++;
+  quietly(api('/api/me/look', { method: 'PUT', body: look }).finally(() => { lookSaves--; }));
 }
 
 function pushName(name) {
@@ -1894,10 +1897,13 @@ function dress(on) {
   render();
   room.changeSettings({ dressing: on ? (lookChoices.petting ? 1 - seat : seat) : null });
 }
-function wear(next) {
+function putOn(next) {
   savedLooks = cleanSaved(next);
   myLook = cleanLook(savedLooks);
   try { localStorage.setItem(lookKey, JSON.stringify(savedLooks)); } catch {}
+}
+function wear(next) {
+  putOn(next);
   pushLook(savedLooks);
   publish();
   render();
@@ -1943,6 +1949,12 @@ function connect() {
       if (!unchanged) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
       try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
       publish();
+      render();
+    } else if (message.type === 'look') { // chosen on another device, or on this one
+      const look = cleanSaved(message.look);
+      if (lookSaves || !look || JSON.stringify(look) === JSON.stringify(savedLooks)) return;
+      putOn(look);
+      if (openSheet === lookPanel) lookChoices.draw();
       render();
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
