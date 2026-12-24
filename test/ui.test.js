@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { browserLanguage, strings } from '../public/strings.js';
-import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, setMyName, sleep, startServer, until } from './helpers.js';
+import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, setMyName, sleep, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -54,7 +54,7 @@ for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { 
     await page.goto(server.url + roomPath());
     await page.waitForSelector('#scene[data-drawn]');
     for (const state of ['idle', 'focus']) {
-      if (state === 'focus') await page.click('#start');
+      if (state === 'focus') await startFocus(page);
       for (const buttons of [true, false]) {
         await page.evaluate(on => document.getElementById('stage').classList.toggle('awake', on), buttons);
         const { room, time, bar, width, height } = await places(page), where = state + (buttons ? ' with buttons' : ' hidden');
@@ -101,7 +101,7 @@ for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { 
     await a.goto(server.url + path);
     await b.goto(server.url + path);
     await setMyName(b, 'Ebby the very long friend name');
-    await b.click('#start');
+    await startFocus(b);
     await until(a, 'a friend to join', () => !document.getElementById('join').hidden);
     await openPanel(a, 'status');
     await a.click('#status-tab-own');
@@ -164,19 +164,22 @@ test('your name is kept', async () => {
   assert.equal(await page.textContent('#seat0-name'), 'Wander（你）');
 });
 
-test('a break counts down and offers to start focus early', async () => {
-  const page = await user(desktop);
+const state = (page, name) => until(page, name, name => document.getElementById('stage').dataset.state === name, name);
+test('a break counts down, can be put off for 5 minutes, and can be skipped', async () => {
+  const page = await user(phone);
   await page.goto(server.url + roomPath());
   await roomReady(page);
+  await startFocus(page);
+  assert.match(await page.textContent('#phase'), /^到 \d\d:\d\d$/);
+  await toBreak(page);
+  assert.match(await page.textContent('#timer'), /^0[45]:\d\d$/);
+  await page.screenshot({ path: join(output, 'focus-break-phone.png') });
+  await page.click('#more');
+  await state(page, 'focus');
+  assert.match(await page.textContent('#timer'), /^0[45]:\d\d$/);
+  await toBreak(page);
   await page.click('#start');
-  await until(page, 'focusing', () => document.getElementById('phase').textContent === '专注中');
-  await page.click('#start');
-  await until(page, 'on a break', () => document.getElementById('phase').textContent === '休息中');
-  const timer = await page.textContent('#timer');
-  assert.match(timer, /^0[45]:\d\d$/, 'break timer ' + timer);
-  assert.equal(await page.textContent('#start'), '提早开始专注');
-  await page.click('#start');
-  await until(page, 'focusing again', () => document.getElementById('phase').textContent === '专注中');
+  await state(page, 'idle');
 });
 
 test('no console errors', () => {

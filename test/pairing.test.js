@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { launch, newUser, openPanel, output, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, output, roomPath, roomReady, setMyName, startFocus, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run pairing tests';
@@ -92,7 +92,7 @@ test('from the first visit to a shared home and back', { skip }, async () => {
   const text = await a.evaluate(() => navigator.clipboard.readText());
   assert.match(text, new RegExp('/invite#' + code + '\\n.*' + code.slice(0, 4) + ' ' + code.slice(4)));
   await a.click('#pairing-panel [data-close]');
-  await a.click('#start');
+  await startFocus(a);
 
   await startAlone(b, '小贝');
   await openPanel(b, 'menu');

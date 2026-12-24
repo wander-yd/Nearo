@@ -8,8 +8,8 @@ import * as db from './db.js';
 import * as signin from './signin.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
+import { cleanTurn } from './public/turns.js';
 
-const duration = 25 * 60 * 1000;
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
 const linkPattern = /^\/f\/[a-f0-9]{16}$/;
@@ -32,6 +32,8 @@ const sources = Object.entries({
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
+  '/turns.js': ['turns.js', 'text/javascript'],
+  '/focus-panel.js': ['focus-panel.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
   '/album.js': ['album.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
@@ -80,6 +82,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
+const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest });
 const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -96,7 +99,7 @@ function roomStatus(query) {
       if (id === self) continue;
       if (!person.ws && !(person.away && person.end > now)) continue;
       if (!found || (person.ws && !found.online)) {
-        found = { end: person.end, away: Boolean(person.away), online: Boolean(person.ws), name: person.name ?? '', ...statusOf(person) };
+        found = { ...turnOf(person), away: Boolean(person.away), online: Boolean(person.ws), name: person.name ?? '', ...statusOf(person) };
       }
     }
     result[code] = found;
@@ -568,7 +571,7 @@ function broadcast(room) {
       seat: person.seat,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { end: friend.end, seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: Boolean(friend.ws), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), ...statusOf(friend) }
         : null,
       left: friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     });
@@ -658,10 +661,11 @@ function join(ws, code, id, phone, account, closed) {
       }
       return;
     }
-    const { end, away = false, name, look, status, custom, later } = message ?? {};
-    if (!Number.isSafeInteger(end) || end < 0 || end > Date.now() + duration + 60_000) return;
+    const { away = false, name, look, status, custom, later } = message ?? {};
+    const turn = cleanTurn(message, Date.now());
+    if (!turn) return;
     if (typeof away !== 'boolean') return;
-    person.end = end;
+    Object.assign(person, turn);
     person.away = away;
     person.name = cleanName(name);
     person.look = cleanLook(look);

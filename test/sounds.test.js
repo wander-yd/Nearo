@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { cleanSounds, kinds, songs } from '../public/sounds.js';
 import { strings } from '../public/strings.js';
 import { fileText, kindText } from '../public/sound-panel.js';
-import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, sleep, startServer, until } from './helpers.js';
+import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, sleep, startFocus, startServer, until } from './helpers.js';
 
 let server, browser;
 before(async () => { server = await startServer(); browser = await launch(); });
@@ -116,7 +116,7 @@ test('a focus keeps a mix of its own once it is changed', async () => {
   await openPanel(page, 'sound');
   await tile(page, 'fire').locator('button').click();
   await closePanel(page);
-  await page.click('#start');
+  await startFocus(page);
   await openPanel(page, 'sound');
   assert.equal(await pressed(page, 'fire'), 'true', 'the sound goes on into the focus');
   await tile(page, 'rain').locator('button').click();
@@ -133,9 +133,9 @@ test('the end of a focus rings once, but not when you end it yourself', async ()
   await heard(page, 'end-bowl');
   assert.deepEqual(page.heard, ['end-bowl']);
   const other = await enter(undefined, { sounds: everything });
+  await startFocus(other);
   await other.click('#start');
-  await other.click('#start');
-  await until(other, 'on a break', () => document.getElementById('stage').dataset.state === 'break');
+  await until(other, 'stopped', () => document.getElementById('stage').dataset.state === 'idle');
   await sleep(600);
   assert.deepEqual(other.heard, []);
 });
@@ -165,7 +165,7 @@ test('a friend arriving, waving and drinking is heard only by who wants it', asy
   a.heard.length = 0;
   await a.reload();
   await roomReady(a);
-  await a.click('#start');
+  await startFocus(a);
   await sleep(3200);
   await wave('heart');
   await sleep(1000);

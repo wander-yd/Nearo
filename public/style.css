@@ -98,6 +98,13 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .under-clock { font-size: .75rem; color: #c9b8a7; white-space: nowrap; }
 .under-clock:empty { display: none; }
 #together { color: #ebc28b; }
+#start .label { white-space: normal; }
+#more { flex: none; min-height: 52px; padding: 6px 4px; border-radius: 20px; white-space: nowrap; font-size: .95rem; background: #40352b; font-weight: 700; }
+#more[hidden] { display: none; }
+#undo { position: absolute; z-index: 2; left: 50%; bottom: 98px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding-left: 18px; border-radius: 16px; background: #fffaf0; color: #3a2730; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 18px #0007; }
+#undo[hidden] { display: none; }
+#undo button { padding: 0 16px; background: none; color: #8a4b12; text-decoration: underline; }
+#join:not([hidden]) ~ #undo, #undo:not([hidden]) ~ #join:not([hidden]) { bottom: 154px; }
 .awake #wall { display: none; }
 #stage:not(.awake) :is(#timer, #wall) { font-size: 2.6rem; text-shadow: 0 2px 8px #0009; }
 #stage:not(.awake) .under-clock { font-size: .85rem; text-shadow: 0 1px 4px #000; }
@@ -115,6 +122,17 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 @media (max-width: 379px) {
   .bar { left: 6px; right: 6px; gap: 2px; padding: 6px; }
   #start { max-width: 6.4em; padding: 6px 10px; font-size: .9rem; }
+}
+
+/* The break: the time and its two buttons in a row of their own, above the others. */
+@media (orientation: portrait) {
+  #stage[data-state=break].awake .bar { flex-wrap: wrap; row-gap: 10px; padding: 12px 10px 6px; }
+  #stage[data-state=break].awake :is(.clock, #more, #start) { order: -1; }
+  #stage[data-state=break].awake .clock { flex: 1 0 100%; }
+  #stage[data-state=break].awake #timer { font-size: 2.6rem; }
+  #stage[data-state=break].awake :is(#more, #start) { flex: 1 0 40%; max-width: none; min-height: 52px; margin: 0 4px; }
+  #stage[data-state=break].awake .nav { flex-basis: 20%; }
+  #stage[data-state=break] :is(#join, #undo) { bottom: 238px; }
 }
 
 /* ---- Panels: from below on a phone, on the right on a wide screen. */
@@ -233,6 +251,25 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .emojis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 12px; }
 .sheet .emojis button { padding: 0; min-height: 46px; font-size: 1.4rem; border-radius: 12px; }
 .sheet .emojis [aria-pressed=true]:not(:focus-visible) { outline: 3px solid #ebc28b; }
+
+/* Starting a focus: the big number is the focus, the small one below it the break. */
+.sheet .tiles .rhythm { grid-template-rows: 60px 32px; gap: 0; justify-items: stretch; align-items: center; overflow: hidden; text-align: center; background: #8d7a68; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rhythm b { font-size: 1.8rem; line-height: 1; }
+.tiles .rhythm > span:last-child { align-self: stretch; display: grid; place-items: center; background: #5d4d40; font-size: .9rem; }
+.tiles .rhythm[aria-pressed=true]:not(:focus-visible) { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
+.sheet .tiles .rhythm-new { grid-template-rows: 1fr; background: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
+.focus-switches { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
+.sheet .focus-switches button { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 50px; padding: 8px 10px; border-radius: 16px; font-size: .9rem; font-weight: 700; text-align: start; white-space: nowrap; }
+.focus-switches button:disabled { opacity: .5; cursor: default; }
+.sheet [data-focus=friend] { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin-bottom: 14px; padding: 8px 14px; border-radius: 16px; font-weight: 700; text-align: start; }
+[data-focus=friend][aria-pressed=true]:not(:focus-visible) { outline: none; box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
+[data-focus=friend-name] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-focus=left] { flex: none; color: #ebc28b; }
+.sheet :is([data-focus=go], [data-focus=own] > .primary) { width: 100%; min-height: 56px; border-radius: 20px; font-size: 1.05rem; }
+[data-focus=own] .sheet-head [data-focus=back] { grid-column: 1; grid-row: 1; }
+.step { display: grid; grid-template-columns: 4em 52px 1fr 52px; align-items: center; gap: 8px; margin-bottom: 14px; font-weight: 700; }
+.step output { text-align: center; font-size: 1.9rem; font-variant-numeric: tabular-nums; }
+.sheet .step button { min-height: 52px; padding: 0; border-radius: 16px; font-size: 1.6rem; }
 
 /* Light and weather: the whole room moves up above the panel, so each change can be seen. */
 @media (orientation: portrait) {
@@ -399,7 +436,7 @@ body.mini { display: block; padding: 0; min-height: 0; }
 .mini #now .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .mini .clock { position: static; }
 #stage:is(.mini > *) :is(#timer, #wall) { font-size: 1.3rem; }
-.mini :is(.hills, #sound, #view, #menu, #pip, #near, #ask-pair, #old-room, .under-clock) { display: none; }
+.mini :is(.hills, #more, #undo, #sound, #view, #menu, #pip, #near, #ask-pair, #old-room, .under-clock) { display: none; }
 .mini .room-tools { left: 6px; top: 6px; bottom: auto; }
 .mini .room-tools button { min-height: 32px; width: 34px; padding: 2px; }
 .mini #join { left: 50%; right: auto; bottom: 64px; transform: translateX(-50%); min-height: 36px; padding: 6px 12px; font-size: .85rem; white-space: nowrap; }

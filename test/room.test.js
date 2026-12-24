@@ -1,7 +1,7 @@
 // Two people in a room: looks reach the friend, and rooms take the friend's name.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { launch, mySeat, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startServer, until } from './helpers.js';
+import { launch, mySeat, newUser, openPanel, roomPath, roomReady, seatLook, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -160,10 +160,10 @@ test('a cat keeps you company while the friend is away, and follows your state',
   }, 1 - seat);
   assert.deepEqual(bubble, ['none'], 'the cat has no bubble');
 
-  await a.click('#start');
+  await startFocus(a);
   await petOn(1 - seat, 'focus');
   assert.equal(await a.textContent('#seat' + (1 - seat) + '-status'), '在你旁边睡觉');
-  await a.click('#start');
+  await toBreak(a);
   await petOn(1 - seat, 'break');
   assert.equal(await a.evaluate(i => document.getElementById('seat' + i + '-scene').dataset.pet, seat), undefined, 'no cat on my seat');
 
