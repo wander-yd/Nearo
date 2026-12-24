@@ -8,7 +8,7 @@ import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
 import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
-import { createBubbles } from '/bubbles.js';
+import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
@@ -37,7 +37,10 @@ try { myName = cleanName(localStorage.getItem(myNameKey)); } catch {}
 function applyStatic(doc = document) {
   doc.documentElement.lang = languages[lang][1];
   for (const el of doc.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
-  for (const el of doc.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', t(el.dataset.i18nLabel));
+  for (const el of doc.querySelectorAll('[data-i18n-label]')) {
+    el.setAttribute('aria-label', t(el.dataset.i18nLabel));
+    if (el.matches('.card-acts button')) el.title = t(el.dataset.i18nLabel);
+  }
   for (const el of doc.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
   for (const el of doc.querySelectorAll('.langs')) {
     if (!el.children.length) el.append(...Object.entries(languages).map(([code, [name, tag]]) => {
@@ -1240,8 +1243,16 @@ const seats = [0, 1].map(index => ({
   left: byId('seat' + index + '-left'),
   hit: byId('seat' + index + '-scene').querySelector('.hit'),
   sub: byId('seat' + index + '-sub'),
+  icon: document.querySelector('.seat-' + index + ' .status .card-icon'),
+  gone: document.querySelector('.seat-' + index + ' .gone'),
 }));
 const bubbles = createBubbles(stage, seats.map(({ scene }) => scene));
+// The icons on the cards are the same small pixel drawings as in the bubbles.
+function showIcon(el, emoji) {
+  if (el.dataset.emoji !== emoji || !el.style.backgroundImage) el.style.backgroundImage = emoji ? pixels(emoji) : '';
+  el.dataset.emoji = emoji;
+}
+for (const el of document.querySelectorAll('.card-acts .card-icon')) showIcon(el, el.dataset.emoji);
 // ---- The light, the weather and time of day outside, and the radio. Only on this device.
 const airKey = 'body-doubling:air';
 const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'], radio: radios };
@@ -1347,8 +1358,10 @@ function updateSeat(index, { name, state, status, time = '', later = false }) {
   const text = (idle ? status.text : t(state)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
   setText(statusEl, text);
+  // 💬 stands for no emoji, and just being here has none.
+  showIcon(seats[index].icon, !idle ? bubbleFor[state] : status.kind === 'here' || status.emoji === '💬' ? '' : status.emoji);
   if (hit.ariaLabel !== name + ' · ' + text) hit.ariaLabel = name + ' · ' + text;
-  seats[index].sub.hidden = true;
+  seats[index].sub.hidden = seats[index].gone.hidden = true;
   seats[index].seat.classList.remove('is-pet');
   left.hidden = !time;
   setText(left, time);
@@ -1359,7 +1372,7 @@ function updateSeat(index, { name, state, status, time = '', later = false }) {
 // If they said what they were off to do, it acts that out under a thought bubble.
 // The friend's name, if known, stays in the status so you know who is away.
 function updatePet(index, state, friendName) {
-  const { scene, hit, name, status, left, sub, seat: card } = seats[index];
+  const { scene, hit, name, status, left, sub, gone: short, seat: card } = seats[index];
   if (scene.dataset.pet !== state) scene.dataset.pet = state;
   const plan = gone && statusText(gone), said = plan && plan.kind !== 'here' ? plan.kind : '';
   if ((scene.dataset.said ?? '') !== said) { if (said) scene.dataset.said = said; else delete scene.dataset.said; }
@@ -1372,8 +1385,15 @@ function updatePet(index, state, friendName) {
   setText(name, petName);
   setText(status, t({ idle: 'petIdle', focus: 'petFocus', break: 'petBreak' }[state]));
   sub.hidden = !away;
-  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  const leftAt = said && new Date(gone.at - clockOff).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const text = !said ? offline : offline + t('saidAt', said === 'custom' ? t('saidOwn', plan.text) : t(saidLabels[said]), leftAt);
   if (away) setText(sub, text);
+  // The card says it short: where your friend is. The sentence is for screen readers.
+  const [icon, who, at] = short.children;
+  short.hidden = !away;
+  showIcon(icon, said && plan.emoji !== '💬' ? plan.emoji : '');
+  setText(who, said ? away + (said === 'custom' ? ' · ' + plan.text : '') : offline);
+  setText(at, leftAt);
   const label = petName + (said && ' · ' + text);
   if (hit.ariaLabel !== label) hit.ariaLabel = label;
   left.hidden = true;
@@ -1467,7 +1487,7 @@ function render() {
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
 let lastReact = 0;
-const menu = byId('react-menu'), myMenu = byId('my-menu'), petMenu = byId('pet-menu');
+const menu = byId('react-menu'), myMenu = byId('my-menu'), petMenu = byId('pet-menu'), cardTail = byId('card-tail');
 
 // After a wave or heart, both buttons are disabled for 3 seconds so the
 // cooldown is visible instead of taps being silently ignored.
@@ -1551,19 +1571,27 @@ let openCard = -1;
 function placeCard() {
   const { seat: card, scene, hit } = seats[openCard], home = stage.getBoundingClientRect();
   const body = hit.getBoundingClientRect(), tag = scene.querySelector('.bubble').getBoundingClientRect();
-  const top = (tag.height ? Math.min(tag.top, body.top) : body.top) - home.top - card.offsetHeight - 8, half = card.offsetWidth / 2 + 8;
-  card.style.left = Math.max(half, Math.min(home.width - half, body.left + body.width / 2 - home.left)) + 'px';
+  // Your own bubble stays, since your card doesn't repeat it; the others step aside for the card.
+  const top = (tag.height && openCard === seat ? Math.min(tag.top, body.top) : body.top) - home.top - card.offsetHeight - 12, half = card.offsetWidth / 2 + 8;
+  const middle = body.left + body.width / 2 - home.left, left = Math.max(half, Math.min(home.width - half, middle));
+  card.style.left = left + 'px';
   // No room above: go below, so the card never covers a face.
-  card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 8)) + 'px';
+  card.style.top = (top >= 8 ? top : Math.min(home.height - card.offsetHeight - 8, body.bottom - home.top + 12)) + 'px';
+  card.toggleAttribute('data-below', top < 8);
+  cardTail.style.left = Math.max(6, Math.min(card.offsetWidth - 21, middle - left + card.offsetWidth / 2 - 7)) + 'px';
 }
 
 function showCard(index) {
   closeCard(false);
-  const { seat: card, hit } = seats[index];
+  const { seat: card, scene, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
   else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; menu.querySelector('[data-kind=toast]').hidden = !canToast(); }
   else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; goPet(index); }
   openCard = index;
+  card.append(cardTail);
+  cardTail.removeAttribute('hidden');
+  card.classList.toggle('is-me', index === seat);
+  scene.classList.toggle('carded', index !== seat);
   card.classList.add('open');
   hit.setAttribute('aria-expanded', 'true');
   placeCard();
@@ -1575,9 +1603,10 @@ function showCard(index) {
 
 function closeCard(refocus) {
   if (openCard < 0) return;
-  const { seat: card, hit } = seats[openCard];
+  const { seat: card, scene, hit } = seats[openCard];
   menu.hidden = myMenu.hidden = petMenu.hidden = true;
   card.classList.remove('open');
+  scene.classList.remove('carded');
   hit.setAttribute('aria-expanded', 'false');
   openCard = -1;
   if (refocus) hit.focus({ preventScroll: true });
@@ -1774,6 +1803,8 @@ drink.addEventListener('click', () => {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ react: 'drink' }));
   playReaction(seat, 'drink');
 });
+
+byId('pat').addEventListener('click', () => { goPet(1 - seat); playReaction(1 - seat, 'heart'); }); // only you see it
 
 function pickStatus(kind, custom = myStatus.custom) {
   choseAt = Date.now();
