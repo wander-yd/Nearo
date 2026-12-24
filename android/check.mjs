@@ -15,7 +15,7 @@ const say = text => console.log('ok - ' + text);
 // The rest still runs when one part fails, so one run shows every problem.
 const failures = [];
 async function part(name, check) {
-  try { await check(); say(name); } catch (error) { failures.push(name); console.log('not ok - ' + name + '\n' + error.stack); }
+  try { await check(); say(name); } catch (error) { failures.push(name); try { shot('failed-' + failures.length); } catch {} console.log('not ok - ' + name + '\n' + error.stack); }
 }
 async function until(label, check, timeout = 60_000) {
   for (const stop = Date.now() + timeout; Date.now() < stop; await sleep(500)) {
@@ -191,9 +191,10 @@ try {
   assert.deepEqual(failures, []);
 } catch (error) {
   console.log(error.stack);
+  try { console.log(shell('dumpsys package installs | tail -60')); } catch {}
   try { shot('failed'); } catch {}
   try { console.log('page:', await page.run(`location.href + ' | ' + document.body.innerText.slice(0, 600)`)); } catch {}
-  try { console.log(adb('logcat', '-d').split('\n').filter(line => /nearo|PackageInstaller|AndroidRuntime/i.test(line)).slice(-120).join('\n')); } catch {}
+  try { console.log(adb('logcat', '-d').split('\n').filter(line => /nearo|PackageInstaller|AndroidRuntime/i.test(line) && !/ziparchive/.test(line)).slice(-120).join('\n')); } catch {}
   process.exitCode = 1;
 } finally {
   page?.close();

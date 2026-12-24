@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.util.Log;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -77,6 +78,7 @@ public class Update extends BroadcastReceiver {
         session.commit(PendingIntent.getBroadcast(app, 1, new Intent(app, Update.class),
             PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT).getIntentSender());
       } catch (IOException | RuntimeException failed) {
+        Log.w("Nearo", "The update could not start", failed);
         apk.delete();
       } finally {
         busy = false;
@@ -92,7 +94,9 @@ public class Update extends BroadcastReceiver {
   }
 
   @Override public void onReceive(Context context, Intent intent) {
-    if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+    int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+    Log.i("Nearo", "Update: " + status + " " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+    if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
       question = intent.getParcelableExtra(Intent.EXTRA_INTENT);
     }
   }
