@@ -120,6 +120,7 @@ export const roomReady = page => until(page, 'the room to start', () =>
 export async function openPanel(page, name) {
   if (await page.isVisible('#' + name + '-panel')) return;
   await closePanel(page);
+  if (name === 'decor') { await page.click('#view'); await page.click('#view-panel [data-open=decor]'); return panelStill(page); }
   const button = { status: '#now', view: '#view', sound: '#sound', menu: '#menu' }[name];
   if (!button) {
     await page.click('#menu');

@@ -1,11 +1,30 @@
 // Everything in the cabin that stays put, plus the fire and the lights.
-import { T, scene, moved, shape, box, soft, drum, group, onWall, joinStill, joinParts, dice } from './shapes.js';
+import { T, scene, moved, shape, box, soft, drum, group, onWall, joinStill, joinParts, dice, dye, dyed } from './shapes.js';
 import { plan, radios } from './places.js';
 const even = (n, tall = 1) => [n, tall, n]; // smaller, but as tall as before
 const byFire = build => moved([0, 2.6], [0, plan.fire], {}, build);
 
 const W = 10, H = 6.2; // size of the floor and height of the walls
 const wood = '#8a5a40', darkWood = '#6a4030', paleWood = '#a5734e', cream = '#efe4c8', brass = '#efb552';
+// What the two of you can choose, by the names in ../decor.js: a few colours that belong together.
+const palettes = {
+  sofa: { // with the armchair and a stool
+    purple: { frame: '#8a5a9a', back: '#9a69ab', chair: '#56748c', cushion: '#6b8ca4' },
+    green: { frame: '#4f7f72', back: '#629486', chair: '#56748c', cushion: '#6b8ca4' },
+    cream: { frame: '#c9b48e', back: '#dccba6', chair: '#b0654a', cushion: '#c67a5a' },
+  },
+  rug: {
+    red: { edge: '#7c2c38', field: '#a53d3d', line: '#e2c08c', mark: '#4f7f7a' },
+    blue: { edge: '#2f4a6a', field: '#4a7596', line: '#efe4c8', mark: '#e0a060' },
+    green: { edge: '#34523f', field: '#5f8060', line: '#ecdcb0', mark: '#c8604c' },
+  },
+  wall: { // with the curtains
+    sage: { long: '#a3ab93', short: '#949d88', light: '#c8584c', dark: '#b5473f' },
+    blue: { long: '#9fb6c4', short: '#8fa8b8', light: '#f0ead8', dark: '#dfd6c0' },
+    rose: { long: '#c9a59a', short: '#b99489', light: '#7f9a86', dark: '#6d8875' },
+  },
+};
+const paint = Object.fromEntries(Object.entries(palettes).map(([part, choices]) => [part, Object.fromEntries(Object.entries(Object.values(choices)[0]).map(([name, colour]) => [name, dyed(part + ' ' + name, colour)]))]));
 const pick = (list, i) => list[i % list.length];
 const roll = dice(5);
 
@@ -36,7 +55,7 @@ function buildWall(side, id, planks, paint, flat) {
   slab(-.26, H, W + .52, .22, darkWood, side < 3 ? -.26 : W - .1, .36, { id: 'trim' });
 }
 onWall(1, () => {
-  buildWall(1, 'wall', ['#a9805c', '#9c7452'], '#a3ab93', false);
+  buildWall(1, 'wall', ['#a9805c', '#9c7452'], paint.wall.long, false);
   // bookshelves
   for (const h of [4.4, 3.0]) box(0, 6.3, h, .62, 2.9, .16, darkWood);
   for (const [i, [y, w, tall, colour]] of [[8.9, .24, .8, '#c85a4a'], [8.64, .2, .7, '#e0b050'], [8.34, .28, .85, '#4f7f9a'], [8.1, .2, .65, '#7a9a55'], [7.15, .5, .45, '#e8dcc0'], [6.6, .32, .7, '#5f8f6a']].entries()) box(.08, y, 4.56, .42, w, tall, colour, { id: 'book' + i % 3 });
@@ -44,7 +63,7 @@ onWall(1, () => {
   byFire(() => box(0, 1.5, 2.6, 1.1, 2.2, 3.5, '#8c7869')); // chimney
 });
 onWall(2, () => {
-  buildWall(2, 'wallb', ['#9a7455', '#8e694b'], '#949d88', false);
+  buildWall(2, 'wallb', ['#9a7455', '#8e694b'], paint.wall.short, false);
   // window with curtains
   box(5.72, 0, 3.0, 2.9, .1, 2.5, darkWood);
   box(5.92, .02, 3.2, 2.5, .12, 2.1, '#2b3f78', { id: 'sky', flat: true });
@@ -52,11 +71,11 @@ onWall(2, () => {
   drum(.27, .27, .06, 10, '#fff3c4', [7.85, 4.75, .17], { id: 'moon', flat: true }).rotation.x = Math.PI / 2;
   box(7.1, .06, 3.2, .13, .14, 2.1, darkWood);
   box(5.92, .06, 4.2, 2.5, .14, .13, darkWood);
-  for (const x of [5.45, 8.35]) for (let k = 0; k < 3; k++) box(x + k * .18, .05 + (k % 2) * .06, 2.75, .19, .2, 2.9, k % 2 ? '#c8584c' : '#b5473f', { id: 'curtain' + (x > 6) });
+  for (const x of [5.45, 8.35]) for (let k = 0; k < 3; k++) box(x + k * .18, .05 + (k % 2) * .06, 2.75, .19, .2, 2.9, k % 2 ? paint.wall.light : paint.wall.dark, { id: 'curtain' + (x > 6) });
   box(5.2, .1, 5.65, 3.95, .12, .12, '#5a3628');
 });
 onWall(3, () => {
-  buildWall(3, 'wall', ['#a9805c', '#9c7452'], '#a3ab93', true);
+  buildWall(3, 'wall', ['#a9805c', '#9c7452'], paint.wall.long, true);
   const flat = { flat: true };
   // door
   box(W - .12, 6.55, 0, .12, 2.5, 4.7, darkWood, flat);
@@ -69,7 +88,7 @@ onWall(3, () => {
   soft(W - .58, 4.9, 2.4, .46, .9, 1.7, '#efe6d6', .12, { ...flat, to: outdoor[1], own: true });
 });
 onWall(4, () => {
-  buildWall(4, 'wallb', ['#9a7455', '#8e694b'], '#949d88', true);
+  buildWall(4, 'wallb', ['#9a7455', '#8e694b'], paint.wall.short, true);
   const flat = { flat: true };
   for (const [x, h, w, tall, colour, lower] of [[1.4, 3.3, 1.7, 1.3, '#7ba6b8', '#5f8f6a'], [7.0, 3.4, 1.9, 1.4, '#d98a94', '#8a5a9a']]) {
     box(x, W - .14, h, w, .14, tall, darkWood, flat);
@@ -114,10 +133,10 @@ export function flicker(t) {
 {
   const flat = { flat: true, id: 'rug' }, [x, y, dx, dy] = plan.rug, many = length => Math.round((length - 1.3) / .76);
   const layer = (inset, h, colour) => box(x + inset, y + inset, h, dx - 2 * inset, dy - 2 * inset, .04, colour, flat);
-  layer(0, 0, '#7c2c38'); layer(.18, .02, '#e2c08c'); layer(.3, .04, '#a53d3d'); layer(1.0, .06, '#e2c08c'); layer(1.12, .08, '#7c2c38');
+  layer(0, 0, paint.rug.edge); layer(.18, .02, paint.rug.line); layer(.3, .04, paint.rug.field); layer(1.0, .06, paint.rug.line); layer(1.12, .08, paint.rug.edge);
   const diamond = (cx, cy, size, h, colour) => { const d = box(-size / 2, -size / 2, 0, size, size, .04, colour, flat); d.position.set(cx, h, cy); d.rotation.y = Math.PI / 4; };
-  for (let k = 0, n = many(dx); k <= n; k++) for (const side of [.65, dy - .65]) diamond(x + .65 + k * (dx - 1.3) / n, y + side, .42, .09, k % 2 ? '#e2c08c' : '#4f7f7a');
-  for (let k = 1, n = many(dy); k < n; k++) for (const side of [.65, dx - .65]) diamond(x + side, y + .65 + k * (dy - 1.3) / n, .42, .09, k % 2 ? '#e2c08c' : '#4f7f7a');
+  for (let k = 0, n = many(dx); k <= n; k++) for (const side of [.65, dy - .65]) diamond(x + .65 + k * (dx - 1.3) / n, y + side, .42, .09, k % 2 ? paint.rug.line : paint.rug.mark);
+  for (let k = 1, n = many(dy); k < n; k++) for (const side of [.65, dx - .65]) diamond(x + side, y + .65 + k * (dy - 1.3) / n, .42, .09, k % 2 ? paint.rug.line : paint.rug.mark);
 }
 
 // ---- side table and lamp
@@ -185,9 +204,9 @@ export const radioModels = Object.fromEntries(radios.map(name => {
 // ---- sofa, with a checked blanket over the armrest
 const pillow = (at, turn) => { const p = soft(-.4, -.12, -.4, .8, .24, .8, brass, .1, { id: 'pillow' }); p.position.set(...at); p.rotation.set(...turn); };
 moved([4.8, 1.375], plan.sofa.at, { size: [4.6 / 5.5, 1, 1] }, () => {
-  soft(2.3, .3, 0, 5, .75, 2.15, '#8a5a9a', .18);
-  for (const x of [2.5, 4.75]) soft(x, .8, .2, 2.35, 1.7, .72, '#9a69ab');
-  for (const x of [2.05, 6.95]) soft(x, .3, 0, .6, 2.25, 1.35, '#8a5a9a', .16);
+  soft(2.3, .3, 0, 5, .75, 2.15, paint.sofa.frame, .18);
+  for (const x of [2.5, 4.75]) soft(x, .8, .2, 2.35, 1.7, .72, paint.sofa.back);
+  for (const x of [2.05, 6.95]) soft(x, .3, 0, .6, 2.25, 1.35, paint.sofa.frame, .16);
   pillow([3.1, 1.0, 1.25], [-.35, .3, -.2]);
   {
     const check = (i, k) => (i % 2 && k % 2 ? '#a8483f' : i % 2 || k % 2 ? '#d58a70' : '#f3e3c3'), blanket = { id: 'blanket' };
@@ -204,9 +223,9 @@ moved([4.8, 1.375], plan.sofa.at, { size: [4.6 / 5.5, 1, 1] }, () => {
 
 // ---- an armchair by the fire
 {
-  const to = group(scene, [plan.chair.at[0], 0, plan.chair.at[1]], plan.chair.turn), frame = '#56748c';
+  const to = group(scene, [plan.chair.at[0], 0, plan.chair.at[1]], plan.chair.turn), frame = paint.sofa.chair;
   soft(-1.075, -1.1, 0, 2.2, .6, 1.95, frame, .16, { to });
-  soft(-.875, -.7, .15, 1.8, 1.7, .65, '#6b8ca4', .13, { to });
+  soft(-.875, -.7, .15, 1.8, 1.7, .65, paint.sofa.cushion, .13, { to });
   for (const x of [-1.325, .825]) soft(x, -1.1, 0, .5, 2.2, 1.2, frame, .14, { to });
 }
 
@@ -243,26 +262,73 @@ for (const [i, [y, colour, sole]] of [[4.05, '#33323c', '#77758a'], [5, '#efe6d6
   soft(9.35, y + s + .01, .2, .3, .25, .22, colour, .05, own);
 }
 
-// ---- plant
-moved([1.2, 9.1], plan.plant.at, { size: even(plan.plant.size, plan.plant.size) }, () => {
-  drum(.52, .38, .85, 8, '#b5653f', [1.2, .42, 9.1]);
-  drum(.6, .6, .2, 8, '#c97a50', [1.2, .88, 9.1]);
+// ---- plant, or at Christmas a small fir. Each stays apart, so they can be swapped; they share their object names.
+const plant = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]), fir = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]);
+{
+  const to = plant;
+  plant.scale.setScalar(plan.plant.size);
+  drum(.52, .38, .85, 8, '#b5653f', [0, .42, 0], { to, id: 'plantpot' });
+  drum(.6, .6, .2, 8, '#c97a50', [0, .88, 0], { to, id: 'plantrim' });
   for (let k = 0; k < 11; k++) {
     const leaf = new T.ConeGeometry(.2, 1.9 + roll() * .7, 4);
     leaf.scale(1, 1, .35);
     leaf.translate(0, 1.05, 0);
-    const mesh = shape(leaf, k % 3 ? '#4f8a4a' : '#77b058', [1.2, .85, 9.1], { id: 'leaf' + k % 5 });
+    const mesh = shape(leaf, k % 3 ? '#4f8a4a' : '#77b058', [0, .85, 0], { to, id: 'leaf' + k % 5 });
     mesh.rotation.order = 'YXZ';
     mesh.rotation.set(k < 2 ? .12 : .45 + (k % 3) * .16, k * 2.4, 0);
   }
-});
+}
+const bulbs = ['#e85a4a', '#ffd95e', '#6fc0b0'], needles = '#3f7a4a', bulb = { id: 'detail', flat: true };
+{
+  const to = fir;
+  drum(.32, .26, .5, 8, wood, [0, .25, 0], { to, id: 'plantpot' });
+  for (const [i, [r, h, tall]] of [[1.05, .45, 1.15], [.82, 1.15, 1.05], [.56, 1.8, .95]].entries()) shape(new T.ConeGeometry(r, tall, 9), i % 2 ? '#4a8a55' : needles, [0, h + tall / 2, 0], { to, id: 'leaf' + i });
+  shape(new T.OctahedronGeometry(.2, 0), '#ffd95e', [0, 2.92, 0], { to, ...bulb });
+  for (let k = 0; k < 13; k++) {
+    const turn = k * 2.4, r = .98 - k * .062;
+    box(Math.cos(turn) * r - .09, Math.sin(turn) * r - .09, .62 + k * .155, .18, .18, .18, bulbs[k % 3], { to, ...bulb });
+  }
+}
+// The rest of Christmas: a garland over the window and along the mantel, and two stockings.
+const christmas = group(scene);
+{
+  const to = christmas, green = { to, id: 'garland', flat: true };
+  onWall(2, () => {
+    for (let k = 0; k < 12; k++) {
+      const x = 5.1 + k * .37, h = 5.95 - Math.sin(k / 11 * Math.PI * 2) ** 2 * .22;
+      soft(x, .1, h, .42, .3, .34, needles, .08, green);
+      if (k % 2) box(x + .12, .36, h + .02, .19, .14, .19, bulbs[(k >> 1) % 3], { to, ...bulb });
+    }
+  });
+  const y0 = plan.fire - 2.6;
+  for (let k = 0; k < 9; k++) {
+    const y = y0 + .95 + k * .4;
+    soft(1.62, y, 2.62, .34, .44, .3, needles, .08, green);
+    if (k % 2 === 0) box(1.9, y + .1, 2.66, .14, .19, .19, bulbs[(k >> 1) % 3], { to, ...bulb });
+  }
+  for (const [y, colour, cuff] of [[y0 + 1.2, '#c8443f', '#f3ece0'], [y0 + 3.7, '#f3ece0', '#c8443f']]) { // white for one of you, red for the other
+    soft(1.6, y, 1.72, .3, .42, .85, colour, .08, { to, id: 'stocking' });
+    soft(1.62, y, 1.62, .62, .42, .32, colour, .08, { to, id: 'stocking' });
+    box(1.58, y - .03, 2.42, .36, .48, .2, cuff, { to, id: 'cuff' });
+  }
+}
+for (const to of [plant, fir, christmas]) to.traverse(o => { if (o.isMesh) o.userData.own = true; }); // not part of the still room
+fir.visible = christmas.visible = false;
+
+// decor: { sofa, rug, wall, season } as in ../decor.js
+export function furnish(decor) {
+  for (const part in palettes) for (const [name, colour] of Object.entries(palettes[part][decor[part]])) dye(part + ' ' + name, colour);
+  const now = decor.season === 'christmas';
+  fir.visible = christmas.visible = now;
+  plant.visible = !now;
+}
 
 // ---- a desk for two, with a stool each
 moved([0, 0], plan.desk.at, {}, () => {
   soft(-2.2, -.65, 1.3, 4.4, 1.3, .2, '#a87650', .05);
   for (const x of [-2.05, 1.8]) box(x, -.5, 0, .25, 1, 1.3, '#5e3b2a', { id: 'tableleg' });
   box(-1.8, .35, .75, 3.6, .1, .5, '#8f6040', { id: 'tableleg' });
-  for (const [x, colour] of [[-1.05, '#74a78e'], [1.05, '#6b8ca4']]) {
+  for (const [x, colour] of [[-1.05, '#74a78e'], [1.05, paint.sofa.cushion]]) {
     drum(.42, .5, .72, 8, '#8f6040', [x, .36, -1.35], { id: 'stool' + x });
     drum(.54, .54, .2, 10, colour, [x, .82, -1.35], { id: 'seat' + x });
   }
@@ -283,9 +349,9 @@ moved([0, 0], plan.desk.at, {}, () => {
 }
 
 joinStill(scene);
-for (const radio of Object.values(radioModels)) { // each stays apart from the room, so it can be swapped
-  for (const mesh of radio.children) mesh.userData.own = false;
-  joinParts(radio);
+for (const apart of [...Object.values(radioModels), plant, fir, christmas]) { // each stays apart from the room, so it can be swapped
+  for (const mesh of apart.children) mesh.userData.own = false;
+  joinParts(apart);
 }
 
 // ---- a pot on an iron arm, only there while someone cooks

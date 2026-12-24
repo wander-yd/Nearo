@@ -6,6 +6,7 @@ import { mountLookPanel } from '/look-panel.js';
 import { animals, styleOf } from '/pets.js';
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
+import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
 import { cleanTurn, noTurn, overAt, restAfter, stateOf, turnFor } from '/turns.js';
 import { createBubbles } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
@@ -23,6 +24,7 @@ const t = (key, ...args) => {
   const value = strings[lang][key];
   return typeof value === 'function' ? value(...args) : value;
 };
+const capital = word => word[0].toUpperCase() + word.slice(1);
 const langListeners = [];
 const myNameKey = 'body-doubling:name';
 const cleanName = value => Array.from(
@@ -1266,6 +1268,46 @@ lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.
 for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
 showAir();
 
+// ---- How the home is furnished: the same for both, so the server keeps it and says what it is now.
+let decor = cleanDecor(null);
+const decorPanel = byId('decor-panel'), decorNote = byId('decor-note'), paints = {};
+for (const part of ['sofa', 'rug', 'wall']) {
+  const name = Object.assign(document.createElement('h3'), { id: 'paint-' + part }), dots = document.createElement('div');
+  dots.setAttribute('role', 'group');
+  dots.setAttribute('aria-labelledby', name.id);
+  paints[part] = { name, buttons: decorParts[part].map(choice => {
+    const button = Object.assign(document.createElement('button'), { className: 'paint' });
+    button.dataset[part] = choice;
+    button.append(document.createElement('span'));
+    return button;
+  }) };
+  dots.append(...paints[part].buttons);
+  decorPanel.querySelector('.paints').append(name, dots);
+}
+function showDecor(focusing) {
+  const set = setOf(decor);
+  setText(byId('decor-value'), t(set ? 'decor' + capital(set) : 'decorMix'));
+  for (const button of decorPanel.querySelectorAll('[data-set]')) button.setAttribute('aria-pressed', String(button.dataset.set === set));
+  for (const [part, { name, buttons }] of Object.entries(paints)) {
+    setText(name, t('part' + capital(part)));
+    for (const button of buttons) {
+      button.setAttribute('aria-pressed', String(button.dataset[part] === decor[part]));
+      button.setAttribute('aria-label', t('paint' + capital(button.dataset[part])));
+    }
+  }
+  for (const button of decorPanel.querySelectorAll('[data-set], .paint')) button.disabled = focusing;
+  const note = focusing ? 'decorFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
+  decorNote.hidden = !note;
+  if (note) setText(decorNote, t(note));
+}
+decorPanel.addEventListener('click', event => {
+  const { set, ...one } = event.target.closest('[data-set], .paint')?.dataset ?? {}, [part] = Object.keys(one);
+  if (!set && !part || ws?.readyState !== WebSocket.OPEN) return;
+  decor = set ? { ...sets[set] } : { ...decor, [part]: one[part] }; // seen at once; the server then says what it became
+  ws.send(JSON.stringify({ decor }));
+  render();
+});
+
 function timeOfDay(date = new Date()) {
   if (air.time !== 'auto') return air.time;
   const hour = date.getHours();
@@ -1288,7 +1330,7 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, decor, seats: shown });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
@@ -1415,7 +1457,9 @@ function render() {
     && friend.end > now && !friend.up && !turn.up && Math.abs(friend.end - turn.end) < 1000);
   updateWavable(friendHere && friend.online);
   phase.hidden = !together.hidden;
-  updateScene(state === 'focus' || (friendHere && friendState === 'focus'));
+  const focusing = state === 'focus' || (friendHere && friendState === 'focus');
+  showDecor(focusing);
+  updateScene(focusing);
   photos.float(seats[1 - seat].scene, seats[seat].scene);
   bubbles.place();
   if (openCard >= 0) placeCard();
@@ -1937,6 +1981,7 @@ function connect() {
       const came = met && !friend?.online && message.friend?.online;
       met = true;
       friend = message.friend;
+      if (message.decor) decor = cleanDecor(message.decor);
       gone = message.left ?? null;
       if (came) room.react(seat, 'surprised');
       if (came && stateOf(turn, Date.now()) !== 'focus') sounds.alert('came');
@@ -2279,7 +2324,7 @@ function showSheet(name, from) {
   closeCard(false);
   closeSheet();
   openSheet = next;
-  opener = from?.closest('.sheet, .seat') ? byId('menu') : from;
+  opener = from?.closest('.sheet, .seat') ? byId(name === 'decor' || from.closest('#decor-panel') ? 'view' : 'menu') : from;
   openSheet.hidden = false;
   openSheet.scrollTop = 0;
   stage.classList.add('sheeted');
@@ -2294,7 +2339,7 @@ function showSheet(name, from) {
   if (name === 'focus') focusPanel.open();
   if (from?.id === 'radio') soundPanel.show('songs');
   if (name === 'menu') showFocused();
-  stage.classList.toggle('airing', ['view', 'status', 'focus'].includes(name));
+  stage.classList.toggle('airing', ['view', 'decor', 'status', 'focus'].includes(name));
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
 }
