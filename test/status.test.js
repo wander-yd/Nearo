@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { cleanCustom, cleanStatus, emojiFor, ownPose } from '../public/status.js';
-import { closePanel, launch, mySeat, newUser, openPanel, output, pickStatus as pick, roomPath, roomReady, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
+import { closePanel, launch, mySeat, newUser, openPanel, output, pickLook, pickStatus as pick, roomPath, roomReady, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
 const users = [];
@@ -270,12 +270,49 @@ test('you pick the animal that keeps you company, and it stays yours', async () 
   const other = 1 - await mySeat(a), named = text => until(a, text, ([i, text]) => document.getElementById('seat' + i + '-name').textContent === text, [other, text]);
   await named('小猫');
   await openPanel(a, 'look');
-  await a.click('[data-tab=pet]');
-  await a.click('#look-panel [data-pet=capybara]');
+  await pickLook(a, 'pet', 'capybara');
   await closePanel(a);
   await named('水豚');
   await a.reload();
   await named('水豚');
+});
+
+test('you dress the animal from its card, each keeps its own things, and all can be taken back', async () => {
+  const a = await user();
+  await a.goto(server.url + roomPath());
+  await roomReady(a);
+  const other = 1 - await mySeat(a), on = part => a.$$eval(`#look-panel [data-${part}][aria-pressed=true]`, (buttons, part) => buttons.map(button => button.dataset[part]), part);
+  const saved = () => a.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:look')).pet);
+  await a.click(`#seat${other}-scene .hit`);
+  await a.click('#pet-menu button');
+  await a.waitForSelector('#look-panel [data-side=pet][aria-pressed=true]');
+  assert.deepEqual(await on('pet'), ['cat']);
+  await pickLook(a, 'coat', 'orange');
+  await pickLook(a, 'load', 'pudding');
+  for (const thing of ['beret', 'bow', 'crown']) await pickLook(a, 'wear', thing);
+  assert.deepEqual(await on('wear'), ['crown', 'bow'], 'a new hat takes the place of the old one');
+  await pickLook(a, 'pet', 'penguin');
+  await a.click('[data-tab=wear]');
+  assert.deepEqual(await on('wear'), ['none']);
+  await a.click('#look-dice');
+  assert.equal((await saved()).animal, 'penguin', 'by chance only the things change');
+  assert.deepEqual((await saved()).styles.cat, { coat: 'orange', load: 'pudding', wear: ['crown', 'bow'] });
+  await a.click('#look-undo');
+  await a.click('#look-undo');
+  await until(a, 'the cat is back', () => JSON.parse(localStorage.getItem('body-doubling:look')).pet.animal === 'cat');
+  assert.deepEqual(await on('wear'), ['crown', 'bow']);
+  await a.click('#look-panel [data-side=me]');
+  assert.ok(await a.isHidden('#look-dice'));
+  await pickLook(a, 'hair', 'long');
+  assert.deepEqual((await saved()).styles.cat.coat, 'orange', 'your own changes leave the pet as it is');
+});
+
+test('the animal picked before it could be dressed stays', async () => {
+  const a = await user();
+  await a.addInitScript(() => localStorage.setItem('body-doubling:pet', 'capybara'));
+  await a.goto(server.url + roomPath());
+  const other = 1 - await mySeat(a);
+  await until(a, 'the capybara', i => document.getElementById('seat' + i + '-name').textContent === '水豚', other);
 });
 
 test('a sip shows on both screens for a moment, then the status is back', async () => {
