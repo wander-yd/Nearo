@@ -73,8 +73,13 @@ export const launch = () => chromium.launch();
 
 // A separate browser profile: its own localStorage, so its own person.
 // Console errors and page errors are collected in page.errors.
-export async function newUser(browser, options = {}) {
-  const context = await browser.newContext({ locale: 'zh-CN', ...options });
+export const newUser = async (browser, options = {}) => newPage(await browser.newContext({ locale: 'zh-CN', ...options }));
+
+// The same in a profile kept on disk, like someone's own browser. newUser is a private window, where
+// Chromium stops when a page reads a folder back that it had remembered. Close it with page.context().close().
+export const newProfile = async (options = {}) => newPage(await chromium.launchPersistentContext('', { locale: 'zh-CN', ...options }));
+
+async function newPage(context) {
   await context.addInitScript(() => { window.keepControls ??= true; }); // the buttons stay; ui.test.js covers hiding
   // Pictures of the room keep the tests quick, on every page of this person: without a graphics chip,
   // trying the 3D room holds a page up for seconds. scene.test.js covers the 3D room.
