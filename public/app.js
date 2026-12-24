@@ -1170,7 +1170,8 @@ try {
 } catch {}
 if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
 let settled = false; // whether the rest of this file is ready: who you are and who your friend is
-const sounds = createSounds(() => { if (settled) endShare(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff);
+const hearth = byId('hearth');
+const sounds = createSounds(() => { if (settled) { endShare(); showHearth(); } soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff);
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -1196,6 +1197,10 @@ function useApp(app) {
 // One of Nearo's songs is only shared while it plays here.
 function endShare() {
   if (myShare?.song && sounds.state().together?.at !== myShare.at) setShare(null);
+}
+function showHearth() {
+  const { kinds, playing } = sounds.state();
+  hearth.setAttribute('aria-pressed', String(playing.room && kinds.fire.on));
 }
 const hoodOf = (look, otherwise) => shirts[look?.shirt] ?? otherwise;
 const pals = {
@@ -1324,6 +1329,12 @@ function changeAir(next) {
 }
 lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.value) }));
 for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
+// What you see outside is what you hear.
+const weatherSounds = { rain: 'rain', snow: 'breeze' };
+for (const button of airButtons) if (button.dataset.weather) button.addEventListener('click', () => {
+  for (const [weather, kind] of Object.entries(weatherSounds)) sounds.follow(kind, weather === button.dataset.weather);
+});
+hearth.addEventListener('click', () => sounds.follow('fire', hearth.getAttribute('aria-pressed') !== 'true'));
 showAir();
 
 function timeOfDay(date = new Date()) {
@@ -1972,6 +1983,7 @@ function connect() {
   if (!settled) {
     settled = true;
     endShare();
+    showHearth();
     soundPanel.draw();
   }
   const url = new URL(location.pathname, location.href);

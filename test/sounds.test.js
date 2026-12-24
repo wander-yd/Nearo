@@ -376,3 +376,28 @@ test('tapping any of the radios opens the music, also when the buttons are hidde
   assert.deepEqual(page.heard, [], 'nothing plays until a tape is picked');
   assert.deepEqual(page.errors, []);
 });
+
+test('the room sounds the way it looks, and the dice puts sounds together', async () => {
+  const page = await enter(), on = () => page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:sounds') ?? '{}').calm?.on ?? []);
+  await openPanel(page, 'view');
+  await page.click('.seg [data-weather=rain]');
+  await heard(page, 'rain-soft');
+  await page.click('.seg [data-weather=snow]');
+  assert.deepEqual(await on(), ['breeze']);
+  await page.click('.seg [data-weather=clear]');
+  assert.deepEqual(await on(), []);
+  await closePanel(page);
+  await page.click('#hearth');
+  await heard(page, 'fire-soft');
+  assert.equal(await page.getAttribute('#hearth', 'aria-pressed'), 'true');
+  await page.click('#hearth');
+  assert.deepEqual(await on(), []);
+  await openPanel(page, 'sound');
+  await page.click('[data-do=dice]');
+  const first = await on();
+  assert.ok(first.length > 1);
+  await page.click('[data-do=dice]');
+  assert.notDeepEqual(await on(), first);
+  assert.equal(await page.locator('[data-level]').count(), (await on()).length);
+  assert.deepEqual(page.errors, []);
+});

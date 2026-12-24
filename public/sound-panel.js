@@ -43,7 +43,7 @@ const placeIcons = {
   home: '<path d="M4 11l8-7 8 7M6 9.500V20h12V9.500M10 20v-6h4v6"/>',
 };
 const signs = {
-  cross: '<path d="M6 6l12 12M18 6L6 18"/>', heart: '<path d="M12 20C5 15 3 12 3 8.500a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1C21 12 19 15 12 20z"/>', bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>',
+  cross: '<path d="M6 6l12 12M18 6L6 18"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01"/>', heart: '<path d="M12 20C5 15 3 12 3 8.500a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1C21 12 19 15 12 20z"/>', bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10 21h4"/>',
   all: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/>', mix: '<path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/>',
   one: '<path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4M11 10l1.500-1v6"/>',
 };
@@ -132,6 +132,7 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     place ??= Object.keys(places).find(name => places[name].includes(on[0])) ?? 'weather';
     redraw('.sound-mixes', [now.mixes.map(mix => mix.on), kept, on.length > 0], () => [
       make('button', { 'data-do': 'keep', 'aria-label': t('soundKeep'), 'aria-pressed': kept, ...(!on.length && { hidden: '' }) }, icon(signs.heart)),
+      make('button', { 'data-do': 'dice', 'aria-label': t('soundDice') }, icon(signs.dice)),
       ...now.mixes.map((mix, i) => make('button', { 'data-mix': i, 'aria-label': names(mix.on), title: names(mix.on) }, ...mix.on.slice(0, 4).map(kind => icon(icons[kind])))),
     ]);
     for (const button of all('[data-mix]')) press(button, now.mixes[button.dataset.mix].now && now.playing.room);
@@ -273,6 +274,7 @@ export function mountSoundPanel(box, sounds, mine, pals, t, failed) {
     else if (allow) sounds.allow(allow);
     else if (what === 'pause') sounds.pause(button.parentNode.dataset.part);
     else if (what === 'keep') sounds.keepMix();
+    else if (what === 'dice') sounds.surprise();
     else if (what === 'order') sounds.nextOrder();
     else if (what) {
       sounds.skip(what === 'next' ? 1 : -1);

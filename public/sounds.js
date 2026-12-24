@@ -34,6 +34,12 @@ export const places = {
 };
 // Mixes to start from. They can be taken away like the ones someone keeps.
 const starters = [['fire', 'rain'], ['night', 'crickets', 'stream'], ['ocean', 'breeze']].map(on => ({ on, level: {}, file: {} }));
+// Mixes that go well together, for the dice.
+const surprises = [
+  ['rain', 'fire', 'cat'], ['heavy', 'clock', 'vinyl'], ['storm', 'fire'], ['birds', 'stream', 'breeze'], ['night', 'frog', 'crickets'], ['cicada', 'chime', 'breeze'],
+  ['ocean', 'gale'], ['ocean', 'birds'], ['rain', 'train'], ['train', 'pen'], ['rain', 'keys', 'vinyl'], ['drip', 'chime', 'night'], ['fire', 'pen', 'clock'], ['gale', 'fire', 'cat'],
+  ['stream', 'night', 'fire'], ['city', 'rain', 'vinyl'], ['space', 'brown'],
+];
 const MOST_MIXES = 12;
 export const orders = ['all', 'mix', 'one']; // of your own music: one after the other, in any order, the same one again
 const usual = { fire: .7, rain: .35, crickets: .35 }; // how loud until someone moves the bar
@@ -359,6 +365,19 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
         playing.room = true;
       }
       update();
+    },
+    surprise() {
+      const others = surprises.filter(on => !sameMix({ on }));
+      Object.assign(ownMix(), { on: [...others[Math.floor(Math.random() * others.length)]], level: {}, file: {} });
+      playing.room = true;
+      update();
+    },
+    // The room sounds the way it looks: something in it was switched on or off.
+    follow(kind, on) {
+      if (on === (playing.room && mix().on.includes(kind))) return;
+      if (!on && !playing.room) return;
+      if (on && !playing.room) ownMix().on = []; // it starts with this sound alone, not with what was paused
+      this.toggle(kind);
     },
     nextOrder() {
       set.order = orders[(orders.indexOf(set.order) + 1) % orders.length];
