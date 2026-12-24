@@ -7,9 +7,9 @@ i { position: absolute; pointer-events: none; }
 </style>
 <div id="room"><canvas></canvas><i id="seat0-scene"></i><i id="seat1-scene"></i></div>
 <script>
-// What the program asked for: ?look=cabin|floor|duo &state=… &saver=1. Read before the room is built.
+// What the program asked for: ?look=cabin|floor|duo &scene=<json> &saver=1&key=<picture name>. Read before the room is built.
 const asked = new URLSearchParams(location.search);
-window.desk = { look: asked.get('look') || 'floor', state: asked.get('state') || 'focus', saver: asked.get('saver') === '1', version: asked.get('v') || '1' };
+window.desk = { look: asked.get('look') || 'floor', scene: asked.get('scene'), saver: asked.get('saver') === '1', key: asked.get('key') };
 document.documentElement.style.opacity = asked.get('opacity') || 1;
 desk.angle = Number(asked.get('angle')) || (desk.look === 'duo' ? Math.PI / 2 : Math.PI / 4);
 window.roomForce = 'live';

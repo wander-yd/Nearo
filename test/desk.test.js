@@ -1,0 +1,125 @@
+// The desktop program and a page of the same person at the same time: one seat, one status, one timer.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { WebSocket } from 'ws';
+import { launch, newUser, pickStatus, roomPath, sleep, startServer, until } from './helpers.js';
+
+let server, browser;
+const open = [];
+before(async () => { server = await startServer(); browser = await launch(); });
+after(async () => { for (const ws of open) ws.close(); await browser?.close(); await server?.stop(); });
+
+// A connection that keeps what it hears. wait() resolves with the newest message that fits.
+async function enter(path, id, desk = false, phone = false) {
+  const ws = new WebSocket(server.url.replace('http', 'ws') + path + '?id=' + id + (desk ? '&desk=1' : '') + (phone ? '&phone=1' : ''));
+  open.push(ws);
+  const heard = [];
+  ws.on('message', bytes => heard.push(JSON.parse(bytes)));
+  ws.on('close', code => { ws.code = code; });
+  await new Promise(resolve => ws.on('open', resolve));
+  return {
+    ws, heard,
+    say: message => ws.send(JSON.stringify(message)),
+    async wait(label, fits) {
+      for (let i = 0; i < 60; i++) {
+        const found = heard.findLast(fits);
+        if (found) return found;
+        await sleep(50);
+      }
+      throw new Error('never heard: ' + label + '\n' + JSON.stringify(heard.at(-1)));
+    },
+  };
+}
+const hex32 = () => randomBytes(16).toString('hex');
+const state = (status, end = 0, more = {}) => ({ end, name: 'A', status, later: true, ...more });
+
+test('the desktop shares the seat with the page, and both hear what the other chose', async () => {
+  const path = roomPath(), me = hex32();
+  const friend = await enter(path, hex32());
+  friend.say(state('here', 0, { name: 'B' }));
+  const page = await enter(path, me);
+  page.say(state('eat'));
+  const desk = await enter(path, me, true);
+  const first = await desk.wait('what I do', m => m.me?.known);
+  assert.equal(first.me.status, 'eat');
+  assert.equal(first.me.page, true);
+  assert.equal(first.friend.name, 'B');
+
+  const end = Date.now() + 20 * 60_000;
+  desk.say(state('laptop', end));
+  const set = await page.wait('the choice from the desktop', m => m.type === 'set');
+  assert.deepEqual([set.status, set.end], ['laptop', end]);
+  const seen = await friend.wait('one friend', m => m.friend?.status === 'laptop');
+  assert.equal(seen.friend.end, end);
+  assert.equal(page.ws.code, undefined, 'the page stays connected');
+
+  page.say(state('rest', 0));
+  await desk.wait('the choice from the page', m => m.me?.status === 'rest' && m.me.end === 0);
+
+  // Waves reach both, and the sender's other device sees what was sent.
+  friend.say({ react: 'wave' });
+  for (const mine of [page, desk]) await mine.wait('a wave', m => m.type === 'react' && !m.mine);
+  desk.say({ react: 'heart' });
+  await friend.wait('a heart', m => m.type === 'react' && m.kind === 'heart');
+  await page.wait('my own heart', m => m.kind === 'heart' && m.mine);
+
+  // Closing one of them does not send the person away.
+  page.ws.close();
+  await desk.wait('the page is gone', m => m.me?.page === false);
+  await sleep(100);
+  assert.equal(friend.heard.at(-1).friend.online, true);
+  desk.ws.close();
+  await friend.wait('gone', m => m.type === 'presence' && m.left);
+  assert.equal(friend.heard.at(-1).friend, null);
+});
+
+test('a page that opens starts with the timer from the desktop, unless something newer was chosen on it', async () => {
+  const path = roomPath(), me = hex32(), end = Date.now() + 10 * 60_000;
+  const desk = await enter(path, me, true);
+  const first = await desk.wait('hello', m => m.me);
+  assert.equal(first.me.known, false);
+  desk.say(state('laptop', end));
+  await desk.wait('kept', m => m.me?.end === end);
+  await sleep(300);
+
+  let page = await enter(path, me);
+  page.say(state('here', 0));
+  assert.equal((await page.wait('the timer', m => m.type === 'set')).end, end);
+  await sleep(100);
+  assert.equal(desk.heard.at(-1).me.end, end, 'the old page did not stop the timer');
+  page.ws.close();
+
+  page = await enter(path, me);
+  page.say(state('cook', 0, { ago: 10 })); // chosen a moment ago, while the page had no connection
+  await desk.wait('the newer choice', m => m.me?.status === 'cook' && m.me.end === 0);
+  assert.ok(!page.heard.some(m => m.type === 'set'));
+});
+
+test('a phone that locks during a focus still counts as away', async () => {
+  const path = roomPath(), me = hex32();
+  const friend = await enter(path, hex32()), desk = await enter(path, me, true), phone = await enter(path, me, false, true);
+  phone.say(state('here', Date.now() + 60_000, { ago: 0 }));
+  await friend.wait('the focus', m => m.friend?.end > Date.now());
+  phone.ws.terminate();
+  await friend.wait('away', m => m.friend?.away && m.friend.online);
+  desk.ws.close();
+});
+
+test('the page in a browser follows the desktop', async () => {
+  const path = roomPath(), user = await newUser(browser);
+  await user.goto(server.url + path);
+  await pickStatus(user, 'eat');
+  const id = await user.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path);
+  const desk = await enter(path, id, true);
+  await desk.wait('eating', m => m.me?.status === 'eat');
+  desk.say(state('laptop'));
+  await until(user, 'the status from the desktop', () => document.querySelector('[data-status=laptop]').getAttribute('aria-pressed') === 'true');
+  desk.say(state('laptop', Date.now() + 25 * 60_000));
+  await until(user, 'the timer from the desktop', () => document.getElementById('stage').dataset.state === 'focus');
+  await user.reload();
+  await until(user, 'the timer after a reload', () => document.getElementById('stage')?.dataset.state === 'focus');
+  await user.click('#start');
+  await desk.wait('stopped on the page', m => m.me && m.me.end <= Date.now());
+  assert.deepEqual(user.errors, []);
+});

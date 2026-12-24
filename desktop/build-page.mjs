@@ -51,7 +51,7 @@ joinStill(scene);
 `]);
 change('clock.js', ['const face = group(scene, objects.clock.at), hands = [];', "const face = group(scene, objects.clock.at), hands = [];\nface.visible = desk.look === 'cabin';"]);
 change('places.js',
-  ['who?.pose] ?? goes[index].sit;', "who?.pose] ?? (desk.look === 'duo' && who?.cat ? 'deskCat' : goes[index].sit);"],
+  ['goes[index][who?.pose] ?? goes[index].sit;', "(desk.look === 'duo' && desk.spot?.(index, who)) || (goes[index][who?.pose] ?? goes[index].sit);"],
   ['  fireLeft: { at: [2.8, 0, 1.2]', '  deskCat: { at: [6.05, .8, 7.9], turn: 0, forward: .35, top: .92 },\n  fireLeft: { at: [2.8, 0, 1.2]'],
   ['target: at ?', "target: desk.look === 'duo' ? [5, 1.75, 5] : at ?"],
   ['zoom: near || around ? 1.6 : 1,', "zoom: near || around || desk.look === 'duo' ? 1.6 : 1,"],
