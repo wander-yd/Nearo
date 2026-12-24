@@ -9,6 +9,7 @@ const TOO_SLOW = { standard: 120, fine: 300 }; // milliseconds for one picture
 export function createPicture(wrap, settings, { clock = Date.now, drew = () => {} } = {}) {
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [...wrap.querySelectorAll('.person')], still = matchMedia('(prefers-reduced-motion: reduce)');
+  const empty = [...wrap.querySelectorAll('[data-at]')]; // what floats over a free stool
   const feelings = tops.map(() => ({ until: 0 })), stored = {};
   let live = null, kind = '', now = null, key = '', changed = true, posture = '', shownAngle = null;
   let angle = DIAGONAL, drag = null, dragged = false, ease = null, frame = 0, timer = 0, last = 0, beat = 0, cost = 0;
@@ -54,6 +55,10 @@ export function createPicture(wrap, settings, { clock = Date.now, drew = () => {
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
       top.style.setProperty('--pixel', size * looking.zoom + 'px');
     });
+    for (const el of empty) {
+      const at = overHead(spots['seat' + el.dataset.at], {}), [x, y] = project(looking, [at[0], at[1] - 2.1, at[2]]);
+      el.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
+    }
     wrap.dataset.drawn = Number(wrap.dataset.drawn || 0) + 1;
     drew(kind);
     return true;

@@ -199,3 +199,181 @@ test('from the cabin to the café and back', { skip }, async () => {
   assert.match(await two.getAttribute('.person[data-seat="1"] .hit', 'aria-label'), /用电脑/, 'a reload keeps the status');
   for (const page of [one, two]) assert.deepEqual(page.errors, []);
 });
+
+// ---- Friends, who have no account.
+let guests = 0;
+function knock(key, { name = '阿哲', look = 0 } = {}, ip = '10.8.0.' + ++guests) {
+  const ws = new WebSocket(server.url.replace('http', 'ws') + '/cafe', ['nearo-cafe', key], { headers: { 'X-Forwarded-For': ip } });
+  const page = { ws, news: null, heard: [], closed: 0, pass: '', say: data => ws.send(JSON.stringify(data)) };
+  ws.on('open', () => { if (key.length === 6) page.say({ knock: { name, look } }); });
+  ws.on('message', bytes => {
+    const message = JSON.parse(bytes);
+    page.heard.push(message);
+    if (message.type === 'cafe') page.news = message;
+    if (message.type === 'in') page.pass = message.pass;
+  });
+  ws.on('error', () => {});
+  ws.on('close', code => { page.closed = code; });
+  return page;
+}
+
+test('a friend waits outside, learns nothing, and comes in only when one of the two opens', { skip }, async () => {
+  const { a, home } = await couple();
+  const host = await visit('/cafe', a.token), { code } = host.news;
+  assert.match(code, /^\d{6}$/);
+  const friend = knock(code, { name: '阿哲\u202e', look: 2 });
+  await when(() => host.news.waiting.length);
+  assert.deepEqual([host.news.waiting[0].name, host.news.waiting[0].pick], ['阿哲', 2]);
+  // Nothing they send from outside opens the door or reaches the others.
+  const { id } = host.news.waiting[0];
+  for (const attempt of [{ admit: id }, { recode: true }, { react: 'wave', to: host.news.me }, { remove: host.news.me }, { ...idle, name: 'x', status: 'eat' }, { leave: true }]) friend.say(attempt);
+  await sleep(200);
+  assert.deepEqual(friend.heard.map(message => message.type), ['waiting']);
+  assert.equal(host.news.people.length, 1);
+  assert.equal(host.news.code, code);
+
+  host.say({ admit: id });
+  await when(() => friend.news);
+  assert.equal(friend.news.people.length, 2);
+  assert.equal(host.news.people[1].seat, 2);
+  // Inside they are still only a guest.
+  friend.say({ ...idle, name: 'Ebby', look: { hair: 'buzz', shirt: 0 }, status: 'eat' });
+  await when(() => host.news.people[1].status === 'eat');
+  assert.equal(host.news.people[1].name, '阿哲', 'the name they were let in with stays');
+  const other = knock(code, { name: '小雨' });
+  await when(() => host.news.waiting.length);
+  for (const attempt of [{ admit: host.news.waiting[0].id }, { refuse: host.news.waiting[0].id }, { recode: true }, { remove: host.news.me }, { react: 'heart', to: host.news.me }]) friend.say(attempt);
+  await sleep(200);
+  assert.equal(host.news.waiting.length, 1);
+  assert.equal(host.news.code, code);
+  assert.equal(host.heard.length, 0, 'hearts are for the two from the home');
+  const told = JSON.stringify(friend.heard);
+  for (const secret of [home, a.token, 'waiting":[', '"code"', 'account', 'decor']) assert.ok(!told.includes(secret), 'a friend is not told: ' + secret);
+
+  host.say({ refuse: host.news.waiting[0].id });
+  await when(() => other.closed);
+  assert.equal(other.closed, 4009);
+
+  // Coming back after a broken connection needs no knock; being asked to leave ends that, and the code.
+  friend.ws.close();
+  await when(() => host.news.people[1].online === false);
+  const back = knock(friend.pass);
+  await when(() => back.news);
+  assert.equal(back.news.me, id);
+  host.say({ remove: id });
+  await when(() => back.closed);
+  assert.equal(back.closed, 4011);
+  await when(() => host.news.code !== code);
+  for (const key of [friend.pass, code]) {
+    const again = knock(key);
+    await when(() => again.closed);
+    assert.equal(again.closed, 4008);
+  }
+  host.say({ leave: true });
+  await when(() => host.closed);
+});
+
+test('two friends at most, three waiting, and nobody new while the two are away', { skip }, async () => {
+  const { a } = await couple();
+  const host = await visit('/cafe', a.token), { code } = host.news, friends = [];
+  for (let i = 0; i < 3; i++) friends.push(knock(code, { name: '朋友' + i }));
+  await when(() => host.news.waiting.length === 3);
+  const fourth = knock(code);
+  await when(() => fourth.closed);
+  assert.equal(fourth.closed, 4003);
+  for (const { id } of host.news.waiting) host.say({ admit: id });
+  await when(() => host.news.people.length === 3);
+  await sleep(100);
+  assert.equal(host.news.people.length, 3);
+  assert.deepEqual(host.news.people.map(person => person.seat), [0, 2, 3]);
+  assert.equal(host.news.waiting.length, 1, 'no seat left');
+  host.ws.close();
+  await when(() => friends.some(friend => friend.closed));
+  assert.equal(friends.filter(friend => friend.closed === 4010).length, 1);
+  const late = knock(code);
+  await when(() => late.closed);
+  assert.equal(late.closed, 4010);
+  const inside = friends.filter(friend => !friend.closed);
+  assert.equal(inside.length, 2, 'whoever is in can stay');
+  for (const friend of inside) friend.say({ leave: true });
+});
+
+test('guessing codes is stopped, for one address and for everyone together', { skip }, async () => {
+  const own = await startServer({ env: { DATABASE_URL: database } });
+  const guess = (code, ip) => new Promise(resolve => {
+    const ws = new WebSocket(own.url.replace('http', 'ws') + '/cafe', ['nearo-cafe', code], { headers: { 'X-Forwarded-For': ip } });
+    ws.on('close', resolve);
+    ws.on('error', () => {});
+  });
+  try {
+    const one = [];
+    for (let i = 0; i < 45; i++) one.push(await guess(String(i).padStart(6, '0'), '10.9.0.1'));
+    assert.equal(one.at(-1), 4012);
+    const many = await Promise.all(Array.from({ length: 320 }, (_, i) => guess(String(1000 + i).padStart(6, '0'), `10.9.${1 + i % 200}.${i % 250}`)));
+    assert.ok(many.includes(4012));
+    assert.equal(await guess('123456', '10.9.250.250'), 4012);
+  } finally { await own.stop(); }
+});
+
+test('a page that sends far too much is cut off', { skip }, async () => {
+  const { a } = await couple(), host = await visit('/cafe', a.token);
+  for (let i = 0; i < 60; i++) host.say(idle);
+  await when(() => host.closed);
+});
+
+test('a friend comes with a link, without an account', { skip }, async () => {
+  const { a } = await couple();
+  const host = await newUser(browser, { permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } });
+  await host.goto(server.url + '/pair');
+  await host.evaluate(([token]) => { localStorage.setItem('body-doubling:token', token); localStorage.setItem('body-doubling:name', '小安'); }, [a.token]);
+  await host.goto(server.url + '/');
+  await host.waitForURL(/\/r\//);
+  await roomReady(host);
+  await host.goto(server.url + '/cafe');
+  await host.waitForSelector('#code:visible');
+  await host.click('.plus:visible');
+  await panelStill(host);
+  await host.screenshot({ path: join(output, 'cafe-invite.png') });
+  await host.click('#copy');
+  const link = await host.evaluate(() => navigator.clipboard.readText());
+  assert.match(link, /\/cafe#\d{6}$/);
+  await host.click('#invite-panel [data-close]');
+
+  const friend = await newUser(browser, { viewport: { width: 360, height: 640 } });
+  await friend.goto(link);
+  await friend.waitForSelector('#come:visible');
+  await friend.click('[data-look="1"]');
+  await friend.fill('#come-name', '<b>阿哲</b>');
+  await friend.screenshot({ path: join(output, 'cafe-friend.png') });
+  await friend.click('#come-go');
+  await host.waitForSelector('.knock:visible');
+  assert.equal(await host.textContent('.knock b'), '<b>阿哲</b>');
+  await host.screenshot({ path: join(output, 'cafe-knock.png') });
+  await friend.click('#come-go'); // stops waiting
+  await until(host, 'nobody at the door', () => !document.querySelector('.knock'));
+  await startFocus(host);
+  await friend.click('#come-go');
+  await host.waitForSelector('#at-door:visible');
+  assert.equal(await host.locator('.knock').count(), 0, 'a focus is not disturbed');
+  await host.click('#at-door');
+  await host.click('.knock .yes');
+  await friend.waitForSelector('.bar:visible');
+  assert.equal(await friend.textContent('.person[data-seat="0"] .bubble-name'), '小安');
+  assert.ok(await friend.isHidden('#code'));
+  await friend.click('.person[data-seat="0"] .hit');
+  assert.ok(await friend.isHidden('[data-kind=heart]'));
+  await friend.click('#person-panel [data-close]');
+  await friend.reload();
+  await friend.waitForSelector('.bar:visible');
+  assert.ok(await friend.isHidden('#come'), 'a reload needs no knock');
+  assert.deepEqual(await friend.evaluate(() => Object.keys(localStorage).filter(key => /token|:r\/|rooms|day/.test(key))), [], 'no account was made');
+
+  await host.click('#code');
+  await panelStill(host);
+  await host.click('#who button');
+  await friend.waitForSelector('#come:visible');
+  assert.equal(await friend.textContent('#come-status'), '你已经离开');
+  await friend.click('#come-go');
+  await until(friend, 'the old code is dead', () => document.getElementById('come-status').textContent === '找不到这间');
+  for (const page of [host, friend]) assert.deepEqual(page.errors, []);
+});
