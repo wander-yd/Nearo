@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { cleanSounds, kinds, places, songs } from '../public/sounds.js';
 import { strings } from '../public/strings.js';
 import { fileText, kindText, placeText } from '../public/sound-panel.js';
-import { closePanel, launch, newUser, openPanel, output, roomPath, roomReady, sleep, startFocus, startServer, until } from './helpers.js';
+import { closePanel, launch, newProfile, newUser, openPanel, output, roomPath, roomReady, sleep, startFocus, startServer, until } from './helpers.js';
 
 let server, browser;
 before(async () => { server = await startServer(); browser = await launch(); });
@@ -210,8 +210,11 @@ test('your own music plays one song after the other, stays after a reload and is
   assert.deepEqual(page.errors, []);
 });
 
-test('a folder of music shows a song that is added later', async () => {
-  const page = await enter();
+test('a folder of music shows a song that is added later', async t => {
+  const page = await newProfile({ viewport: { width: 393, height: 851 } });
+  t.after(() => page.context().close());
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
   // The browser's own store stands in for a folder on the computer: its window cannot be opened here.
   const put = (name, bytes) => page.evaluate(async ([name, bytes]) => {
     const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('Lofi', { create: true }), steps = name.split('/'), last = steps.pop();
