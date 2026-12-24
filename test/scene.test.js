@@ -184,9 +184,10 @@ test('people walk to where a status belongs, and power saving puts them there at
   assert.notEqual(there, start);
   await openPanel(page, 'menu');
   await page.click('#saving');
+  await closePanel(page);
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());
-    await pickStatus(page, status);
+    await page.evaluate(status => document.querySelector(`#status-row [data-status=${status}]`).click(), status); // without the panel, which moves the whole room
     await until(page, status, place => document.querySelector('.person:not([data-pet])').style.transform === place, place);
     assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
   }

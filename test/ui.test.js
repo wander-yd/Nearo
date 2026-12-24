@@ -104,6 +104,8 @@ for (const [name, options] of Object.entries({ phone, desktop, 'small phone': { 
     await b.click('#start');
     await until(a, 'a friend to join', () => !document.getElementById('join').hidden);
     await openPanel(a, 'status');
+    await a.click('#status-tab-own');
+    await a.click('#own-new');
     await a.fill('#own-words', '一二三四五六七八九十一二三四五六七八九十');
     await a.click('#own-form .primary');
     for (const lang of ['zh', 'hant', 'en']) {

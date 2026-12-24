@@ -134,7 +134,9 @@ export async function closePanel(page) {
 }
 export async function pickStatus(page, kind) {
   await openPanel(page, 'status');
-  await page.click(`[data-status=${kind}]`);
+  await page.click(kind === 'custom' ? '#status-tab-own' : '#status-tab-all');
+  await page.click(`#status-pick [data-status=${kind}]`);
+  await closePanel(page);
 }
 
 // Sets the name a person shows to their friend.

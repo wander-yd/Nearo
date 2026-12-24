@@ -5,7 +5,7 @@ import { cleanLook, cleanSaved, extras, hairColours, hairs, presets, shirts, top
 import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
-import { cleanCustom, cleanStatus, statuses } from '/status.js';
+import { cleanCustom, cleanStatus, emojiFor, ownPose, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
@@ -1250,7 +1250,7 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const poses = { custom: 'sit', here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
+const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', sleep: 'sit', out: 'sit' };
 const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 const shown = [null, null]; // per seat, for the room
@@ -1273,7 +1273,7 @@ function updateSeat(index, { name, tag, state, status, time = '', later = false 
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = { pose: idle ? poses[status.kind] : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
+  shown[index] = { pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? 'stretch' : 'sit', free: idle && status.kind === 'here', mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined };
   const drinking = Date.now() < drinksUntil[index];
   setText(bubble, drinking ? '🥤' : idle ? status.emoji : bubbleFor[state]);
   setText(seats[index].tag, tag);
@@ -1346,10 +1346,7 @@ function render() {
   wall.hidden = state !== 'idle';
   if (state !== 'idle') setText(timer, clock(state === 'focus' ? end - now : end + breakLength - now));
   else setText(wall, new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-  for (const button of statusButtons) {
-    const pressed = String(state === 'idle' && button.dataset.status === myStatus.kind);
-    if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
-  }
+  pressStatus(state === 'idle');
   setText(phase, state === 'idle' ? '' : t(state));
   setText(start, t({ focus: 'stop', break: 'startEarly', idle: 'start' }[state]));
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
@@ -1545,30 +1542,116 @@ function publish() {
 }
 
 // ---- Your own status. It stays until you change it, also after a reload.
-// custom: your own words and emoji, kept for next time while you do something else.
-const statusKey = 'body-doubling:status';
-const statusRow = byId('status-row'), ownStatus = byId('own-status'), ownEmoji = byId('own-emoji'), ownWords = byId('own-words');
-const statusButtons = [...statusRow.querySelectorAll('button')];
+// custom: the last of your own words and emoji.
+const statusKey = 'body-doubling:status', ownKey = 'body-doubling:own-statuses';
+const statusRow = byId('status-row'), ownRow = byId('own-row'), ownForm = byId('own-form'), ownWords = byId('own-words'), ownFace = byId('own-face');
 let myStatus = { kind: 'here', since: Date.now(), custom: null };
 try {
   const kept = JSON.parse(localStorage.getItem(statusKey));
   if (Number.isSafeInteger(kept?.since)) myStatus = { kind: ['sleep', 'out'].includes(kept.kind) ? 'here' : cleanStatus(kept.kind, kept.custom), // opening the page again means you are back
      since: Math.min(kept.since, Date.now()), custom: cleanCustom(kept.custom) };
 } catch {}
-function showOwnStatus() {
-  const { custom } = myStatus;
-  ownStatus.hidden = !custom;
-  if (!custom) return;
-  const face = document.createElement('span'), words = document.createElement('span');
-  face.textContent = custom.emoji;
-  face.ariaHidden = 'true';
-  words.className = 'label';
-  words.textContent = custom.words;
-  ownStatus.replaceChildren(face, words);
-  ownEmoji.value = custom.emoji;
-  ownWords.value = custom.words;
+// The ones you wrote, newest first. Only on this device.
+const OWN = 15, same = (a, b) => a?.words === b?.words && a?.emoji === b?.emoji;
+let own = [];
+try { own = JSON.parse(localStorage.getItem(ownKey)).map(cleanCustom).filter(Boolean); } catch {}
+if (myStatus.custom && !own.some(one => same(one, myStatus.custom))) own.unshift(myStatus.custom);
+function keepOwn(list) {
+  own = list.slice(0, OWN);
+  try { localStorage.setItem(ownKey, JSON.stringify(own)); } catch {}
+  drawOwn();
 }
-showOwnStatus();
+
+// ---- Pictures of yourself doing each thing, made from the room in the look you wear.
+const doing = [...Object.keys(statuses), 'read', 'drink'];
+let pictureLook = '';
+const pictureOf = {}; // what they do -> the picture, or null where there is none
+function fillTile(tile) {
+  const { does, emoji } = tile.dataset, picture = pictureOf[does];
+  if (!picture) return tile.replaceChildren(does && picture === undefined ? '' : emoji || statuses[does] || ''); // still coming, or the emoji does
+  const copy = Object.assign(document.createElement('canvas'), { width: picture.width, height: picture.height });
+  copy.getContext('2d').drawImage(picture, 0, 0);
+  tile.replaceChildren(copy);
+}
+function drawTiles() {
+  const worn = myLook ?? seatDefaults[seat].look, look = JSON.stringify(worn);
+  if (pictureLook === look && doing.every(does => does in pictureOf)) return;
+  if (pictureLook !== look) for (const does of doing) delete pictureOf[does];
+  pictureLook = look;
+  room.portraits(doing.map(does => ({ who: { look: worn, does }, done: picture => {
+    if (pictureLook !== look) return;
+    pictureOf[does] = picture;
+    for (const tile of byId('status-panel').querySelectorAll(`[data-does=${does}]`)) fillTile(tile);
+  } })));
+}
+function faceFor(tile, emoji) {
+  const pose = ownPose(emoji);
+  tile.dataset.does = pose === 'sit' ? '' : pose;
+  tile.dataset.emoji = emoji;
+  fillTile(tile);
+}
+
+// ---- The panel: two tabs of tiles, and a page to write one.
+let editing = null; // the one being changed; null for a new one
+let chosenEmoji = '', emojiByHand = false;
+function drawOwn() {
+  ownRow.replaceChildren(...own.map((one, i) => {
+    const button = document.createElement('button'), face = document.createElement('span'), words = document.createElement('span');
+    button.dataset.status = 'custom';
+    button.dataset.own = i;
+    button.translate = false;
+    face.className = 'tile-picture doing';
+    face.ariaHidden = 'true';
+    faceFor(face, one.emoji);
+    words.className = 'label';
+    words.textContent = one.words;
+    button.append(face, words);
+    return button;
+  }));
+  if (own.length < OWN) {
+    ownRow.insertAdjacentHTML('beforeend', '<button id="own-new" class="tile-new"><span class="tile-picture" aria-hidden="true">+</span><span class="label"></span></button>');
+    ownRow.lastChild.lastChild.textContent = t('statusNew');
+  }
+  pressStatus(stateFor(end, Date.now()) === 'idle');
+}
+function pressStatus(idle) {
+  for (const button of byId('status-pick').querySelectorAll('[data-status]')) {
+    const pressed = idle && button.dataset.status === myStatus.kind && (myStatus.kind !== 'custom' || same(own[button.dataset.own], myStatus.custom));
+    if (button.getAttribute('aria-pressed') !== String(pressed)) {
+      button.setAttribute('aria-pressed', String(pressed));
+      button.querySelector('.edit')?.remove();
+      if (pressed && button.dataset.own) button.insertAdjacentHTML('beforeend', '<svg class="i edit" aria-hidden="true"><use href="#i-pen"/></svg>');
+    }
+  }
+}
+function showStatusTab(mine) {
+  ownForm.hidden = true;
+  byId('status-pick').hidden = false;
+  statusRow.hidden = mine;
+  ownRow.hidden = !mine;
+  byId('status-tab-all').setAttribute('aria-selected', String(!mine));
+  byId('status-tab-own').setAttribute('aria-selected', String(mine));
+}
+function chooseEmoji(emoji) {
+  chosenEmoji = emoji;
+  faceFor(ownFace, emoji);
+  for (const button of ownForm.querySelectorAll('[data-emoji]')) if (button !== ownFace) button.setAttribute('aria-pressed', String(button.dataset.emoji === emoji));
+}
+function writeOwn(one) {
+  editing = one;
+  emojiByHand = Boolean(one);
+  ownWords.value = one?.words ?? '';
+  chooseEmoji(one?.emoji ?? '💬');
+  byId('own-remove').hidden = !one;
+  byId('status-pick').hidden = true;
+  ownForm.hidden = false;
+  ownWords.focus({ preventScroll: true });
+}
+function openStatus() {
+  drawOwn();
+  showStatusTab(myStatus.kind === 'custom');
+  drawTiles();
+}
 
 // A sip is a moment, not a status: you keep doing what you were doing.
 const drink = byId('drink');
@@ -1580,12 +1663,10 @@ drink.addEventListener('click', () => {
 });
 
 function pickStatus(kind, custom = myStatus.custom) {
-  const now = Date.now(), same = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
+  const now = Date.now(), unchanged = kind === myStatus.kind && JSON.stringify(custom) === JSON.stringify(myStatus.custom);
   if (stateFor(end, now) === 'break') end = 0; // picking a status ends the break
-  if (!same) myStatus = { kind, since: now, custom };
+  if (!unchanged) myStatus = { kind, since: now, custom };
   try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
-  showOwnStatus();
-  closeSheet();
   publish();
   render();
 }
@@ -1593,15 +1674,41 @@ statusRow.addEventListener('click', event => {
   const kind = event.target.closest('button')?.dataset.status;
   if (kind) pickStatus(kind);
 });
-byId('status-panel').addEventListener('click', event => {
-  const emoji = event.target.closest('[data-emoji]')?.dataset.emoji;
-  if (emoji) ownEmoji.value = emoji;
+ownRow.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.id === 'own-new') return writeOwn(null);
+  const one = own[button.dataset.own];
+  if (button.getAttribute('aria-pressed') === 'true') writeOwn(one); // the one you are on: change it
+  else pickStatus('custom', one);
 });
-byId('own-form').addEventListener('submit', event => {
+byId('status-tab-all').addEventListener('click', () => showStatusTab(false));
+byId('status-tab-own').addEventListener('click', () => showStatusTab(true));
+byId('own-back').addEventListener('click', () => { showStatusTab(true); byId('status-tab-own').focus({ preventScroll: true }); });
+ownForm.addEventListener('click', event => {
+  const emoji = event.target.closest('button[data-emoji]')?.dataset.emoji;
+  if (!emoji) return;
+  emojiByHand = true;
+  chooseEmoji(emoji);
+});
+ownWords.addEventListener('input', () => { if (!emojiByHand) chooseEmoji(emojiFor(ownWords.value)); });
+byId('own-remove').addEventListener('click', () => {
+  const gone = editing;
+  keepOwn(own.filter(one => !same(one, gone)));
+  if (myStatus.kind === 'custom' && same(myStatus.custom, gone)) pickStatus('here', null);
+  showStatusTab(true);
+});
+ownForm.addEventListener('submit', event => {
   event.preventDefault();
-  const custom = cleanCustom({ emoji: ownEmoji.value, words: ownWords.value });
-  if (custom) pickStatus('custom', custom);
-  else ownWords.focus();
+  if (!ownWords.value.trim()) return ownWords.focus();
+  const custom = cleanCustom({ emoji: chosenEmoji, words: ownWords.value });
+  if (!custom) return ownWords.focus();
+  const at = editing ? own.findIndex(one => same(one, editing)) : -1, others = own.filter(one => !same(one, editing) && !same(one, custom));
+  others.splice(Math.max(0, at), 0, custom);
+  keepOwn(others);
+  pickStatus('custom', custom);
+  showStatusTab(true);
+  byId('status-tab-own').focus({ preventScroll: true }); // the keyboard goes away
 });
 
 // ---- What you see: the room, the time, and whether waves wait until your focus ends.
@@ -1771,7 +1878,7 @@ function showKeptLooks() {
   }), Object.assign(document.createElement('button'), { className: 'subtle small', id: 'kept-remove', textContent: t('keptRemove') }));
   keptRow.replaceChildren(title, list);
 }
-langListeners.push(showKeptLooks);
+langListeners.push(showKeptLooks, drawOwn);
 showKeptLooks();
 applyStatic();
 
@@ -2141,8 +2248,9 @@ function showSheet(name, from) {
   opener?.setAttribute('aria-expanded', 'true');
   if (openSheet === lookPanel) dress(true);
   if (openSheet === dayPanel) dayWheel.draw();
+  if (openSheet.id === 'status-panel') openStatus();
   if (name === 'album') showAlbum();
-  stage.classList.toggle('airing', name === 'view');
+  stage.classList.toggle('airing', name === 'view' || name === 'status');
   stage.style.setProperty('--sheet', openSheet.offsetHeight + 'px');
   openSheet.focus({ preventScroll: true });
 }
