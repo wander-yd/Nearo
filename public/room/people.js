@@ -339,8 +339,8 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       const kick = Math.round(Math.sin(s * TURN / 1.6) * 2) / 2 * hold(seldom, 12, 13.6, moving);
       if (!stands) legs.forEach((l, i) => { l.lower.rotation.x = (atDesk ? 1.4 : .5) + (i ? -kick : kick) * .3; });
       const up = pose === 'stretch' ? hold(s % 6, 1.6, 3.6, moving, .4) : hold(seldom, 17, 18.3, moving, .4);
-      hand(0, [.2 + up * .5, .16 + up * 1.4, .52 - up * .5], .5);
-      hand(1, [-.12 - up * .58, .16 + up * 1.4, .56 - up * .5], .5);
+      hand(0, [.2 + up * 1.1, .16 + up * 1.09, .52 - up * .42], .5); // up and out: the arms are short, straight up they end in the hair
+      hand(1, [-.12 - up * 1.18, .16 + up * 1.09, .56 - up * .46], .5);
       body.rotation.x = -.16 * up;
       hx -= .1 * up;
       if (up > .7) shut = true;
