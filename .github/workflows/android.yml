@@ -56,6 +56,14 @@ jobs:
           profile: pixel_5
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: node android/check.mjs /tmp/one.apk /tmp/two.apk
+      # Also in the log, for signing where the artifact store cannot be reached.
+      - name: Print the unsigned app and the pictures
+        if: always()
+        run: |
+          for file in test-output/app-release-unsigned.apk test-output/android-*.png; do
+            [ -f "$file" ] || continue
+            echo "BEGIN $(basename "$file")"; base64 -w 4000 "$file"; echo "END"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

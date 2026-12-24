@@ -12,6 +12,11 @@ const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer
 const shell = command => adb('shell', command);
 const shot = name => writeFileSync(join(output, 'android-' + name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8 }));
 const say = text => console.log('ok - ' + text);
+// The rest still runs when one part fails, so one run shows every problem.
+const failures = [];
+async function part(name, check) {
+  try { await check(); say(name); } catch (error) { failures.push(name); console.log('not ok - ' + name + '\n' + error.stack); }
+}
 async function until(label, check, timeout = 60_000) {
   for (const stop = Date.now() + timeout; Date.now() < stop; await sleep(500)) {
     try { const value = await check(); if (value) return value; } catch {}
@@ -62,6 +67,9 @@ try {
   for (const name of ['com.android.chrome', 'org.chromium.webview_shell']) { try { shell('pm disable-user --user 0 ' + name); } catch {} }
   const browsers = shell('cmd package query-activities -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com');
   assert.match(browsers, /No activities found/, 'no browser is left on the phone');
+  // The size of the phone it is for (POCO M5), at half the pixels.
+  shell('wm size 540x1204');
+  shell('wm density 220');
   adb('install', '-r', first);
   shell('pm grant app.nearo android.permission.POST_NOTIFICATIONS');
   shell('am start -W -n app.nearo/.MainActivity');
@@ -73,7 +81,7 @@ try {
 
   // A browser's account with one room, then its code typed into the app.
   const path = roomPath();
-  const made = await fetch(server.url + '/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ self: 'a'.repeat(32), rooms: [{ code: path.slice(3), name: 'Test', last: Date.now() }] }) });
+  const made = await fetch(server.url + '/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ self: 'a'.repeat(32), rooms: [{ code: path.slice(3), id: 'b'.repeat(32), name: 'Test', last: Date.now() }] }) });
   const { token } = await made.json();
   assert.ok(token, 'an account: ' + made.status);
   const { code } = await (await fetch(server.url + '/api/pair', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })).json();
@@ -90,7 +98,7 @@ try {
   console.log('webgl2:', await page.run(`!!document.createElement('canvas').getContext('webgl2')`), '| room drawn as:', await page.run(`document.querySelector('#scene canvas') ? 'canvas' : 'picture'`));
   say('the room opens');
 
-  // Links that leave Nearo.
+  await part('links outside Nearo, target=_blank too, never load in it', async () => {
   for (const href of ['https://example.com/', 'https://drive.google.com/drive/folders/x', 'obsidian://open?vault=x']) {
     await page.run(`(() => { document.getElementById('test-link')?.remove(); const a = Object.assign(document.createElement('a'), { id: 'test-link', href: ${JSON.stringify(href)}, target: '_blank', rel: 'noopener noreferrer', textContent: 'link' }); a.style = 'position:fixed;top:40%;left:40%;z-index:99999;padding:20px;background:red'; document.body.append(a); })()`);
     await page.tap('#test-link');
@@ -100,9 +108,9 @@ try {
     if (href.includes('drive')) shot('3-no-app');
   }
   await page.run(`document.getElementById('test-link').remove()`);
-  say('links outside Nearo, target=_blank too, never load in it');
+  });
 
-  // Paste into a text field.
+  await part('paste works', async () => {
   await page.run(`(() => { const i = Object.assign(document.createElement('input'), { id: 'test-paste', value: 'https://drive.google.com/x' }); i.style = 'position:fixed;top:40%;left:10%;z-index:99999'; document.body.append(i); i.focus(); i.select(); })()`);
   shell('input keyevent 278'); // copy
   await sleep(500);
@@ -110,10 +118,11 @@ try {
   await page.tap('#test-paste');
   shell('input keyevent 279'); // paste
   await until('the pasted text', () => page.run(`document.getElementById('test-paste').value === 'https://drive.google.com/x'`), 8000);
-  await page.run(`document.getElementById('test-paste').remove(); localStorage.setItem('nearo:album', 'kept')`);
-  say('paste works');
+  await page.run(`document.getElementById('test-paste').remove()`);
+  });
+  await page.run(`localStorage.setItem('nearo:album', 'kept')`);
 
-  // Focus: the screen stays on, and a locked phone rings at the end.
+  await part('a locked, sleeping phone still tells that the timer ended', async () => {
   await page.tap('#start');
   await until('focus', () => page.run(`JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end > Date.now()`));
   await sleep(1500);
@@ -127,11 +136,11 @@ try {
   shell('input keyevent 224');
   await sleep(1500);
   shot('4-locked');
-  say('a locked, sleeping phone still tells that the timer ended');
   shell('wm dismiss-keyguard');
   await sleep(1500);
   shell('am start -n app.nearo/.MainActivity');
   await until('the notification to go away', () => !/NotificationRecord.*app\.nearo/.test(shell('dumpsys notification --noredact')), 10_000);
+  });
 
   // The site changes: the open app shows it by itself. The app has a new version: it installs itself.
   page.close();
@@ -162,8 +171,10 @@ try {
   await sleep(4000);
   shot('5-updated');
   say('and kept its storage');
+  assert.deepEqual(failures, []);
 } catch (error) {
   shot('failed');
+  try { console.log('page:', await page.run(`location.href + ' | ' + document.body.innerText.slice(0, 600)`)); } catch {}
   console.log(adb('logcat', '-d', '-t', '300'));
   throw error;
 } finally {
