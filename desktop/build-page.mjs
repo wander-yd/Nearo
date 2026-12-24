@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('..', import.meta.url)), out = process.argv[2
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'room'), { recursive: true });
 mkdirSync(join(out, 'vendor'));
-for (const name of ['animals', 'clock', 'furniture', 'motion', 'people', 'pixels', 'places', 'room', 'shapes', 'view', 'walks']) cpSync(join(root, 'public/room', name + '.js'), join(out, 'room', name + '.js'));
+for (const name of ['animals', 'clock', 'furniture', 'motion', 'people', 'pixels', 'places', 'room', 'shapes', 'view', 'walks', 'wardrobe']) cpSync(join(root, 'public/room', name + '.js'), join(out, 'room', name + '.js'));
 for (const name of ['looks.js', 'pets.js']) cpSync(join(root, 'public', name), join(out, name));
 for (const name of ['three.module.js', 'three.core.js']) cpSync(join(root, 'node_modules/three/build', name), join(out, 'vendor', name));
 for (const name of ['index.html', 'desk.js']) cpSync(join(root, 'desktop/page', name), join(out, name));

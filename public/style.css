@@ -578,23 +578,27 @@ body.mini { display: block; padding: 0; min-height: 0; }
 #own-link { display: grid; gap: 12px; justify-items: center; }
 #list-notice:empty { display: none; }
 
-#look-choices { min-height: 280px; } /* two rows, so the panel keeps its height */
+#look-choices { min-height: 340px; } /* the tallest tab, so the panel keeps its height */
 .look-panel .sheet-head { grid-template-columns: 44px 44px 1fr 44px 44px; margin-bottom: 4px; }
 .look-panel .sheet-head > * { grid-row: 1; }
 .look-panel .seg { grid-column: 3; justify-self: center; }
 #look-dice { grid-column: 4; }
 #look-dice[hidden] { display: none; }
 .look-panel .sheet-head [data-close] { grid-column: 5; }
-.look-tabs { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 14px; }
+.look-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-bottom: 14px; }
 .sheet .look-tabs button { padding: 8px 0; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: .95rem; white-space: nowrap; }
 .sheet .look-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
 .tiles.bare .tile-picture { display: none; }
 .sheet .tiles.bare button { min-height: 52px; padding: 8px 4px; align-content: center; background: #40352b; }
 .tiles.bare button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .look-colours button[aria-pressed=true] { outline: none; color: #fff; font-weight: 700; }
-.look-colours { display: grid; grid-template-columns: repeat(7, 44px); justify-content: space-between; margin-top: 14px; }
-.sheet .look-colours button { width: 44px; min-height: 44px; padding: 0; background: none; border-radius: 50%; display: grid; place-items: center; }
-.look-colours span { width: 36px; height: 36px; border-radius: 50%; border: 2px solid #8d7a68; }
+.look-colours { display: grid; grid-template-columns: repeat(7, minmax(0, 44px)); justify-content: space-between; gap: 4px 0; margin-top: 12px; }
+.tiles.few { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px; }
+.tiles.many { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 8px; }
+.tiles.many .tile-picture { height: 66px; }
+.tiles.many .tile-picture canvas { width: 66px; height: 66px; margin-left: -33px; }
+.sheet .look-colours button { width: 100%; min-height: 40px; padding: 0; background: none; border-radius: 50%; display: grid; place-items: center; }
+.look-colours span { width: 32px; height: 32px; border-radius: 50%; border: 2px solid #8d7a68; }
 .look-colours [aria-pressed=true] span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 :is(.look-colours, .look-tabs) button:focus-visible { outline: 3px solid #ffda99; outline-offset: 3px; }
 .look-more { display: flex; gap: 10px; margin: 14px 0 0; }

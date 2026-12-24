@@ -17,17 +17,25 @@ export const loads = {
   shiba: ['none', ...onHead], rabbit: ['none', ...onHead], penguin: ['none', ...onHead],
 };
 export const wears = ['beret', 'straw', 'party', 'crown', 'flower', 'bow', 'scarf'];
-// Only one of each of these at a time.
+// Things of which only one can be worn at a time are in one group. The people in looks.js use these too.
+// chosen(): what is known of `asked`, in the order of `all`, one from each group.
+export const chosen = (all, asked, groups) => all.filter(name => asked.includes(name) && !groups.some(group => group.includes(name) && group.find(other => asked.includes(other)) !== name));
+// swapped(): puts something on or takes it off; what cannot go with it comes off.
+export function swapped(all, worn, name, groups) {
+  if (worn.includes(name)) return worn.filter(other => other !== name);
+  const group = groups.find(group => group.includes(name)) ?? [];
+  return all.filter(other => other === name || (worn.includes(other) && !group.includes(other)));
+}
 const together = [['beret', 'straw', 'party', 'crown'], ['flower', 'bow']];
 export const hats = together[0];
 
 export const usualStyle = animal => ({ coat: coats[animal][0], load: loads[animal][0], wear: [] });
 function cleanStyle(animal, style) {
-  const usual = usualStyle(animal), asked = Array.isArray(style?.wear) ? style.wear : [];
+  const usual = usualStyle(animal);
   return {
     coat: coats[animal].includes(style?.coat) ? style.coat : usual.coat,
     load: loads[animal].includes(style?.load) ? style.load : usual.load,
-    wear: wears.filter(name => asked.includes(name) && !together.some(group => group.includes(name) && group.find(other => asked.includes(other)) !== name)),
+    wear: chosen(wears, Array.isArray(style?.wear) ? style.wear : [], together),
   };
 }
 // A checked copy, or null when no animal was picked.
@@ -38,12 +46,7 @@ export function cleanPet(pet) {
 }
 export const styleOf = (pet, animal = pet.animal) => pet.styles[animal] ?? usualStyle(animal);
 export const dressed = (pet, change) => ({ ...pet, styles: { ...pet.styles, [pet.animal]: { ...styleOf(pet), ...change } } });
-// Puts something on or takes it off; what cannot go with it comes off.
-export function toggled(wear, name) {
-  if (wear.includes(name)) return wear.filter(other => other !== name);
-  const group = together.find(group => group.includes(name)) ?? [];
-  return wears.filter(other => other === name || (wear.includes(other) && !group.includes(other)));
-}
+export const toggled = (wear, name) => swapped(wears, wear, name, together);
 const any = list => list[Math.floor(Math.random() * list.length)];
 // Something else to wear, never what it has on now.
 export function surprise(pet) {
