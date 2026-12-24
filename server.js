@@ -37,6 +37,7 @@ const sources = Object.entries({
   '/focus-panel.js': ['focus-panel.js', 'text/javascript'],
   '/status.js': ['status.js', 'text/javascript'],
   '/album.js': ['album.js', 'text/javascript'],
+  '/bubbles.js': ['bubbles.js', 'text/javascript'],
   '/photos.js': ['photos.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
