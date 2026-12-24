@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanLook, cleanSaved, presets, MOST_OUTFITS } from '../public/looks.js';
+import { animals, cleanPet, coats, dressed, loads, styleOf, surprise, toggled } from '../public/pets.js';
 
 test('looks from the first version get the missing parts filled in', () => {
   assert.deepEqual(cleanLook({ hair: 'short', shirt: 2 }), { hair: 'short', hairColour: 2, top: 'hoodie', shirt: 2, hood: false, extras: [] });
@@ -28,4 +29,30 @@ test('outfits are checked, and the one worn stays the one worn', () => {
   assert.deepEqual(cleanSaved(saved), saved, 'checking twice changes nothing');
   assert.equal(cleanSaved({ ...presets.black, slot: 9, outfits: Array(9).fill(presets.black) }).outfits.length, MOST_OUTFITS);
   assert.deepEqual(cleanSaved({ ...presets.black, slot: 0, outfits: [] }).outfits, [{ ...presets.black, from: 'me', name: '' }]);
+});
+
+test('the pet is saved with the outfits and checked, and your friend does not get it', () => {
+  const pet = { animal: 'shiba', styles: { shiba: { coat: 'black', load: 'duck', wear: ['bow', 'beret'] }, cat: { coat: 'navy', load: 'x', wear: ['crown', 'straw', 'y'] }, toString: {} }, more: 1 };
+  const saved = cleanSaved({ ...presets.white, slot: 0, outfits: [presets.white], pet });
+  assert.deepEqual(saved.pet, { animal: 'shiba', styles: { cat: { coat: 'grey', load: 'toast', wear: ['straw'] }, shiba: { coat: 'black', load: 'duck', wear: ['beret', 'bow'] } } });
+  assert.deepEqual(cleanSaved(saved), saved, 'checking twice changes nothing');
+  assert.ok(!('pet' in cleanLook(saved)));
+  for (const bad of [null, 1, 'cat', {}, { animal: 'toString' }]) assert.equal(cleanPet(bad), null);
+  assert.ok(!('pet' in cleanSaved({ ...presets.white, pet: { animal: 'dragon' } })));
+});
+
+test('one hat at a time, and a surprise is always something new that the animal can wear', () => {
+  assert.deepEqual(toggled(['beret', 'scarf'], 'crown'), ['crown', 'scarf']);
+  assert.deepEqual(toggled(['crown', 'scarf'], 'crown'), ['scarf']);
+  for (const animal of animals) {
+    let pet = { animal, styles: {} };
+    assert.deepEqual(styleOf(pet), { coat: coats[animal][0], load: loads[animal][0], wear: [] });
+    for (let i = 0; i < 50; i++) {
+      const next = surprise(pet);
+      assert.notDeepEqual(styleOf(next), styleOf(pet));
+      assert.deepEqual(cleanPet(next), next);
+      pet = next;
+    }
+  }
+  assert.deepEqual(dressed({ animal: 'cat', styles: {} }, { load: 'cake' }).styles.cat, { coat: 'grey', load: 'cake', wear: [] });
 });
