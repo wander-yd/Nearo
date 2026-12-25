@@ -6,9 +6,10 @@
 // for coming back after a broken connection, until the café closes or they are asked to leave.
 //
 // People who meet here can become friends when both say so. That needs an account: a friend's page
-// tells which one is theirs, and nobody else hears more than that there is one.
+// tells which one is theirs, and nobody else hears more than that there is one. One of the two can
+// invite their own friends: that opens the door before they come, so they need no code and no knock.
 import { randomBytes, randomInt } from 'node:crypto';
-import { cleanLook, guestLooks } from './public/looks.js';
+import { cleanLook, cleanSaved, guestLooks } from './public/looks.js';
 import { cleanCafeStatus } from './public/status.js';
 import { cleanTurn } from './public/turns.js';
 
@@ -22,8 +23,9 @@ const FULL = 4003, OTHER_TAB = 4004, BUSY = 4005, NO_SUCH = 4008, REFUSED = 4009
 
 // send(ws, data) sends to one page. moved(home) is told when somebody came, left or came back.
 // atHome(home, account) says whether someone has the home open. db keeps who is friends with whom.
-export function createCafes({ version, most, cleanName, send, moved, atHome, db }) {
-  const cafes = new Map(); // home -> { home, code, people, waiting, passes }
+// invited(account) is told when what invitesFor(account) says may have changed.
+export function createCafes({ version, most, cleanName, send, moved, atHome, invited, db }) {
+  const cafes = new Map(); // home -> { home, code, people, waiting, passes, invites }, invites: [{ key, by, name, account }]
   const codes = new Map(); // code -> café
 
   function newCode(cafe) {
@@ -37,7 +39,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
     const waiting = [...cafe.waiting.values()].map(({ id, name, pick }) => ({ id, name, pick }));
     for (const person of cafe.people.values()) {
       const { ws, id, account } = person;
-      if (ws) send(ws, { type: 'cafe', version, now, me: id, people: people.map(one => ({ ...one, ...tie(person, cafe.people.get(one.id)) })), ...(account && { code: cafe.code, waiting }) });
+      if (ws) send(ws, { type: 'cafe', version, now, me: id, people: people.map(one => ({ ...one, ...tie(person, cafe.people.get(one.id)) })), ...(account && { code: cafe.code, waiting, pals: palsOf(cafe, person) }) });
     }
   }
   // What one person knows of another: known says that they can be blocked, tie how the two stand.
@@ -73,7 +75,19 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
       const ties = await db.friends(account);
       for (const person of theirs) setTies(person, ties);
     }
+    // This is only called for two who are no longer friends or have just become it.
+    for (const cafe of cafes.values()) dropInvites(cafe, ({ by, account }) => accounts.includes(by) && accounts.includes(account));
     for (const cafe of cafes.values()) if ([...cafe.people.values()].some(person => accounts.includes(person.who))) broadcast(cafe);
+  }
+  // Which of their own friends someone of the home has invited, and which are here.
+  const palsOf = (cafe, { account, friends }) => ({
+    invited: cafe.invites.filter(invite => invite.by === account).map(invite => invite.account),
+    here: [...cafe.people.values()].map(one => one.who).filter(who => friends?.has(who)),
+  });
+  function dropInvites(cafe, which) {
+    const gone = cafe.invites.filter(which);
+    cafe.invites = cafe.invites.filter(invite => !gone.includes(invite));
+    for (const { account } of gone) invited(account);
   }
   const hostIn = cafe => [...cafe.people.values()].some(person => person.account && person.ws);
   const freeSeat = (cafe, seats) => seats.find(seat => ![...cafe.people.values()].some(person => person.seat === seat));
@@ -85,11 +99,13 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
     if (!hostIn(cafe)) turnAway(cafe, NOBODY, 'Nobody to open'); // friends can stay, but nobody new gets in
     if (cafe.people.size) broadcast(cafe);
     else { cafes.delete(cafe.home); codes.delete(cafe.code); }
+    for (const { account } of cafe.invites) invited(account);
     moved(cafe.home);
   }
   function remove(cafe, person) {
     if (cafe.people.get(person.id) !== person) return;
     cafe.people.delete(person.id);
+    if (person.account) dropInvites(cafe, ({ by }) => by === person.account);
     changed(cafe);
   }
 
@@ -137,6 +153,14 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
     }
     if ('react' in message) return react(cafe, person, message);
     if ('befriend' in message || 'ignore' in message || 'unfriend' in message || 'block' in message) return void befriend(cafe, person, message);
+    if (person.account && 'invite' in message) {
+      const account = message.invite;
+      if (!person.friends.has(account) || cafe.invites.some(invite => invite.by === person.account && invite.account === account)) return;
+      if ([...cafe.people.values()].some(one => one.who === account)) return;
+      cafe.invites.push({ key: randomBytes(16).toString('hex'), by: person.account, name: person.name ?? '', account });
+      invited(account);
+      return broadcast(cafe);
+    }
     if (person.account && ('admit' in message || 'refuse' in message || 'remove' in message || 'recode' in message)) return decide(cafe, message);
     const turn = cleanTurn(message, Date.now()), away = message.away ?? false;
     if (!turn || typeof away !== 'boolean') return;
@@ -194,6 +218,15 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
     await friendsChanged([person.who, other.who]);
     for (const [one, two] of [[person, other], [other, person]]) if (one.ws) send(one.ws, { type: 'friend', name: two.name });
   }
+  function letIn(cafe, guest, seat, look, saved = null) {
+    const pass = randomBytes(16).toString('hex');
+    guest.person = { id: guest.id, seat, name: guest.name, look, saved, pass, who: guest.who, friends: guest.friends, blocks: guest.blocks, end: 0, up: 0, rest: 0 };
+    cafe.passes.set(pass, guest.person);
+    send(guest.ws, { type: 'in', pass });
+    sit(cafe, guest.person, guest.ws, guest.phone);
+    dropInvites(cafe, ({ account }) => account === guest.who);
+    changed(cafe);
+  }
   // What only the two from the home can do: open the door or not, ask someone to leave, change the code.
   function decide(cafe, message) {
     const guest = cafe.waiting.get(message.admit ?? message.refuse);
@@ -201,12 +234,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
       const seat = freeSeat(cafe, guestSeats);
       if (!guest || seat === undefined) return;
       cafe.waiting.delete(guest.id);
-      const pass = randomBytes(16).toString('hex');
-      guest.person = { id: guest.id, seat, name: guest.name, look: guestLooks[guest.pick], pass, who: guest.who, friends: guest.friends, blocks: guest.blocks, end: 0, up: 0, rest: 0 };
-      cafe.passes.set(pass, guest.person);
-      send(guest.ws, { type: 'in', pass });
-      sit(cafe, guest.person, guest.ws, guest.phone);
-      return changed(cafe);
+      return letIn(cafe, guest, seat, guestLooks[guest.pick]);
     }
     if ('refuse' in message) {
       if (!guest) return;
@@ -235,7 +263,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
       let cafe = cafes.get(home);
       if (!cafe) {
         if (cafes.size >= most) return refuse(ws, BUSY, 'Server busy');
-        cafe = { home, code: '', people: new Map(), waiting: new Map(), passes: new Map() };
+        cafe = { home, code: '', people: new Map(), waiting: new Map(), passes: new Map(), invites: [] };
         cafes.set(home, cafe);
         newCode(cafe);
       }
@@ -248,7 +276,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
       sit(cafe, person, ws, phone);
       changed(cafe);
     },
-    // A friend with the code (six digits) or a pass. False when neither opens anything: the caller counts those.
+    // A friend with the code (six digits), a pass or an invitation. False when neither opens anything: the caller counts those.
     knock(ws, key, phone) {
       const known = key.length > 6 && [...cafes.values()].find(cafe => cafe.passes.has(key));
       if (known) {
@@ -264,7 +292,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
         changed(known);
         return true;
       }
-      const cafe = codes.get(key);
+      const cafe = codes.get(key) ?? [...cafes.values()].find(one => one.invites.some(invite => invite.key === key));
       if (!cafe) { refuse(ws, NO_SUCH, 'No such café'); return false; }
       const guest = { id: randomBytes(4).toString('hex'), ws, phone, since: Date.now(), person: null };
       listen(ws, async message => {
@@ -273,17 +301,21 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
         guest.asking = true;
         const found = message.knock.token && await whose(message.knock.token);
         const blocked = found && await db.blockedAt(cafe.home, found.who).catch(() => false);
+        const saved = found && key.length > 6 ? await db.lookOf(found.who).then(cleanSaved, () => null) : null;
         guest.asking = false;
         if (ws.readyState !== ws.OPEN) return;
         // The same questions again: some time may have passed since the page was opened.
-        if (codes.get(key) !== cafe) return ws.close(NO_SUCH, 'No such café');
+        // An invitation is only for the one it was made for.
+        const asked = Boolean(found) && cafes.get(cafe.home) === cafe && cafe.invites.some(invite => invite.key === key && invite.account === found.who);
+        if (codes.get(key) !== cafe && !asked) return ws.close(NO_SUCH, 'No such café');
         if (!hostIn(cafe)) return ws.close(NOBODY, 'Nobody to open');
-        if (freeSeat(cafe, guestSeats) === undefined || cafe.waiting.size >= MOST_WAITING) return ws.close(FULL, 'Full');
+        if (freeSeat(cafe, guestSeats) === undefined || !asked && cafe.waiting.size >= MOST_WAITING) return ws.close(FULL, 'Full');
         if (blocked) return ws.close(REFUSED, 'Not now');
         if (found) know(guest, found);
         const name = cleanName(message.knock.name).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
         if (!name) return ws.close(REFUSED, 'No name');
         Object.assign(guest, { name, pick: Number.isInteger(message.knock.look) && guestLooks[message.knock.look] ? message.knock.look : 0 });
+        if (asked) return letIn(cafe, guest, freeSeat(cafe, guestSeats), cleanLook(saved) ?? guestLooks[guest.pick], saved);
         cafe.waiting.set(guest.id, guest);
         send(ws, { type: 'waiting', version });
         broadcast(cafe);
@@ -293,6 +325,9 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
       return true;
     },
     friendsChanged,
+    // Where someone is awaited now: whose name, and the key to go in with. Nothing while nobody could let them in.
+    invitesFor: account => [...cafes.values()].flatMap(cafe => (hostIn(cafe) && freeSeat(cafe, guestSeats) !== undefined ? cafe.invites : [])
+      .filter(invite => invite.account === account).map(({ key, name }) => ({ key, name }))),
     isOwn: (home, code) => cafes.get(home)?.code === code,
     // What the page at home shows of the café: how many are in it, and whether the other one is. Null while it is closed.
     seenBy(home, account) {
@@ -306,7 +341,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
     },
     // The look chosen last, on any device, is the one that everybody sees.
     wears(account, saved) {
-      for (const cafe of cafes.values()) for (const person of cafe.people.values()) if (person.account === account) {
+      for (const cafe of cafes.values()) for (const person of cafe.people.values()) if (person.account === account || person.saved && person.who === account) {
         Object.assign(person, { saved, look: cleanLook(saved) });
         broadcast(cafe);
       }
@@ -317,6 +352,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, db 
       cafes.delete(home);
       codes.delete(cafe.code);
       cafe.passes.clear();
+      dropInvites(cafe, () => true);
       turnAway(cafe, NO_SUCH, 'Closed');
       const people = [...cafe.people.values()];
       cafe.people.clear();

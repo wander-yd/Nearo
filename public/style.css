@@ -116,6 +116,14 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #join { position: absolute; z-index: 2; left: 50%; bottom: 98px; transform: translateX(-50%); max-width: calc(100% - 24px); white-space: nowrap; background: #fffaf0; color: #3a2730; font-weight: 700; box-shadow: 0 6px 18px #0007; }
 #cafe-go { position: absolute; z-index: 2; left: 50%; bottom: 98px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 20px; border-radius: 16px; background: #fffaf0; color: #3a2730; font-weight: 700; text-decoration: none; white-space: nowrap; box-shadow: 0 6px 18px #0007; }
 #cafe-go[hidden] { display: none; }
+/* Cards for whoever knocks at the café, wants to be friends or invites you. */
+#knocks { position: absolute; z-index: 5; left: 50%; top: 72px; transform: translateX(-50%); display: grid; gap: 8px; width: max-content; max-width: calc(100% - 24px); }
+.knock { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; border-radius: 18px; background: #fffaf0; color: #3a2730; font-weight: 700; box-shadow: 0 6px 18px #0007; }
+.knock img { width: 48px; height: 48px; border-radius: 12px; background: #e9d9bd; image-rendering: pixelated; }
+.knock > .i { flex: none; width: 28px; height: 28px; margin: 10px; color: #7a5a3a; }
+.knock b { flex: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knock button { flex: none; width: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #e9d9bd; color: #3a2730; }
+.knock .yes { background: #7a9440; color: #fff; }
 #old-room { position: absolute; z-index: 2; left: 50%; top: 72px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; padding: 5px 5px 5px 16px; border-radius: 26px; background: var(--panel); border: 2px solid var(--line); font-size: .9rem; }
 #old-room[hidden] { display: none; }
 #old-room button { min-height: 40px; padding: 4px 16px; border-radius: 20px; }
@@ -493,7 +501,7 @@ div.pal > svg { opacity: .5; }
 
 /* Choosing clothes: the person stays in sight above the panel. */
 .dressing .scene-wrap { inset: 8px 0 calc(var(--sheet, 57%) + 6px); }
-.dressing :is(.bar, .bubble, #ask-pair, #join, #cafe-go, #old-room, .room-tools) { display: none; }
+.dressing :is(.bar, .bubble, #ask-pair, #join, #cafe-go, #knocks, #old-room, .room-tools) { display: none; }
 .dressing .room-tools { display: flex; }
 .dressing #near { display: none; }
 
@@ -597,7 +605,7 @@ body.mini { display: block; padding: 0; min-height: 0; }
 .mini .clock { position: static; }
 #stage:is(.mini > *) :is(#timer, #wall) { font-size: 1.3rem; }
 #stage.awake[data-time=day]:is(.mini > *) :is(#timer, #wall, .clock .i) { color: #f5e8d5; } /* on the dark bar */
-.mini :is(.hills, #more, #undo, #sound, #view, #menu, #pip, #near, #ask-pair, #cafe-go, #old-room, .under-clock) { display: none; }
+.mini :is(#knocks, .hills, #more, #undo, #sound, #view, #menu, #pip, #near, #ask-pair, #cafe-go, #old-room, .under-clock) { display: none; }
 .mini .room-tools { left: 6px; top: 6px; bottom: auto; }
 .mini .room-tools button { min-height: 32px; width: 34px; padding: 2px; }
 .mini #join { left: 50%; right: auto; bottom: 64px; transform: translateX(-50%); min-height: 36px; padding: 6px 12px; font-size: .85rem; white-space: nowrap; }
