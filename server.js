@@ -12,6 +12,7 @@ import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
 import { gather, isList } from './public/tunes.js';
+import { applyChange, cleanChange, cleanTaste } from './public/taste.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
 import { buildPage } from './desktop/build-page.mjs';
@@ -55,6 +56,7 @@ const sources = Object.entries({
   '/my-songs.js': ['my-songs.js', 'text/javascript'],
   '/share.js': ['share.js', 'text/javascript'],
   '/tunes.js': ['tunes.js', 'text/javascript'],
+  '/taste.js': ['taste.js', 'text/javascript'],
   '/phone-music.js': ['phone-music.js', 'text/javascript'],
   '/look-panel.js': ['look-panel.js', 'text/javascript'],
   '/sounds/credits.txt': ['sounds/credits.txt', 'text/plain'],
@@ -561,6 +563,17 @@ async function handleApi(request, response, path) {
     });
     return reply(response, 204);
   }
+  if (path === '/api/me/music') {
+    if (method === 'GET') return reply(response, 200, { music: await db.musicOf(account) });
+    if (method !== 'PUT') return reply(response, 405);
+    if (limited(request, 'music', 120, 10 * 60_000)) return reply(response, 429);
+    const data = await readJson(request, response, 65_536);
+    if (data === undefined) return;
+    const now = Date.now(), change = cleanChange(data, now);
+    const music = await db.changeMusic(account, before => applyChange(cleanTaste(before, now), change));
+    tellMusic(account, music);
+    return reply(response, 200, music);
+  }
   if (path === '/api/me/self') {
     if (method !== 'PUT') return reply(response, 405);
     const data = await readJson(request, response);
@@ -833,6 +846,11 @@ function closeRoom(code, reason, words, matches = () => true) {
 function tell(accounts, type) {
   for (const room of rooms.values()) {
     for (const person of room.values()) if (person.account && accounts.includes(person.account)) for (const ws of devices(person)) send(ws, { type });
+  }
+}
+function tellMusic(account, music) {
+  for (const room of rooms.values()) {
+    for (const person of room.values()) if (person.account === account && person.ws) send(person.ws, { type: 'music', music });
   }
 }
 // The look chosen last, on any device, is the one that all of them and the friend show.

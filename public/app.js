@@ -10,11 +10,12 @@ import { cleanTurn, noTurn, overAt, quiet, restAfter, rests, stateOf, turnFor } 
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
 import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
-import { createAlarm, createSounds } from '/sounds.js';
+import { createAlarm, createSounds, firstStations } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
 import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
+import { applyChange, changeOf, cleanTaste } from '/taste.js';
 import { createPhoneMusic } from '/phone-music.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
 import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
@@ -198,11 +199,64 @@ async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } =
 }
 
 function setToken(next) {
+  if (next !== token) forgetTaste();
   token = next;
   try {
     if (next) localStorage.setItem(tokenKey, next);
     else localStorage.removeItem(tokenKey);
   } catch {}
+}
+
+// ---- Songs you like, stations and the last song, the same on all your devices. tasteKey: what the account had when
+// this browser last heard from it, so only what changed here since then is sent.
+const tasteKey = 'body-doubling:taste';
+let taste = null; // { came(music), send() }, once there are sounds
+let cameTaste; // what came before that
+function forgetTaste() {
+  try { localStorage.removeItem(tasteKey); } catch {}
+}
+const noTaste = cleanTaste(null, 0);
+function knownTaste() {
+  try { return cleanTaste(JSON.parse(localStorage.getItem(tasteKey)), Infinity); } catch { return noTaste; }
+}
+// On a new device the stations are the ones everybody starts with, nobody's choice.
+const startTaste = { ...noTaste, stations: firstStations };
+function syncTaste(sounds) {
+  let timer = 0, sending = false;
+  // base: what the news was made from; whatever changed here since then stays.
+  function take(music, base) {
+    const news = cleanTaste(music, Infinity), mine = changeOf(base, sounds.taste());
+    try { localStorage.setItem(tasteKey, JSON.stringify(news)); } catch { return; }
+    sounds.takeTaste(applyChange(news, mine));
+  }
+  function send() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const now = sounds.taste(), change = token && changeOf(knownTaste(), now);
+      if (!change || sending) return;
+      sending = true;
+      const mine = token;
+      try {
+        const response = await api('/api/me/music', { method: 'PUT', body: change });
+        if (response.ok && token === mine) take(await response.json(), now);
+        else if (response.status === 401) setToken(null);
+        sending = false;
+        if (response.ok) send(); // what changed meanwhile
+      } catch { sending = false; } // goes along with the next change
+    }, 1500);
+  }
+  const came = music => {
+    if (sending) return;
+    if (music) take(music, localStorage.getItem(tasteKey) ? knownTaste() : startTaste);
+    send();
+  };
+  // Another device may have been used while this page was not connected.
+  async function ask() {
+    if (!token) return;
+    const response = await api('/api/me/music').catch(() => null);
+    if (response?.ok) came((await response.json()).music);
+  }
+  return { send, came, ask };
 }
 
 function quietly(promise) {
@@ -332,6 +386,8 @@ async function syncAccount() {
   } else {
     pushLook(storedLook());
   }
+  if (taste) taste.came(data.music);
+  else cameTaste = data.music ?? null;
   const remoteName = cleanName(data.name);
   if (remoteName) {
     myName = remoteName;
@@ -1175,7 +1231,7 @@ if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
 let settled = false; // whether the rest of this file is ready: who you are and who your friend is
 const phoneMusic = createPhoneMusic();
 const tunes = createTunes(() => soundPanel?.draw());
-const sounds = createSounds(() => { if (settled) endShare(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
+const sounds = createSounds(() => { if (settled) endShare(); taste?.send(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -2134,10 +2190,14 @@ function wear(next) {
   render();
 }
 
+let opened = false; // whether this page was connected before
 let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
 function connect() {
   if (!settled) {
     settled = true;
+    taste = syncTaste(sounds);
+    if (cameTaste !== undefined) taste.came(cameTaste);
+    else taste.send();
     endShare();
     soundPanel.draw();
   }
@@ -2149,6 +2209,8 @@ function connect() {
   ws = token ? new WebSocket(url, ['nearo', token]) : new WebSocket(url);
   ws.addEventListener('open', () => {
     photos.load();
+    if (opened) taste.ask().catch(() => {});
+    opened = true;
     retry = 1000;
     met = false;
     publish();
@@ -2194,6 +2256,8 @@ function connect() {
       putOn(look);
       if (openSheet === lookPanel) lookChoices.draw();
       render();
+    } else if (message.type === 'music') { // from any of your devices
+      taste?.came(message.music);
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
     } else if (message.type === 'photos') {
