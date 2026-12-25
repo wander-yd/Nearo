@@ -1,6 +1,7 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
 import { createWalker, strollAt, DRINK, PET, TOAST } from './walks.js';
+import { start3d } from './start3d.js';
 import { camera, facing, objectBox, objects, overHead, project, radios, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
@@ -33,7 +34,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
   const things = [...wrap.querySelectorAll('[data-object]')]; // what can be tapped in the room, see objects in places.js
   const still = matchMedia('(prefers-reduced-motion: reduce)');
-  let live = null, pictures = false; // neither: still loading
+  let live = null, pictures = false, coarse = false; // neither: still loading
   let now = null; // what app.js last told us: { time, lampOn, seats }
   let angle = DIAGONAL, spin = 0, ease = null, drag = null, dragged = false;
   const feelings = [{ until: 0 }, { until: 0 }]; // { gesture, mood, until }
@@ -52,7 +53,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const moving = () => Boolean(drag || ease) || Math.abs(spin) > .0004;
   const idles = () => live && !pictures && settings.motion !== 'off' && !still.matches; // people move
   const burns = () => live && !pictures && settings.fire === 'on' && !still.matches;
-  const plain = () => settings.detail === 'standard';
+  const plain = () => coarse || settings.detail === 'standard'; // coarse: this device is too slow for the fine one
 
   // ---- where everyone is at this moment
   function act() {
@@ -254,7 +255,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
 
   // ---- small pictures of one person or animal, a few at a time so the page stays quick
   const portraits = new Map(); // what they show -> the picture
-  let wanted = [], painting = 0;
+  let asked = [], wanted = [], painting = 0;
   // Where there is no 3D room: pictures made beforehand, one row for each hairstyle.
   async function storedTile({ look, does }) {
     const row = Object.assign(new Image(), { src: '/room/pictures/tiles-' + stored(look.hair) + '.webp' });
@@ -302,24 +303,25 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     });
     act();
   }
-  async function begin() {
-    try {
-      if (window.roomForce === 'pictures') return usePictures(); // for tests
-      const next = await import('./view.js');
-      live = next; apply(); live = null;
-      if (!next.start(0, plain())) return usePictures();
-      // Drawing without a graphics chip works but would keep the processor busy.
-      if (window.roomForce !== 'live' && next.measure(plain()) > TOO_SLOW[settings.detail]) return usePictures();
-      live = next;
-      const useLive = () => { live = next; pictures = false; wrap.dataset.kind = 'live'; apply(); refresh(); paint(); };
-      // Phones, iPhones above all, take the graphics chip away from a page in the background and may give it back.
-      next.canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); usePictures(); });
-      next.canvas.addEventListener('webglcontextrestored', () => setTimeout(useLive)); // after three.js has set itself up again
-      useLive();
-    } catch (error) {
-      console.warn('Showing stored pictures of the room:', error.message);
-      usePictures();
-    }
+  function useLive(next, slower) {
+    coarse = slower;
+    live = next; pictures = false;
+    wrap.dataset.kind = 'live';
+    apply();
+    refresh();
+    wanted = [...asked]; // pictures asked for while there was no 3D room
+    paint();
+  }
+  let starter = null;
+  function begin() {
+    starter = start3d({
+      load: again => (again ? import(`./view.js${again}`) : import('./view.js')),
+      prepare(next) { live = next; try { apply(); } finally { live = null; } },
+      rough: () => settings.detail === 'standard',
+      limit: rough => TOO_SLOW[rough ? 'standard' : 'fine'],
+      use: (next, slower) => (next ? useLive(next, slower) : usePictures()),
+      why: reason => { wrap.dataset.why = reason; },
+    });
   }
 
   new ResizeObserver(refresh).observe(wrap);
@@ -400,6 +402,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     // Pictures of people or animals: each is given to done(canvas), or done(null) where
     // there is no 3D room. A new list takes the place of the one before.
     portraits(list) {
+      asked = list;
       wanted = list.filter(({ who, done }) => {
         const picture = portraits.get(JSON.stringify(who));
         if (picture) done(picture);
@@ -409,7 +412,9 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     },
     changeSettings(next) {
       if (live && next.detail && next.detail !== settings.detail) live.forget();
+      if (next.detail) coarse = false;
       Object.assign(settings, next);
+      if (next.detail && !live) starter?.again();
       if ('dressing' in next) { // turn to see their face, and back afterwards
         const spot = around();
         const to = spot ? facing(spot) : DIAGONAL;
@@ -421,6 +426,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       nextBeat = 0;
       refresh();
     },
+    again() { if (!live) starter?.again(); }, // someone asks for 3D instead of the stored pictures
     // After the room has moved to another window or back.
     moved() {
       wake.cancel?.();

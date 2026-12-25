@@ -91,8 +91,7 @@ test('two hear the same song at the same moment, and the same one after it', asy
   await a.click('.song-list [data-pick] >> nth=0');
   await plays(a);
   await a.evaluate(() => { window.players.at(-1).currentTime = 190; });
-  await a.click('.pal >> nth=0');
-  await a.click('[data-together^=jam]');
+  await a.click('.pal >> nth=0'); // one tap shows what plays
   await until(b, 'the name', () => / · Band \d$/.test(document.querySelectorAll('.pal')[1].querySelector('.pal-song').textContent));
   await b.click('.pal >> nth=1');
   await plays(b);
@@ -163,4 +162,32 @@ test('a pasted radio address plays, and stays on this device', async () => {
   await page.click('[data-station]');
   await until(page, 'it is gone', () => !document.querySelector('[data-station]') && window.players.every(one => one.paused));
   assert.deepEqual(page.errors, []);
+});
+
+test('songs can be shuffled or repeated, and the one shown to the friend changes along', async () => {
+  const path = roomPath(), [a, b] = await Promise.all([enter(path), enter(path)]), song = page => page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:sounds')).song);
+  await rock(a);
+  assert.equal(await a.textContent('[data-do=sung]'), '有人声');
+  await a.screenshot({ path: join(output, 'tunes-tools.png') });
+  await a.click('.song-list [data-pick] >> nth=0');
+  await plays(a);
+  const first = await song(a), end = () => a.evaluate(() => { const player = window.players.at(-1); player.currentTime = player.duration - .2; });
+  const theirs = () => b.textContent('.pal >> nth=1');
+  await a.click('.pal >> nth=0');
+  await until(b, 'the first song', () => document.querySelectorAll('.pal')[1].textContent.includes('Band'));
+  const before = await theirs();
+  await a.click('[data-part=music] [data-do=next]');
+  await until(b, 'the next song', before => { const now = document.querySelectorAll('.pal')[1].textContent; return now.includes('Band') && now !== before; }, before);
+  assert.notEqual(await song(a), first);
+  await a.click('[data-do=order]');
+  await a.click('[data-do=order]');
+  assert.equal(await a.textContent('[data-do=order]'), '单曲循环');
+  const again = await song(a);
+  await plays(a);
+  await end();
+  await until(a, 'the same one again', () => window.players.some(one => !one.paused && one.currentTime > 0 && one.currentTime < 20));
+  assert.equal(await song(a), again);
+  await b.click('.pal >> nth=1');
+  await until(a, 'no order of their own while two listen', () => !document.querySelector('[data-do=order]'));
+  assert.deepEqual([a.errors, b.errors], [[], []]);
 });

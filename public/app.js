@@ -10,6 +10,7 @@ import { cleanTurn, noTurn, overAt, quiet, restAfter, rests, stateOf, turnFor } 
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
 import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
+import { createFilm } from '/film.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
@@ -17,7 +18,8 @@ import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
 import { createPhoneMusic } from '/phone-music.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
-import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
+import { setupReadingKey } from '/reading-key.js';
+import { ahead, askApp, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
 const langKey = 'body-doubling:lang';
@@ -400,6 +402,16 @@ async function goToGoogle(add) {
   location.href = url;
 }
 
+// The same with the phone's own list of accounts, in the Android app. Gives what is sent to /api/google/finish,
+// or the message to show.
+async function googleFromApp(add) {
+  const response = await post('/api/google/start', { add, app: true });
+  if (!response.ok) throw new Error(response.status);
+  const { client, nonce, state } = await response.json();
+  const [said, token] = await askApp(`google ${client} ${nonce}`);
+  return said === 'token' ? { token, state } : said === 'none' ? 'signInCancelled' : 'signInFail';
+}
+
 // This browser now belongs to the account: take over what it holds.
 async function arrive({ token: next, switched }) {
   const before = storedLook();
@@ -454,14 +466,15 @@ async function showSignIn() {
   };
   const refused = (response, unknown) => ({ 404: unknown, 429: 'signInBusy', 400: 'signInFail' })[response.status] ?? 'accountError';
 
-  const claim = () => attempt(async () => {
+  const claimed = async () => {
     const code = eightDigits(input.value);
     if (!code) return 'claimFail';
     const response = await post('/api/pair/claim', { code, ...bring() });
     if (response.status === 409) return void (location.href = '/invite#' + code); // an invite, not one of your own devices
     if (!response.ok) return response.status === 400 ? 'claimFail' : refused(response, 'claimFail');
     await finish(await response.json());
-  });
+  };
+  const claim = () => attempt(claimed);
   byId('pair-form').addEventListener('submit', event => {
     event.preventDefault();
     claim();
@@ -474,7 +487,27 @@ async function showSignIn() {
     if (!response.ok) return refused(response, 'passkeyUnknown');
     await finish(await response.json());
   }));
-  googleButton.addEventListener('click', () => attempt(() => goToGoogle(false)));
+  // Google said who it is: signs in, or asks what to do with a Google account that is new here.
+  const knownToGoogle = async response => {
+    if (!response.ok) return refused(response, 'signInFail');
+    const result = await response.json();
+    if (!result.ticket) return finish(result);
+    ticket = result.ticket;
+    byId('signin-ways').hidden = true;
+    byId('signin-new').hidden = false;
+    return 'asked';
+  };
+  googleButton.addEventListener('click', () => attempt(async () => {
+    if (!askApp) return goToGoogle(false);
+    const answer = await googleFromApp(false);
+    return typeof answer === 'string' ? answer : knownToGoogle(await post('/api/google/finish', { ...answer, ...bring() }, 20_000));
+  }));
+  byId('signin-scan').addEventListener('click', () => attempt(async () => {
+    const [said, code = ''] = await askApp('scan');
+    if (said !== 'code') return said === 'none' ? 'signInCancelled' : 'signInFail';
+    input.value = spaced(eightDigits(code) ?? '').trim();
+    return claimed();
+  }));
   byId('google-have').addEventListener('click', () => {
     byId('signin-new').hidden = true;
     byId('signin-ways').hidden = false;
@@ -496,6 +529,7 @@ async function showSignIn() {
     passkeyButton.textContent = t(passkeyButton.dataset.i18n);
     passkeyButton.hidden = !accountsOn || !passkeyFits;
     googleButton.hidden = !googleOn;
+    byId('signin-scan').hidden = !accountsOn || !askApp;
     if (!passkeyButton.hidden) options.prepare();
   };
 
@@ -518,13 +552,7 @@ async function showSignIn() {
       }
       if (!code) return 'signInCancelled';
       if (!response) return 'accountError';
-      if (!response.ok) return refused(response, 'signInFail');
-      const result = await response.json();
-      if (!result.ticket) return finish(result);
-      ticket = result.ticket;
-      byId('signin-ways').hidden = true;
-      byId('signin-new').hidden = false;
-      return 'asked';
+      return knownToGoogle(response);
     });
     if (!signingIn) showWays();
     return;
@@ -618,6 +646,8 @@ async function showInvite() {
   open();
 }
 
+const dayName = time => new Date(time).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
+
 // The panel in the room's menu with the ways to get back to this account.
 function setupSignIns() {
   const say = key => { const status = byId('account-status'); status.dataset.i18n = key; status.textContent = t(key); };
@@ -648,9 +678,8 @@ function setupSignIns() {
       item.append(name, remove);
       return item;
     };
-    const day = added => new Date(added).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
     list.replaceChildren(
-      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', day(added)))),
+      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', dayName(added)))),
       ...(ways?.google ?? []).map(({ id, email }) => row('google', id, t('googleOn', email))));
   };
   const load = async () => {
@@ -682,7 +711,18 @@ function setupSignIns() {
     } catch { say('accountError'); }
     signingIn = false;
   });
-  addGoogle.addEventListener('click', () => { say('linking'); goToGoogle(true).catch(() => say('accountError')); });
+  addGoogle.addEventListener('click', async () => {
+    if (signingIn) return;
+    say('linking');
+    try {
+      if (!askApp) return await goToGoogle(true);
+      const answer = await googleFromApp(true);
+      if (typeof answer === 'string') return say(answer);
+      const response = await post('/api/google/finish', answer, 20_000);
+      await load();
+      say(response.ok ? 'googleAdded' : response.status === 409 ? 'googleTaken' : 'signInFail');
+    } catch { say('accountError'); }
+  });
   byId('add-device').addEventListener('click', () => { location.href = '/?list#link'; });
   langListeners.push(draw);
 }
@@ -805,7 +845,7 @@ if (location.pathname === '/pair' || location.pathname === '/google') {
 await syncAccount();
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', gym: 'statusGym', yoga: 'statusYoga', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
 function statusText({ status, custom }) {
   const kind = cleanStatus(status, custom), own = kind === 'custom' && cleanCustom(custom);
@@ -1195,7 +1235,12 @@ function setShare(share) {
     else sessionStorage.removeItem(shareKey);
   } catch {}
   tellShare();
+  hearSame();
   soundPanel?.draw();
+}
+const sameSong = (one, other) => Boolean(one?.song) && one.song === other?.song && Math.abs(one.at - other.at) < 1000;
+function hearSame() {
+  if (settled) sounds.both(sameSong(myShare, friend?.share));
 }
 // The server has looked up what your song is called.
 function nameShare(named) {
@@ -1273,7 +1318,7 @@ function hearTime(state, now) {
   else nextRound();
 }
 
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => { bubbles.place(); seeKind(); } });
 // The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
 let floating = false;
 if (window.nearoFloat) {
@@ -1404,7 +1449,17 @@ function showDecor(focusing) {
   for (const button of decorPanel.querySelectorAll('[data-set], .paint')) button.disabled = focusing;
   const note = focusing ? 'decorFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
   decorNote.hidden = !note;
-  if (note) setText(decorNote, t(note));
+  const { why } = byId('scene').dataset; // short, so a picture of the screen tells what went wrong
+  if (note) setText(decorNote, t(note) + (note === 'decorStored' && why ? ` (${why})` : ''));
+  byId('decor-3d').hidden = note !== 'decorStored';
+}
+byId('decor-3d').addEventListener('click', () => room.again());
+let shownKind = '';
+function seeKind() { // 3D came or went while the panel is open
+  const { kind, why } = byId('scene').dataset, now = kind + why;
+  if (now === shownKind) return;
+  shownKind = now;
+  render();
 }
 decorPanel.addEventListener('click', event => {
   const { set, ...one } = event.target.closest('[data-set], .paint')?.dataset ?? {}, [part] = Object.keys(one);
@@ -1423,7 +1478,7 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
+const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', gym: 'saidGym', yoga: 'saidYoga', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 let cafe = null; // the café of this home while it is open: { count, friend }, friend when the other one is there
 const shown = [null, null]; // per seat, for the room
@@ -1519,7 +1574,7 @@ function render() {
   noteDay();
   dayWheel.keepUp();
   if (waitingVersion) {
-    if (state !== 'focus' && !pipWindow && !openSheet && !photos.isOpen() && !sounds.ringing()) return reloadFor(waitingVersion);
+    if (state !== 'focus' && !pipWindow && !openSheet && !photos.isOpen() && !films.live() && !sounds.ringing()) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
   // The timer shows only during a focus and its break; otherwise you are just together.
@@ -1541,7 +1596,7 @@ function render() {
   const since = Math.max(myStatus.since, overAt(turn));
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
   const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, time: myTime });
-  syncWakeLock(state === 'focus');
+  syncWakeLock(state === 'focus' || films.live());
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' && !friend.up ? clock(friend.end - now) : '';
@@ -1578,6 +1633,7 @@ function render() {
   showDecor(focusing);
   updateScene(focusing);
   photos.float(seats[1 - seat].scene, seats[seat].scene);
+  films.draw();
   bubbles.place();
   toastButton.hidden = !canToast(); // also while the card is open
   if (openCard >= 0) placeCard();
@@ -1592,12 +1648,9 @@ function showCafe(room) {
   if (cafeGo.hidden && invited) stir();
   cafeGo.hidden = !invited || !room;
 }
-for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // whatever they were doing here is over
-  if (myStatus.kind === 'here') return;
+for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // the café starts with what you do here
   noteDay();
-  myStatus = { ...myStatus, kind: 'here', since: Date.now() };
-  try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
-  publish();
+  try { sessionStorage.removeItem('nearo:cafe-status'); } catch {}
 });
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
@@ -1795,7 +1848,11 @@ function friendStateAt(now) {
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
-let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
+let choseAt = 0; // when something was last chosen on this page or at the café, for when the desktop program is open too
+try {
+  choseAt = Number(sessionStorage.getItem('nearo:cafe-chose')) || 0;
+  sessionStorage.removeItem('nearo:cafe-chose');
+} catch {}
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
@@ -1981,11 +2038,11 @@ let seenBy = {};
 try { seenBy = JSON.parse(localStorage.getItem(seenKey)) ?? {}; } catch {}
 const seen = kind => {
   const kept = Object.hasOwn(seenBy, kind) ? seenBy[kind] : null;
-  return { room: kept?.room !== false, time: kept?.time !== false, later: kind === 'focus' && kept?.later !== false };
+  return { room: kept?.room !== false, time: kept?.time !== false, later: kind === 'focus' && kept?.later !== false, film: ['off', 'large'].includes(kept?.film) ? kept.film : 'small' };
 };
 const seenKind = () => (stateOf(turn, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
 const plain = { box: byId('plain'), me: byId('plain-me'), mine: byId('plain-mine'), friend: byId('plain-friend'), theirs: byId('plain-theirs') };
-const seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], reactButton = document.querySelector('[data-see=now]'), reactText = byId('see-react');
+const filmSize = byId('film-size'), seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], reactButton = document.querySelector('[data-see=now]'), reactText = byId('see-react');
 
 function showWhatYouSee(state, status) {
   const now = seen(seenKind());
@@ -1998,6 +2055,8 @@ function showWhatYouSee(state, status) {
   reactButton.hidden = state !== 'focus';
   setText(reactText, t(now.later ? 'reactAfter' : 'reactNow'));
   setText(seeTitle, t('seeing', state === 'focus' ? t('focusing') : status.text));
+  filmSize.hidden = !sharing();
+  for (const button of filmSize.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.film === now.film));
   for (const button of seeButtons) button.setAttribute('aria-pressed', String(button.dataset.see === 'now' ? !now.later : now[button.dataset.see]));
 }
 function see(change) {
@@ -2008,12 +2067,14 @@ function see(change) {
   render();
 }
 byId('view-panel').addEventListener('click', event => {
+  const film = event.target.closest('[data-film]')?.dataset.film;
+  if (film) return see({ film });
   const button = event.target.closest('[data-see]'), part = button?.dataset.see;
   if (!part) return;
   const on = button.getAttribute('aria-pressed') !== 'true';
   see(part === 'now' ? { later: !on } : { [part]: on });
 });
-byId('all-off').addEventListener('click', () => see({ room: false, time: false, later: true }));
+byId('all-off').addEventListener('click', () => see({ room: false, time: false, later: true, film: 'off' }));
 byId('show-room').addEventListener('click', () => see({ room: true }));
 
 // Waves and hearts that arrived while you did not want to be disturbed. Kept in the
@@ -2048,7 +2109,7 @@ function noteDay() {
   day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
-const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', gym: '#b8483a', yoga: '#2fa3b5', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
 function describeDay(kind) {
   if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
   let custom = null;
@@ -2155,6 +2216,7 @@ function connect() {
     photos.load();
     retry = 1000;
     met = false;
+    films.connected();
     publish();
     if (myShare) tellShare();
   });
@@ -2175,6 +2237,7 @@ function connect() {
       handSounds();
       friend = message.friend;
       if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
+      hearSame();
       radio.classList.toggle('shared', Boolean(friend?.share));
       soundPanel.draw();
       if (message.decor) decor = cleanDecor(message.decor);
@@ -2203,6 +2266,8 @@ function connect() {
       sounds.took(message.part);
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
+    } else if (message.type === 'film') {
+      films.hear(message.film);
     } else if (message.type === 'photos') {
       photos.load();
     } else if (message.type === 'react') {
@@ -2432,6 +2497,8 @@ if (accountsOn) {
 }
 
 setupSignIns();
+setupReadingKey({ byId, api, t, ensureAccount, dayName });
+configReady.then(() => { byId('reading-row').hidden = !accountsOn; });
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
 // Short messages over the room. These stay until something else is said; the rest fade.
@@ -2560,6 +2627,7 @@ function showSheet(name, from) {
     photos.fillGrid();
   }
   if (name === 'focus') focusPanel.open();
+  if (name === 'cam') films.look();
   if (from?.id === 'radio') soundPanel.show('songs');
   if (name === 'menu') showFocused();
   stage.classList.toggle('airing', ['view', 'decor', 'status', 'focus'].includes(name));
@@ -2569,6 +2637,7 @@ function showSheet(name, from) {
 function closeSheet(refocus) {
   if (!openSheet) return;
   if (openSheet === lookPanel) dress(false);
+  if (openSheet.id === 'cam-panel') films.leave();
   openSheet.hidden = true;
   openSheet = null;
   stage.classList.remove('sheeted', 'airing');
@@ -2587,6 +2656,22 @@ const photos = createPhotos({
   reacted: kind => playReaction(1 - seat, kind),
   changed: () => { showAlbumDoor(); if (started) render(); },
 });
+// ---- Live pictures of the two of you. Only at home, like the photos.
+const films = createFilm({
+  stage, t, notify, paired: sharing, isPhone,
+  friend: () => friend,
+  name: () => cleanName(friend?.name) || partnerName(),
+  size: () => seen(seenKind()).film,
+  setSize: film => see({ film }),
+  seat: () => (seen(seenKind()).room ? seats[1 - seat].scene : null),
+  send(data) {
+    if (ws?.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(data));
+    return true;
+  },
+  changed: () => { if (started) render(); },
+});
+byId('cam-go').addEventListener('click', () => { if (films.press()) closeSheet(true); });
 let started = false; // the room draws only once all of this file has run
 // The picture on the wall leads to today's photos, or straight to the album without anyone to share with.
 function showAlbumDoor() {
@@ -2651,7 +2736,7 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('button[data-object], .hit, #photo-new, #photo-view')) return; // people, animals and things in the room answer at once, but a link that leaves Nearo waits
+  if (!asleep || event.target.closest('button[data-object], .hit, #photo-new, #photo-view, #cam, #their')) return; // people, animals and things in the room answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);

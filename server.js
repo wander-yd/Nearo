@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
+import { cleanBooks } from './books.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
@@ -33,13 +34,14 @@ if (roomSecret === defaultSecret) {
 const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
-const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room'];
+const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'start3d', 'room'];
 const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
+  '/reading-key.js': ['reading-key.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
   '/decor.js': ['decor.js', 'text/javascript'],
   '/pets.js': ['pets.js', 'text/javascript'],
@@ -49,6 +51,7 @@ const sources = Object.entries({
   '/album.js': ['album.js', 'text/javascript'],
   '/bubbles.js': ['bubbles.js', 'text/javascript'],
   '/photos.js': ['photos.js', 'text/javascript'],
+  '/film.js': ['film.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
   '/sounds.js': ['sounds.js', 'text/javascript'],
@@ -117,6 +120,17 @@ const personId = /^[a-f0-9]{32}$/;
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
 const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0 });
+// Live pictures go straight from one browser to the other. The server only knows whether someone's camera
+// is on and whether they watch, and hands over what the two browsers say to find each other (film.js).
+const LONGEST = 1024, LONGEST_FILM = 16_384; // bytes of a message
+const filmOf = person => ({ cam: person.cam ?? null, watch: person.watch ?? null });
+function cleanFilm(film) {
+  const { n, side, sdp, ice } = film ?? {};
+  if (!Number.isSafeInteger(n) || n < 0 || !['cam', 'eye'].includes(side)) return null;
+  if (typeof sdp === 'string' && sdp.startsWith('v=0')) return { n, side, sdp };
+  if (typeof ice?.candidate !== 'string' || ice.candidate.length > 500) return null;
+  return { n, side, ice: { candidate: ice.candidate, sdpMid: typeof ice.sdpMid === 'string' ? ice.sdpMid.slice(0, 20) : null, sdpMLineIndex: Number.isSafeInteger(ice.sdpMLineIndex) ? ice.sdpMLineIndex : null } };
+}
 const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -424,15 +438,16 @@ async function handleApi(request, response, path) {
     if (data === undefined) return;
     const account = data?.add === true ? await signedIn(request, response) : null;
     if (data?.add === true && !account) return;
-    return reply(response, 200, signin.startGoogle(signin.siteOf(request), account));
+    return reply(response, 200, data?.app === true ? signin.startGoogleInApp(account) : signin.startGoogle(signin.siteOf(request), account));
   }
   if (signin.googleEnabled && path === '/api/google/finish') {
     if (method !== 'POST') return reply(response, 405);
     if (limited(request, 'google finish', 30, 10 * 60_000)) return reply(response, 429);
     const data = await readJson(request, response, 16_384);
     if (data === undefined) return;
-    if (typeof data?.code !== 'string' || typeof data.state !== 'string') return reply(response, 400);
-    const found = await signin.finishGoogle(data.code, data.state);
+    const inApp = typeof data?.token === 'string'; // from the Android app
+    if (typeof data?.state !== 'string' || !(inApp || typeof data.code === 'string')) return reply(response, 400);
+    const found = await (inApp ? signin.finishGoogleInApp(data.token, data.state) : signin.finishGoogle(data.code, data.state));
     if (!found) return reply(response, 400);
     if (found.account) return reply(response, await db.addGoogle(found.account, found.person) ? 204 : 409);
     const account = await db.googleAccount(found.person.sub);
@@ -441,9 +456,39 @@ async function handleApi(request, response, path) {
     return reply(response, 200, await db.signIn(account, joining(request, data)));
   }
 
+  // A reading app sends books with its own key, which opens nothing but this.
+  if (path === '/api/reading' && method === 'PUT') {
+    if (limited(request, 'reading', 300, 10 * 60_000)) return reply(response, 429);
+    const reader = await db.readerFor(tokenOf(request));
+    if (!reader) return reply(response, 401, { problem: 'key' });
+    const data = await readJson(request, response, 512 * 1024);
+    if (data === undefined) return;
+    const { books, ...wrong } = cleanBooks(data, Date.now());
+    if (!books) return reply(response, 400, wrong);
+    const saved = await db.saveBooks(reader, books);
+    if (saved === null) return reply(response, 409, { problem: 'full' });
+    return reply(response, 200, { saved, ignored: data.books.length - saved });
+  }
+
   const account = await signedIn(request, response);
   if (!account) return;
 
+  if (path === '/api/reading') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, await db.books(account));
+  }
+  if (path === '/api/me/reading-keys') {
+    if (method === 'GET') return reply(response, 200, { keys: await db.readingKeys(account) });
+    if (method !== 'POST') return reply(response, 405);
+    if (overLimit('reading key ' + account, 20, 60 * 60_000)) return reply(response, 429);
+    return reply(response, 200, { key: await db.createReadingKey(account) });
+  }
+  const cancelling = /^\/api\/me\/reading-keys\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(path);
+  if (cancelling) {
+    if (method !== 'DELETE') return reply(response, 405);
+    await db.removeReadingKey(account, cancelling[1]);
+    return reply(response, 204);
+  }
   if (path === '/api/me') {
     if (method !== 'GET') return reply(response, 405);
     const [profile, pairing] = await Promise.all([db.profile(account), db.pairing(account)]);
@@ -642,7 +687,7 @@ const server = createServer((request, response) => {
   response.end(zipped ? file[3] : file[0]);
 });
 
-const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const sockets = new WebSocketServer({ noServer: true, maxPayload: LONGEST_FILM });
 const cafes = createCafes({
   version, most: maxRooms, cleanName, send,
   moved: home => { if (rooms.has(home)) broadcast(rooms.get(home)); },
@@ -733,7 +778,7 @@ function broadcast(room) {
       cafe,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...filmOf(friend), ...statusOf(friend) }
         : null,
       mine: person.share ?? null, // your own shared song, with the title that was looked up
       left: friend || cafe?.friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
@@ -886,6 +931,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
   if (!small) {
     person.phone = phone;
     person.away = false;
+    person.cam = person.watch = null; // each page starts with its camera off
   }
   room.set(id, person);
   if (closed && !small) cafes.wentHome(code, account);
@@ -902,6 +948,21 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     let message;
     try { message = JSON.parse(bytes); } catch { return; }
     if (!message || typeof message !== 'object') return;
+    if ('film' in message) {
+      const film = closed && !small && cleanFilm(message.film), now = Date.now();
+      if (!film) return;
+      if (now - (person.filmed ?? 0) > 10_000) Object.assign(person, { filmed: now, films: 0 });
+      if (++person.films > 200) return; // a link needs about twenty
+      for (const other of room.values()) if (other !== person && other.ws) send(other.ws, { type: 'film', film });
+      return;
+    }
+    if (bytes.length > LONGEST) return ws.close(1009);
+    if ('cam' in message) {
+      if (!closed || small) return;
+      person.cam = ['on', 'away'].includes(message.cam) ? message.cam : null;
+      person.watch = ['small', 'large'].includes(message.watch) ? message.watch : null;
+      return broadcast(room);
+    }
     if ('react' in message) {
       const kind = message.react;
       if (!['wave', 'heart', 'drink', 'warm', 'toast'].includes(kind)) return;
@@ -973,7 +1034,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
   ws.on('close', reason => {
     if (person[place] !== ws) return;
     person[place] = null;
-    if (!small) person.share = null;
+    if (!small) person.share = person.cam = person.watch = null;
     person.seen = Date.now();
     if (place === 'float' && reason === 4000) person.floats = false; // switched off
     // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.
