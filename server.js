@@ -43,6 +43,7 @@ const sources = Object.entries({
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
   '/reading-key.js': ['reading-key.js', 'text/javascript'],
+  '/friends.js': ['friends.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
   '/decor.js': ['decor.js', 'text/javascript'],
   '/air.js': ['air.js', 'text/javascript'],
@@ -521,6 +522,22 @@ async function handleApi(request, response, path) {
     if (data !== undefined) reply(response, 200, { own: cafes.isOwn(await db.sharedHome(account), data?.code) });
     return;
   }
+  // Only for looking after the list. People become friends at the café, where both agree (cafe.js).
+  if (path === '/api/friends') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, await db.friends(account));
+  }
+  const friend = /^\/api\/(friends|blocks)\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(path);
+  if (friend) {
+    const [, list, other] = friend;
+    if (method === 'DELETE') await (list === 'friends' ? db.unfriend : db.unblock)(account, other);
+    else if (method === 'PUT' && list === 'blocks') {
+      if (!(await db.friends(account)).friends.some(({ id }) => id === other)) return reply(response, 404);
+      await db.block(account, other);
+    } else return reply(response, 405);
+    await cafes.friendsChanged([account, other]);
+    return reply(response, 204);
+  }
   if (path === '/api/pairing') {
     if (method === 'GET') return reply(response, 200, await db.pairing(account));
     if (method !== 'DELETE') return reply(response, 405);
@@ -745,7 +762,7 @@ const server = createServer((request, response) => {
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: LONGEST_FILM });
 const cafes = createCafes({
-  version, most: maxRooms, cleanName, send,
+  version, most: maxRooms, cleanName, send, db,
   moved: home => { if (rooms.has(home)) broadcast(rooms.get(home)); },
   atHome: (home, account) => [...rooms.get(home)?.values() ?? []].some(person => person.account === account && person.ws),
 });
@@ -775,15 +792,15 @@ server.on('upgrade', async (request, socket, head) => {
     });
   }
   if (cafe) {
-    let account = null, home = null, saved = null;
+    let account = null, home = null, saved = null, ties = null;
     try {
       account = await db.accountFor(token);
-      if (account) [home, saved] = await Promise.all([db.sharedHome(account), db.lookOf(account).then(cleanSaved)]);
+      if (account) [home, saved, ties] = await Promise.all([db.sharedHome(account), db.lookOf(account).then(cleanSaved), db.friends(account)]);
     } catch { return socket.destroy(); }
     socket.off('error', failed);
     if (socket.destroyed) return;
     return sockets.handleUpgrade(request, socket, head, ws => {
-      if (home) return cafes.join(ws, { home, account, phone, saved });
+      if (home) return cafes.join(ws, { home, account, phone, saved, ties });
       ws.on('error', () => {});
       ws.close(4006, 'Not paired');
     });

@@ -175,6 +175,20 @@ export function setup() {
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    -- Friends for the café, once for each two (a < b), and who does not want to meet whom. Nothing to do with pairings.
+    CREATE TABLE IF NOT EXISTS friends (
+      a uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      b uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (a, b),
+      CHECK (a < b)
+    );
+    CREATE TABLE IF NOT EXISTS blocks (
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      blocked uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (account_id, blocked)
+    );
     -- CREATE INDEX locks out every change to its table, too.
     DO $$ BEGIN
       IF to_regclass('pairings_room') IS NULL THEN CREATE INDEX IF NOT EXISTS pairings_room ON pairings (room); END IF;
@@ -192,7 +206,7 @@ async function query(text, values) {
   return pool.query(text, values);
 }
 
-// Runs work(run) as one step. Pairings change one at a time, so nobody ends up in two.
+// Runs work(run) as one step. Pairings and friends change one at a time, so nobody ends up in two pairs.
 async function pairingStep(work) {
   await setup();
   const client = await pool.connect();
@@ -413,6 +427,81 @@ function movePairing(from, to) {
     await run('UPDATE invites SET account_id = $2 WHERE account_id = $1', [from, to]);
     await run('INSERT INTO pair_asks (from_account, to_link, created_at) SELECT $2::uuid, to_link, created_at FROM pair_asks WHERE from_account = $1 ON CONFLICT DO NOTHING', [from, to]);
     await run('DELETE FROM pair_asks WHERE from_account = $1', [from]);
+  });
+}
+
+// ---- Friends: people who met at the café and both agreed. The list is each person's own.
+export const maxFriends = 20; // per person
+const friendsOf = 'SELECT CASE WHEN a = $1 THEN b ELSE a END AS id FROM friends WHERE a = $1 OR b = $1';
+
+// Everyone someone is friends with and everyone they blocked, with their names.
+export async function friends(accountId) {
+  const { rows } = await query(`
+    SELECT o.id, o.name, false AS blocked FROM (${friendsOf}) f JOIN accounts o ON o.id = f.id
+    UNION ALL SELECT o.id, o.name, true FROM blocks k JOIN accounts o ON o.id = k.blocked WHERE k.account_id = $1
+    ORDER BY name, id
+  `, [accountId]);
+  const pick = blocked => rows.filter(row => row.blocked === blocked).map(({ id, name }) => ({ id, name }));
+  return { friends: pick(false), blocked: pick(true) };
+}
+
+// Call this only when both agreed. Returns 'ok', 'full' when either has no room left, or 'no'.
+export function befriend(one, other) {
+  return pairingStep(async run => {
+    const { rows: [state] } = await run(`
+      SELECT (SELECT count(*) FROM accounts WHERE id IN ($1, $2) AND merged_into IS NULL) = 2
+          AND NOT EXISTS (SELECT 1 FROM blocks WHERE (account_id, blocked) IN (($1::uuid, $2::uuid), ($2::uuid, $1::uuid))) AS able,
+        EXISTS (SELECT 1 FROM friends WHERE a = LEAST($1::uuid, $2::uuid) AND b = GREATEST($1::uuid, $2::uuid)) AS already,
+        GREATEST((SELECT count(*) FROM friends WHERE $1 IN (a, b)), (SELECT count(*) FROM friends WHERE $2 IN (a, b)))::int AS most
+    `, [one, other]);
+    if (!state.able) return 'no';
+    if (state.already) return 'ok';
+    if (state.most >= maxFriends) return 'full';
+    await run('INSERT INTO friends (a, b) VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid))', [one, other]);
+    return 'ok';
+  });
+}
+
+const dropFriend = 'DELETE FROM friends WHERE a = LEAST($1::uuid, $2::uuid) AND b = GREATEST($1::uuid, $2::uuid)';
+// Gone from both lists.
+export async function unfriend(accountId, other) {
+  await query(dropFriend, [accountId, other]);
+}
+
+// They can no longer become friends, and the blocked one is refused at the door of the café.
+export function block(accountId, other) {
+  return pairingStep(async run => {
+    await run(dropFriend, [accountId, other]);
+    await run('INSERT INTO blocks (account_id, blocked) VALUES ($1, $2) ON CONFLICT DO NOTHING', [accountId, other]);
+  });
+}
+export async function unblock(accountId, other) {
+  await query('DELETE FROM blocks WHERE account_id = $1 AND blocked = $2', [accountId, other]);
+}
+
+// Whether one of the two who live in this home blocked someone.
+export async function blockedAt(room, accountId) {
+  const { rows } = await query(`
+    SELECT 1 FROM pairings p JOIN blocks k ON k.account_id IN (p.a, p.b) WHERE p.room = $1 AND p.ended_at IS NULL AND k.blocked = $2 LIMIT 1
+  `, [room, accountId]);
+  return rows.length > 0;
+}
+
+// An account that joins another brings its friends and whom it blocked. A block wins over a friend.
+function moveFriends(from, to) {
+  return pairingStep(async run => {
+    await run(`
+      INSERT INTO friends (a, b, created_at) SELECT LEAST($2::uuid, f.id), GREATEST($2::uuid, f.id), f.created_at
+      FROM (SELECT CASE WHEN a = $1 THEN b ELSE a END AS id, created_at FROM friends WHERE a = $1 OR b = $1) f WHERE f.id <> $2 ON CONFLICT DO NOTHING
+    `, [from, to]);
+    await run('DELETE FROM friends WHERE a = $1 OR b = $1', [from]);
+    await run(`
+      INSERT INTO blocks (account_id, blocked, created_at)
+      SELECT CASE WHEN account_id = $1 THEN $2::uuid ELSE account_id END, CASE WHEN blocked = $1 THEN $2::uuid ELSE blocked END, created_at
+      FROM blocks WHERE (account_id = $1 OR blocked = $1) AND $2 NOT IN (account_id, blocked) ON CONFLICT DO NOTHING
+    `, [from, to]);
+    await run('DELETE FROM blocks WHERE account_id = $1 OR blocked = $1', [from]);
+    await run('DELETE FROM friends f USING blocks k WHERE $1 IN (f.a, f.b) AND ((k.account_id = f.a AND k.blocked = f.b) OR (k.account_id = f.b AND k.blocked = f.a))', [to]);
   });
 }
 
@@ -720,6 +809,7 @@ async function joinAccount(accountId, { rooms, self, token }) {
     }
     await moveBooks(before, accountId);
     await movePairing(before, accountId);
+    await moveFriends(before, accountId);
     await query('UPDATE accounts SET merged_into = $2 WHERE id = $1', [before, accountId]);
   }
   return token;
