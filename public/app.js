@@ -1225,7 +1225,12 @@ function setShare(share) {
     else sessionStorage.removeItem(shareKey);
   } catch {}
   tellShare();
+  hearSame();
   soundPanel?.draw();
+}
+const sameSong = (one, other) => Boolean(one?.song) && one.song === other?.song && Math.abs(one.at - other.at) < 1000;
+function hearSame() {
+  if (settled) sounds.both(sameSong(myShare, friend?.share));
 }
 // The server has looked up what your song is called.
 function nameShare(named) {
@@ -2214,6 +2219,7 @@ function connect() {
       deskOpen = message.desk === true;
       friend = message.friend;
       if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
+      hearSame();
       radio.classList.toggle('shared', Boolean(friend?.share));
       soundPanel.draw();
       if (message.decor) decor = cleanDecor(message.decor);
