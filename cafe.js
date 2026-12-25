@@ -4,6 +4,9 @@
 // Friends need no account. They come with the code of the café and knock: they wait outside, and
 // see nothing of the café, until one of the two lets them in. A friend who was let in holds a pass
 // for coming back after a broken connection, until the café closes or they are asked to leave.
+//
+// People who meet here can become friends when both say so. That needs an account: a friend's page
+// tells which one is theirs, and nobody else hears more than that there is one.
 import { randomBytes, randomInt } from 'node:crypto';
 import { cleanLook, guestLooks } from './public/looks.js';
 import { cleanCafeStatus } from './public/status.js';
@@ -18,8 +21,8 @@ const MOST_MESSAGES = 40; // from one page in ten seconds
 const FULL = 4003, OTHER_TAB = 4004, BUSY = 4005, NO_SUCH = 4008, REFUSED = 4009, NOBODY = 4010, LEAVE = 4011;
 
 // send(ws, data) sends to one page. moved(home) is told when somebody came, left or came back.
-// atHome(home, account) says whether someone has the home open.
-export function createCafes({ version, most, cleanName, send, moved, atHome }) {
+// atHome(home, account) says whether someone has the home open. db keeps who is friends with whom.
+export function createCafes({ version, most, cleanName, send, moved, atHome, db }) {
   const cafes = new Map(); // home -> { home, code, people, waiting, passes }
   const codes = new Map(); // code -> café
 
@@ -32,9 +35,45 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
     const now = Date.now(), people = [...cafe.people.values()].map(({ id, seat, account, name = '', look = null, status = 'here', away, ws, end, up, rest, from }) =>
       ({ id, seat, guest: !account, name, look, status, away, online: Boolean(ws), end, up, rest, from }));
     const waiting = [...cafe.waiting.values()].map(({ id, name, pick }) => ({ id, name, pick }));
-    for (const { ws, id, account } of cafe.people.values()) {
-      if (ws) send(ws, { type: 'cafe', version, now, me: id, people, ...(account && { code: cafe.code, waiting }) });
+    for (const person of cafe.people.values()) {
+      const { ws, id, account } = person;
+      if (ws) send(ws, { type: 'cafe', version, now, me: id, people: people.map(one => ({ ...one, ...tie(person, cafe.people.get(one.id)) })), ...(account && { code: cafe.code, waiting }) });
     }
+  }
+  // What one person knows of another: known says that they can be blocked, tie how the two stand.
+  // Whoever is blocked or ignored is not told: they only see that they asked.
+  function tie(person, other) {
+    if (other === person || person.account && other.account || person.who && person.who === other.who) return {};
+    const known = Boolean(other.who);
+    if (known && person.friends?.has(other.who)) return { known, tie: 'friend' };
+    if (known && person.blocks?.has(other.who)) return { known, tie: 'blocked' };
+    if (person.asked?.has(other.id)) return { known, tie: 'asked' };
+    return { known, tie: other.asked?.has(person.id) && !person.ignored?.has(other.id) ? 'asks' : 'none' };
+  }
+  const setTies = (person, { friends, blocked }) => {
+    person.friends = new Set(friends.map(one => one.id));
+    person.blocks = new Set(blocked.map(one => one.id));
+  };
+  // Whose page this is, from the token of their account. Null without one, or when the database does not answer.
+  async function whose(token) {
+    try {
+      const who = await db.accountFor(token);
+      return who && { who, ties: await db.friends(who) };
+    } catch { return null; }
+  }
+  function know(person, { who, ties }) {
+    person.who = who;
+    setTies(person, ties);
+  }
+  // Their list changed, here or at home.
+  async function friendsChanged(accounts) {
+    for (const account of accounts) {
+      const theirs = [...cafes.values()].flatMap(cafe => [...new Set([...cafe.people.values(), ...cafe.passes.values()])].filter(person => person.who === account));
+      if (!theirs.length) continue;
+      const ties = await db.friends(account);
+      for (const person of theirs) setTies(person, ties);
+    }
+    for (const cafe of cafes.values()) if ([...cafe.people.values()].some(person => accounts.includes(person.who))) broadcast(cafe);
   }
   const hostIn = cafe => [...cafe.people.values()].some(person => person.account && person.ws);
   const freeSeat = (cafe, seats) => seats.find(seat => ![...cafe.people.values()].some(person => person.seat === seat));
@@ -97,6 +136,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
       return remove(cafe, person);
     }
     if ('react' in message) return react(cafe, person, message);
+    if ('befriend' in message || 'ignore' in message || 'unfriend' in message || 'block' in message) return void befriend(cafe, person, message);
     if (person.account && ('admit' in message || 'refuse' in message || 'remove' in message || 'recode' in message)) return decide(cafe, message);
     const turn = cleanTurn(message, Date.now()), away = message.away ?? false;
     if (!turn || typeof away !== 'boolean') return;
@@ -112,6 +152,48 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
     person.reacted = now;
     for (const one of cafe.people.values()) if (one.ws && (kind === 'wave' || one.account)) send(one.ws, { type: 'react', kind, from: person.id, to });
   }
+  // One thing at a time from each person, because each waits for the database.
+  async function befriend(cafe, person, message) {
+    const other = cafe.people.get(message.befriend ?? message.ignore ?? message.unfriend ?? message.block);
+    if (!other || other === person || person.account && other.account || person.busy) return;
+    if ('ignore' in message) {
+      (person.ignored ??= new Set()).add(other.id);
+      return broadcast(cafe);
+    }
+    person.busy = true;
+    try {
+      if ('befriend' in message) await ask(cafe, person, other, message.token);
+      else if (person.who && other.who && person.who !== other.who) {
+        const { who } = other;
+        await db['block' in message ? 'block' : 'unfriend'](person.who, who);
+        await friendsChanged([person.who, who]);
+        if ('block' in message && person.account && cafe.people.get(other.id) === other) decide(cafe, { remove: other.id });
+      }
+    } catch { if (person.ws) send(person.ws, { type: 'friend', problem: 'error' }); } finally { person.busy = false; }
+  }
+  // The second of the two to ask makes them friends.
+  async function ask(cafe, person, other, token) {
+    if (!person.account && token) {
+      const found = await whose(token);
+      if (found) know(person, found);
+    }
+    if (!person.who) throw new Error('no account');
+    if (cafe.people.get(person.id) !== person || cafe.people.get(other.id) !== other || person.who === other.who) return;
+    if (other.who && (person.friends.has(other.who) || person.blocks.has(other.who))) return broadcast(cafe);
+    (person.asked ??= new Set()).add(other.id);
+    if (!other.who || !other.asked?.has(person.id)) return broadcast(cafe);
+    const result = await db.befriend(person.who, other.who);
+    if (result === 'full') {
+      person.asked.delete(other.id);
+      if (person.ws) send(person.ws, { type: 'friend', problem: 'full' });
+      return broadcast(cafe);
+    }
+    if (result !== 'ok') return broadcast(cafe);
+    person.asked.delete(other.id);
+    other.asked.delete(person.id);
+    await friendsChanged([person.who, other.who]);
+    for (const [one, two] of [[person, other], [other, person]]) if (one.ws) send(one.ws, { type: 'friend', name: two.name });
+  }
   // What only the two from the home can do: open the door or not, ask someone to leave, change the code.
   function decide(cafe, message) {
     const guest = cafe.waiting.get(message.admit ?? message.refuse);
@@ -120,7 +202,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
       if (!guest || seat === undefined) return;
       cafe.waiting.delete(guest.id);
       const pass = randomBytes(16).toString('hex');
-      guest.person = { id: guest.id, seat, name: guest.name, look: guestLooks[guest.pick], pass, end: 0, up: 0, rest: 0 };
+      guest.person = { id: guest.id, seat, name: guest.name, look: guestLooks[guest.pick], pass, who: guest.who, friends: guest.friends, blocks: guest.blocks, end: 0, up: 0, rest: 0 };
       cafe.passes.set(pass, guest.person);
       send(guest.ws, { type: 'in', pass });
       sit(cafe, guest.person, guest.ws, guest.phone);
@@ -149,7 +231,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
 
   return {
     // Someone of the home comes in. saved is what their account wears, or null: then the page says it.
-    join(ws, { home, account, phone, saved }) {
+    join(ws, { home, account, phone, saved, ties }) {
       let cafe = cafes.get(home);
       if (!cafe) {
         if (cafes.size >= most) return refuse(ws, BUSY, 'Server busy');
@@ -160,6 +242,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
       const person = [...cafe.people.values()].find(other => other.account === account)
         ?? { id: randomBytes(4).toString('hex'), account, seat: freeSeat(cafe, homeSeats), end: 0, up: 0, rest: 0 };
       person.saved = saved;
+      know(person, { who: account, ties });
       if (saved) person.look = cleanLook(saved);
       listen(ws, message => hear(cafe, person, ws, message));
       sit(cafe, person, ws, phone);
@@ -184,13 +267,20 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
       const cafe = codes.get(key);
       if (!cafe) { refuse(ws, NO_SUCH, 'No such café'); return false; }
       const guest = { id: randomBytes(4).toString('hex'), ws, phone, since: Date.now(), person: null };
-      listen(ws, message => {
+      listen(ws, async message => {
         if (guest.person) return hear(cafe, guest.person, ws, message);
-        if (cafe.waiting.has(guest.id) || !message.knock) return;
+        if (cafe.waiting.has(guest.id) || !message.knock || guest.asking) return;
+        guest.asking = true;
+        const found = message.knock.token && await whose(message.knock.token);
+        const blocked = found && await db.blockedAt(cafe.home, found.who).catch(() => false);
+        guest.asking = false;
+        if (ws.readyState !== ws.OPEN) return;
         // The same questions again: some time may have passed since the page was opened.
         if (codes.get(key) !== cafe) return ws.close(NO_SUCH, 'No such café');
         if (!hostIn(cafe)) return ws.close(NOBODY, 'Nobody to open');
         if (freeSeat(cafe, guestSeats) === undefined || cafe.waiting.size >= MOST_WAITING) return ws.close(FULL, 'Full');
+        if (blocked) return ws.close(REFUSED, 'Not now');
+        if (found) know(guest, found);
         const name = cleanName(message.knock.name).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
         if (!name) return ws.close(REFUSED, 'No name');
         Object.assign(guest, { name, pick: Number.isInteger(message.knock.look) && guestLooks[message.knock.look] ? message.knock.look : 0 });
@@ -202,6 +292,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
       setTimeout(() => { if (!guest.person && !cafe.waiting.has(guest.id)) ws.terminate(); }, 10_000).unref(); // said nothing
       return true;
     },
+    friendsChanged,
     isOwn: (home, code) => cafes.get(home)?.code === code,
     // What the page at home shows of the café: how many are in it, and whether the other one is. Null while it is closed.
     seenBy(home, account) {

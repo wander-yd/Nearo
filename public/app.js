@@ -19,6 +19,7 @@ import { createTunes } from '/tunes.js';
 import { createPhoneMusic } from '/phone-music.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
 import { setupReadingKey } from '/reading-key.js';
+import { setupFriends } from '/friends.js';
 import { ahead, askApp, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
@@ -2485,7 +2486,8 @@ if (accountsOn) {
 
 setupSignIns();
 setupReadingKey({ byId, api, t, ensureAccount, dayName });
-configReady.then(() => { byId('reading-row').hidden = !accountsOn; });
+setupFriends({ byId, api, t });
+configReady.then(() => { byId('reading-row').hidden = byId('friends-row').hidden = !accountsOn; });
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
 // Short messages over the room. These stay until something else is said; the rest fade.
