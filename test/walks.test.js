@@ -170,3 +170,20 @@ test('from anything to walking about and back is on foot, without a jump', () =>
     if (pose !== 'walk') assert.deepEqual(walker.now(from + 100_000).where.at, spots[spotFor(seat, { pose })].at);
   }
 });
+
+test('from anywhere they reach the door, and from the other door their spot', () => {
+  for (const seat of [0, 1]) for (const from of poses) for (const [out, back] of [[['doorLeft', 'doorRight'][seat], ['yardLeft', 'yardRight'][seat]], [['yardLeft', 'yardRight'][seat], ['doorLeft', 'doorRight'][seat]]]) {
+    const walker = createWalker(seat), name = `seat ${seat} ${from} to ${out}`;
+    walker.want(from, 0, false);
+    const way = walker.exit(out, 1, 1000, 250);
+    assert.ok(way > 250 && way < 6500, name + ' ' + way);
+    const { where } = walker.now(1000 + way + 100);
+    assert.equal(where.turn, 1);
+    const left = walker.enter(back, 0, 9000, 200);
+    assert.ok(follow(walker, 9000, name + ' and in') < left + 100);
+    assert.equal(walker.now(60_000).pose, from);
+  }
+  const nobody = createWalker(0);
+  assert.equal(nobody.exit('doorLeft', 1, 0), 0);
+  assert.equal(nobody.enter('yardLeft', 1, 0), 0);
+});

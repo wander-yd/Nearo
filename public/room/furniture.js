@@ -122,7 +122,7 @@ onWall(4, () => {
 });
 
 // ---- fireplace
-let flames;
+export let flames;
 byFire(() => {
   box(0, 1, 0, 1.5, .6, 2.6, '#94806f');
   box(0, 3.6, 0, 1.5, .6, 2.6, '#94806f');

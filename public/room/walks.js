@@ -16,13 +16,14 @@ const points = {
   bySofa: [5.6, 3.1], byPetSofa: [6.3, 3.2], byChairSide: [3.3, 4.7], byPetChair: [3.3, 5.2], // next to whoever sits there
   hearth: [3.6, 2.9], middle: [3.6, 5.6], corner: [3.3, 6.65], byChair: [3.1, 6.1], passage: [3, 7.7],
   sofaLeft: [5.15, 2.9], sofaRight: [7.25, 2.9], side: [7.6, 4.4], sideFront: [7.4, 6.2],
+  doorLeft: [9.1, 7.35], doorRight: [9.1, 8.1], yardLeft: [2.95, .55], yardRight: [3.6, .55], // the way out, and where it leads
   deskLeft: [3.95, 6.75], deskRight: [6.05, 6.75], outLeft: [7.9, 5.4], lane: [7.6, 5.4], byStool: [6.9, 7.05], outRight: [7.95, 7.6], fitLeft: [7.65, 7.25], fitRight: [8.3, 4.35],
   // round the table, as far from the seats as it goes; the nook is the way to the fire past someone who cooks
   backLeft: [3.95, 2.9], backRight: [7.6, 2.9], frontRight: [7.6, 6.25], frontLeft: [3.95, 6.25], front: [6.05, 6.25], nook: [3.64, 2.61],
 };
 const ways = `fireLeft-hearth fireRight-hearth fireRight-middle hearth-table table-middle hearth-middle hearth-sofaLeft sofaLeft-sofaRight
   sofaRight-side side-lane lane-outLeft sideFront-outRight deskRight-byStool byStool-outRight byStool-fitLeft sideFront-fitLeft side-fitRight sideFront-deskRight deskRight-deskLeft deskLeft-corner corner-middle corner-byChair byChair-middle
-  byChair-passage passage-shelf sofaLeft-bySofa bySofa-sofaRight sofaLeft-byPetSofa byPetSofa-sofaRight middle-byChairSide middle-byPetChair
+  outRight-doorLeft outRight-doorRight yardLeft-hearth yardRight-hearth byChair-passage passage-shelf sofaLeft-bySofa bySofa-sofaRight sofaLeft-byPetSofa byPetSofa-sofaRight middle-byChairSide middle-byPetChair
   hearth-backLeft backLeft-sofaLeft sofaRight-backRight backRight-side lane-frontRight frontRight-sideFront frontRight-front front-frontLeft front-deskRight frontLeft-deskLeft
   frontLeft-corner frontLeft-middle frontLeft-byChair frontLeft-backLeft fireLeft-nook nook-hearth nook-backLeft nook-sofaLeft`.split(/\s+/).map(way => way.split('-'));
 const front = { chair: 'byChair' }; // the point in front of a seat; the others have the seat's own name
@@ -285,6 +286,20 @@ export function createWalker(index, beside = () => null) {
     },
     // Where their middle is on the floor at a time, now or later, unless they start something else.
     floor: t => (spot ? floor(during(steps, began, t)) : null),
+    // To the door, and waits there. late: begins that much later. Gives back how long it takes.
+    exit(goal, turn, t, late = 0) {
+      if (!spot) return 0;
+      const [x, y] = points[goal], here = now(t), way = leaving(t)(goal, turn).filter(step => step.ms > 1);
+      start(t, [{ ms: late, pose: here.pose, where: () => here.where }, ...way, { ms: 60_000, pose: 'walk', where: () => ({ at: [x, 0, y], turn, phase: 0 }) }]);
+      return late + lasts(way);
+    },
+    // In by the other door and on to their spot.
+    enter(from, turn, t, late = 0) {
+      if (!spot) return 0;
+      const [x, y] = points[from];
+      start(t, [{ ms: late, pose: 'walk', where: () => ({ at: [x, 0, y], turn, phase: 0 }) }, ...home(t + late, (to, last, avoid) => [walk(route(from, to, avoid), false, turn, last)])]);
+      return lasts(steps);
+    },
     toast(t) { toasts = t; }, // raises a mug from where they sit
     where: () => spot,
     drink(t) { drank = t; },

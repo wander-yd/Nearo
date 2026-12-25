@@ -135,6 +135,8 @@ class FloatLink {
   private void enter(int now, JSONObject profile) throws JSONException {
     if (!profile.optString("name").isEmpty() && !profile.isNull("name")) me.name = profile.getString("name");
     JSONObject pairing = profile.optJSONObject("pairing");
+    JSONObject pair = pairing == null ? null : pairing.optJSONObject("pair");
+    if (pair != null && !pair.isNull("name") && !pair.optString("name").isEmpty()) { mate.name = pair.optString("name"); owner.changed(); }
     String home = pairing == null || pairing.isNull("home") ? "" : pairing.optString("home");
     if (home.isEmpty()) throw new JSONException("no home");
     String id = prefs.getString("id", "");
