@@ -259,15 +259,15 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .thirds { display: flex; gap: 6px; }
 .thirds button { flex: 1; padding: 6px 4px; }
 .sheet input { font: inherit; color: #f5e8d5; background: #1c1713; border: 1px solid var(--line); border-radius: 10px; min-height: 46px; padding: 0 10px; width: 100%; min-width: 0; }
-#signin-list { list-style: none; margin: 10px 0 0; padding: 0; }
-#signin-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
-#signin-list button { flex: none; }
+.keys { list-style: none; margin: 10px 0 0; padding: 0; }
+.keys li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
+.keys button { flex: none; }
 #signin-other:not([hidden]) { display: block; padding: 12px 0; color: #f5e8d5; }
 .field { display: grid; grid-template-columns: 6em 1fr; align-items: center; gap: 8px; margin-top: 10px; }
 .field span { font-size: .95rem; color: #c9b8a7; }
 .field + .grid { margin-top: 12px; }
 .card:not(:has(> :not([hidden]))) { display: none; }
-#link, #invite-link { margin-top: 10px; }
+#link, #invite-link, #reading-key { margin-top: 10px; }
 #invite-code { margin: 14px 0 4px; font-size: 2rem; letter-spacing: .12em; text-align: center; font-variant-numeric: tabular-nums; }
 .sheet .bad { background: #6b2f26; }
 #pairing-body .ask + .ask { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
