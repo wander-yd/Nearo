@@ -263,7 +263,7 @@ for (const [i, [y, colour, sole]] of [[4.05, '#33323c', '#77758a'], [5, '#efe6d6
 }
 
 // ---- plant, or at Christmas a small fir. Each stays apart, so they can be swapped; they share their object names.
-const plant = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]), fir = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]);
+export const plant = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]), fir = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]);
 {
   const to = plant;
   plant.scale.setScalar(plan.plant.size);

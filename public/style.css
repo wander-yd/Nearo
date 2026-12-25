@@ -298,8 +298,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .tiles .rhythm > span:last-child { align-self: stretch; display: grid; place-items: center; background: #5d4d40; font-size: .9rem; }
 .tiles .rhythm[aria-pressed=true]:not(:focus-visible) { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .sheet .tiles .rhythm-new { grid-template-rows: 1fr; background: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
-.tiles.few[data-focus=acts] { margin-bottom: 14px; }
-.focusing > :is(.sound-tabs, #status-row, #own-row) { display: none; }
+[data-focus=acts] { margin-bottom: 14px; }
 .focus-switches { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
 .sheet .focus-switches button { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 50px; padding: 8px 10px; border-radius: 16px; font-size: .9rem; font-weight: 700; text-align: start; white-space: nowrap; }
 .focus-switches button:disabled { opacity: .7; cursor: default; }
@@ -321,6 +320,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 
 /* The sound panel. */
 .sound-tabs { display: grid; grid-template-columns: 1fr 1fr 56px; }
+#status-tabs { grid-template-columns: repeat(5, 1fr); }
 .sheet .sound-tabs button { display: grid; place-items: center; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: 1rem; }
 .sheet .sound-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
 #sounds [hidden] { display: none; }

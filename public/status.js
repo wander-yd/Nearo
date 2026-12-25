@@ -1,5 +1,12 @@
-// What someone can say they are doing while no timer runs. Used by the page and the server.
-export const statuses = { here: '🙂', rest: '🛋️', eat: '🍜', cook: '🍲', phone: '📱', laptop: '💻', gym: '💪', yoga: '🧘', sleep: '🌙', out: '🧳' };
+// Everything someone can do, by the tab it stands under. Used by the page and the server.
+export const groups = {
+  work: { write: '📖', laptop: '💻', code: '⌨️', read: '📚', draw: '🎨', knit: '🧶', clean: '🧹', water: '🪴' },
+  daily: { here: '🙂', rest: '🛋️', nap: '💤', eat: '🍜', drink: '☕', cook: '🍲', sleep: '🌙', out: '🧳' },
+  fun: { game: '🎮', music: '🎧', guitar: '🎸', gym: '💪', yoga: '🧘', bath: '🛁', phone: '📱' },
+};
+export const statuses = Object.assign({}, ...Object.values(groups));
+// During a focus: all but the ones that mean you stopped.
+export const fitsFocus = kind => Object.hasOwn(statuses, kind ?? '') && !['here', 'rest', 'phone', 'sleep', 'out'].includes(kind);
 
 // The few that fit a café. Nobody can write their own there, because friends see them too.
 export const cafeStatuses = { here: '🙂', laptop: '💻', drink: '☕', eat: '🍜', phone: '📱' };
@@ -21,18 +28,26 @@ export function cleanStatus(value, custom) {
   return Object.hasOwn(statuses, value ?? '') ? value : 'here';
 }
 
-// What someone is seen doing for a status they wrote, by its emoji. The others just sit.
-const ownPoses = { '📚': 'read', '📖': 'read', '☕': 'drink', '🍵': 'drink', '🧋': 'drink', '🏋️': 'gym', '💪': 'gym', '🧘': 'yoga' };
-export const ownPose = emoji => ownPoses[emoji] ?? 'sit';
-const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', gym: 'gym', yoga: 'yoga', sleep: 'sleep', out: 'out' };
+// What someone does during a focus: one of the above, or their own words. { act, own }, where own is only there for 'custom'.
+export function cleanAct({ act, own } = {}) {
+  const custom = act === 'custom' ? cleanCustom(own) : null;
+  return { act: custom ? 'custom' : fitsFocus(act) ? act : 'write', own: custom };
+}
+
+// What someone is seen doing for a status they wrote, by its emoji. The others just sit, or write during a focus.
+const same = Object.fromEntries(Object.entries(statuses).filter(([kind]) => fitsFocus(kind)).map(([kind, emoji]) => [emoji, kind]));
+const does = { ...same, '📖': 'read', '✏️': 'write', '📝': 'write', '🍵': 'drink', '🧋': 'drink', '🏋️': 'gym', '🌱': 'water', '🎵': 'music' };
+export const ownDoes = emoji => does[emoji] ?? 'here';
+const poses = { here: 'sit', write: 'focus' }; // the others are called what they are
+const poseFor = kind => poses[kind] ?? kind;
 // Someone in the room, on the page and on the desktop. state: idle, focus, phone (a focus left for the phone)
-// or break. The status counts only while idle.
-// act: what they do during a focus (see turns.js).
-const focusPoses = { laptop: 'laptop', read: 'read' };
-export function poseOf(state, status, act) {
+// or break. The status counts only while idle, and what they do meanwhile (see cleanAct) only during a focus.
+export function poseOf(state, status, { act, own } = {}) {
   const idle = state === 'idle';
+  const kind = idle ? (Object.hasOwn(statuses, status.kind) ? status.kind : ownDoes(status.emoji)) : 'here';
+  const busy = act === 'custom' ? ownDoes(own?.emoji) : act;
   return {
-    pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? focusPoses[act] ?? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? poses.rest : 'sit',
+    pose: idle ? poseFor(kind) : state === 'focus' ? poseFor(fitsFocus(busy) ? busy : 'write') : { phone: 'phone', break: 'rest' }[state] ?? 'sit',
     free: idle && status.kind === 'here',
     mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined,
   };
@@ -40,11 +55,17 @@ export function poseOf(state, status, act) {
 
 // The emoji that fits the words, so nobody has to look for one.
 const meanings = [
+  ['⌨️', /\b(cod(e|ing)|program\w*|debug\w*)\b|编程|編程|写代码|寫程式|写程序/i],
+  ['💻', /\b(laptop|computer|emails?)\b|电脑|電腦/i],
+  ['🧶', /\b(knit\w*|crochet\w*)\b|织毛线|織毛線|毛线|毛線/i],
+  ['✏️', /\b(writ\w*|notes?|diary)\b|写字|寫字|写作|寫作|笔记|筆記|日记|日記/i],
+  ['🪴', /\b(plants?|garden\w*)\b|浇花|澆花|植物/i],
+  ['🎸', /\b(guitar)\b|吉他/i],
   ['🛁', /\b(shower\w*|bath\w*|wash\w*)\b|洗澡|冲凉|沖涼|泡澡/i],
   ['📚', /\b(read\w*|books?|stud(y|ying)|homework)\b|看书|看書|阅读|閱讀|读书|讀書|功课|功課|温习|溫習/i],
   ['☕', /\b(coffee|tea|cocoa|drink\w*)\b|咖啡|喝/i],
   ['🎮', /\b(gam(e|es|ing)|play\w*)\b|游戏|遊戲|打机|打機/i],
-  ['🎵', /\b(music|songs?|sing\w*|guitar|piano)\b|音乐|音樂|听歌|聽歌|唱/i],
+  ['🎵', /\b(music|songs?|sing\w*|piano)\b|音乐|音樂|听歌|聽歌|唱/i],
   ['🧘', /\b(yoga|stretch\w*)\b|瑜伽|拉伸|伸展/i],
   ['💪', /\b(gym|workout|weights?|dumbbells?)\b|健身|举铁|舉鐵|哑铃|啞鈴/i],
   ['🏃', /\b(run\w*|walk\w*|sports?|exercis\w*)\b|运动|運動|跑|散步/i],

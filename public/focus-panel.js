@@ -1,6 +1,6 @@
 // The panel behind "Start focus": rhythms, your own one, two switches, and
 // joining the friend's focus. What you chose is kept on this device.
-import { cleanAct, cleanRhythm, fitsHour, focusRange, restRange, rhythms, stopAt } from '/turns.js';
+import { cleanRhythm, fitsHour, focusRange, restRange, rhythms, stopAt } from '/turns.js';
 
 const key = 'body-doubling:focus';
 const OWN = rhythms.length, FRIEND = 'friend';
@@ -9,13 +9,13 @@ const OWN = rhythms.length, FRIEND = 'friend';
 export function mountFocusPanel(root, { t, time, begin, join, resized }) {
   let kept = {};
   try { kept = JSON.parse(localStorage.getItem(key)) ?? {}; } catch {}
-  let own = cleanRhythm(kept.own), onHour = kept.onHour === true, next = kept.next === true, act = cleanAct(kept.act);
+  let own = cleanRhythm(kept.own), onHour = kept.onHour === true, next = kept.next === true;
   let pick = Number.isInteger(kept.pick) && kept.pick >= 0 && kept.pick < OWN + (own ? 1 : 0) ? kept.pick : 0;
   let draft = null, friend = null, withFriend = false, shown = '';
-  const save = () => { try { localStorage.setItem(key, JSON.stringify({ pick, own, onHour, next, act })); } catch {} };
+  const save = () => { try { localStorage.setItem(key, JSON.stringify({ pick, own, onHour, next })); } catch {} };
   const list = () => (own ? [...rhythms, own] : rhythms);
   const find = name => root.querySelector(`[data-focus=${name}]`);
-  const choose = find('choose'), form = find('own'), tiles = find('tiles'), acts = find('acts'), go = find('go'), together = find('friend');
+  const choose = find('choose'), form = find('own'), tiles = find('tiles'), go = find('go'), together = find('friend');
 
   function tile(rhythm, index) {
     const button = document.createElement('button');
@@ -44,7 +44,6 @@ export function mountFocusPanel(root, { t, time, begin, join, resized }) {
       tiles.append(add);
     }
     if (back) tiles.querySelector(`[data-rhythm="${back}"]`)?.focus();
-    for (const button of acts.children) button.setAttribute('aria-pressed', String(button.dataset.act === act));
     const rhythm = withFriend ? null : list()[pick];
     for (const [name, on, can] of [['onHour', onHour, rhythm && fitsHour(rhythm)], ['next', next, rhythm?.[0]]]) {
       const button = find(name);
@@ -72,11 +71,6 @@ export function mountFocusPanel(root, { t, time, begin, join, resized }) {
     else { pick = index; withFriend = false; save(); }
     draw();
     if (draft) root.focus({ preventScroll: true });
-  });
-  const setAct = value => { act = cleanAct(value); save(); draw(); };
-  acts.addEventListener('click', event => {
-    const chosen = event.target.closest('button')?.dataset.act;
-    if (chosen) setAct(chosen);
   });
   find('onHour').addEventListener('click', () => { onHour = !onHour; save(); draw(); });
   find('next').addEventListener('click', () => { next = !next; save(); draw(); });
@@ -116,9 +110,6 @@ export function mountFocusPanel(root, { t, time, begin, join, resized }) {
       } else if (!root.hidden) tick();
     },
     draw,
-    // What you are seen doing during a focus, kept for the next one too.
-    act: () => act,
-    setAct,
     // The rhythm for the next round, or null when it should not start by itself.
     again: () => (next && list()[pick][0] ? [list()[pick], onHour] : null),
   };

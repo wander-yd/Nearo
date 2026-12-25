@@ -9,7 +9,7 @@ import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
-import { cleanCustom, cleanStatus } from './public/status.js';
+import { cleanAct, cleanCustom, cleanStatus } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
 import { gather, isList } from './public/tunes.js';
 import { cleanDecor } from './public/decor.js';
@@ -116,7 +116,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
-const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0, act: person.act ?? 'write' });
+const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0, act: person.act ?? 'write', own: person.own ?? null });
 const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -941,7 +941,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     if (small) {
       // A program from before the rhythms sends only the end, which may be of a turn that it did not start.
       if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
-      if (message.act === undefined) turn.act = turnOf(person).act; // nor does it know what you do meanwhile
+      if (message.act === undefined) Object.assign(turn, cleanAct(person)); // nor does it know what you do meanwhile
       Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
       person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
       if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(person.saved ?? look) });

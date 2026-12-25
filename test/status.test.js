@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { cleanCustom, cleanStatus, emojiFor, ownPose } from '../public/status.js';
+import { cleanCustom, cleanStatus, emojiFor, ownDoes } from '../public/status.js';
 import { closePanel, launch, mySeat, newUser, openPanel, output, pickLook, pickStatus as pick, roomPath, roomReady, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
@@ -136,7 +136,7 @@ test('own statuses are cleaned: 20 characters, one emoji, nothing else', () => {
 
 test('your own words find their emoji and what you are seen doing', () => {
   for (const [words, emoji] of [['shower', '🛁'], ['洗澡', '🛁'], ['reading a book', '📚'], ['看書', '📚'], ['Coffee', '☕'], ['喝茶', '☕'], ['健身', '💪'], ['yoga', '🧘'], ['跑步', '🏃'], ['party', '💬'], ['', '💬']]) assert.equal(emojiFor(words), emoji, words);
-  assert.deepEqual(['📚', '☕', '🧘', '🛁'].map(ownPose), ['read', 'drink', 'yoga', 'sit']);
+  assert.deepEqual(['📚', '☕', '🧘', '🛁', '🔥'].map(ownDoes), ['read', 'drink', 'yoga', 'bath', 'here']);
 });
 
 test('statuses you wrote are all kept, and can be changed and removed', async () => {

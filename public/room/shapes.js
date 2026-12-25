@@ -30,7 +30,7 @@ function numberFor(name) {
   if (name in ids) return ids[name];
   if (free.length) return (ids[name] = free.pop());
   if (next === 200) next = 215;
-  if (next >= (heads[2] ?? 233)) throw new Error('too many objects in the room');
+  if (next >= (heads[2] ?? 233)) return ids.detail; // all taken: this one only goes without its outline
   return (ids[name] = next++);
 }
 export const objectCount = () => next - free.length;
