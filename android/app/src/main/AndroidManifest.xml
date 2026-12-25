@@ -46,6 +46,16 @@
     <service android:name=".FloatService" android:process=":float" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Shows the room in a small window over other apps" />
     </service>
+    <!-- Its switch among the phone's own, above the notifications. -->
+    <service
+      android:name=".FloatTile"
+      android:exported="true"
+      android:label="@string/float_name"
+      android:icon="@drawable/float_cabin"
+      android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+      <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+    </service>
     <receiver android:name=".Floating" android:exported="false">
       <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
     </receiver>

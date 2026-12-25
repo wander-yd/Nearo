@@ -1,6 +1,5 @@
 <resources>
   <string name="float_name">浮動小屋</string>
-  <string name="float_stop">關閉</string>
   <string name="float_on">Nearo 正在浮動</string>
   <string name="float_touch">恢復可以點</string>
   <string name="float_live">即時 3D</string>
@@ -16,13 +15,25 @@
   <string name="float_wave">揮手</string>
   <string name="float_heart">送愛心</string>
   <string name="float_open">打開 Nearo</string>
-  <string name="float_more">設定</string>
+  <string name="float_away">小屋收起來了</string>
+  <string name="float_bring">放回來</string>
+  <string name="float_put">收起</string>
+  <string name="float_gone">不在</string>
+  <string name="float_looks">大小和樣子</string>
+  <string name="float_back">返回</string>
+  <string name="float_music">音樂</string>
+  <string name="float_play">播放</string>
+  <string name="float_pause">暫停</string>
+  <string name="float_previous">上一首</string>
+  <string name="float_next">下一首</string>
   <string name="status_here">在這裡</string>
   <string name="status_rest">休息</string>
   <string name="status_eat">吃東西</string>
   <string name="status_cook">煮飯</string>
   <string name="status_phone">玩手機</string>
   <string name="status_laptop">用電腦</string>
+  <string name="status_gym">健身</string>
+  <string name="status_yoga">瑜伽</string>
   <string name="status_sleep">去睡覺</string>
   <string name="status_out">出門</string>
 </resources>
