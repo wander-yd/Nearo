@@ -202,6 +202,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .paint[aria-pressed=true] span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .paint[aria-pressed=true]:not(:focus-visible) { outline: none; }
 #decor-note { margin: 14px 0 0; color: #c9b8a7; font-size: .9rem; }
+#decor-3d { margin-top: 10px; }
 #decor-panel :disabled { opacity: .45; }
 [data-sofa=purple] { --one: #8a5a9a; --two: #56748c; }
 [data-sofa=green] { --one: #4f7f72; --two: #56748c; }

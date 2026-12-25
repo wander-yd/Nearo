@@ -368,32 +368,54 @@ test('3D that fails while the page opens comes back by itself, with the small pi
   await until(page, 'the small pictures', () => !document.querySelector('#look-choices .bare') && [...document.querySelectorAll('#look-choices .tiles .tile-picture')].every(picture => picture.firstChild), null, 30_000);
 });
 
-test('one slow moment does not decide against 3D, and a device that is far too slow is left alone', async () => {
+test('a slow start does not decide against 3D: it measures again, takes the lighter detail, and does it when asked', async () => {
   const page = await newUser(plain);
   await page.route('**/__start', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto(server.url + '/__start');
   const seen = await page.evaluate(async () => {
     window.roomForce = 'auto';
     const { start3d } = await import('/room/start3d.js'), wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const run = async (times, waits = [20, 20]) => {
-      const used = [], took = [...times], view = { canvas: document.createElement('canvas'), start: () => true, measure: () => took.shift() };
-      const starter = start3d({ load: async () => view, prepare() {}, rough: () => false, limit: () => 250, use: next => used.push(next ? 'live' : 'pictures'), waits });
-      await wait(200);
-      return { used, left: took.length, starter, took, view };
+    // took: what each measured picture costs; the last one goes on for ever.
+    const run = async (fine, light = [999], waits = [20, 20]) => {
+      const used = [], reasons = [], view = { canvas: document.createElement('canvas'), measured: 0, start: () => true, measure(rough) { this.measured++; const list = rough ? light : fine; return list.length > 1 ? list.shift() : list[0]; } };
+      const starter = start3d({ load: async () => view, prepare() {}, rough: () => false, limit: rough => (rough ? 80 : 250), use: (next, slower) => used.push(!next ? 'pictures' : slower ? 'light' : 'fine'), why: reason => reasons.push(reason), waits });
+      await wait(1500);
+      return { used, reasons, starter, view };
     };
-    const chosen = await run([400, 400, 400, 90]), lost = await run([90]);
-    const before = [...chosen.used];
-    chosen.starter.again(); // a lighter detail
-    await wait(50);
+    const [quick, cold, lighter, later, never, lost] = await Promise.all([run([90]), run([3000, 90]), run([400], [60]), run([400, 400, 400, 90]), run([3000], [2000], [20, 20, 20, 20]), run([90])]);
+    const { measured } = never.view, before = [...never.used];
+    never.starter.again();
     lost.view.canvas.dispatchEvent(new Event('webglcontextlost'));
+    await wait(20);
     lost.view.canvas.dispatchEvent(new Event('webglcontextrestored'));
     await wait(50);
-    return { quick: (await run([90])).used, slowOnce: (await run([400, 90])).used, before, after: chosen.used, never: await run([3000, 90]).then(({ used, left }) => ({ used, left })), lost: lost.used };
+    return { quick: quick.used, cold: cold.used, lighter: lighter.used, later: later.used, never: before, measured, why: never.reasons[0], asked: never.used, lost: lost.used, reasons: lost.reasons };
   });
   assert.deepEqual(seen, {
-    quick: ['live'], slowOnce: ['pictures', 'live'], before: ['pictures'], after: ['pictures', 'live'],
-    never: { used: ['pictures'], left: 1 }, lost: ['live', 'pictures', 'live'],
+    quick: ['fine'], cold: ['fine'], lighter: ['light'], later: ['pictures', 'fine'],
+    never: ['pictures'], measured: 12, why: '3000 ms / 2000 ms', asked: ['pictures', 'fine'],
+    lost: ['fine', 'pictures', 'fine'], reasons: ['', 'lost', ''],
   });
+});
+
+test('the decor panel says that 3D is off and why, and a button brings it back', { timeout: 60_000 }, async () => {
+  const page = await newUser(withGl, { viewport: { width: 420, height: 800 } });
+  await page.addInitScript(() => {
+    window.roomForce = 'auto';
+    window.chipBusy = true;
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) && window.chipBusy ? null : original.call(this, kind, ...rest); };
+  });
+  await page.goto(server.url + roomPath());
+  await until(page, 'pictures', () => document.querySelector('#scene[data-kind=pictures]'), null, 20_000);
+  await openPanel(page, 'view');
+  await page.click('[data-open=decor]');
+  assert.match(await page.textContent('#decor-note'), /^3D 没有打开 \(.*WebGL/);
+  await page.screenshot({ path: join(output, 'decor-3d-off.png') });
+  await page.evaluate(() => { window.chipBusy = false; });
+  await page.click('#decor-3d');
+  await until(page, 'the 3D room', () => document.querySelector('#scene[data-kind=live]'), null, 40_000);
+  await until(page, 'nothing left to say', () => document.getElementById('decor-note').hidden && document.getElementById('decor-3d').hidden);
 });
 
 test('the look panel shows you and your pet wearing each choice', { timeout: 120_000 }, async () => {
