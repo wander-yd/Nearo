@@ -2,7 +2,6 @@ package app.nearo;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.LocaleManager;
 import android.app.StatusBarManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -13,7 +12,6 @@ import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
-import android.os.LocaleList;
 import android.provider.Settings;
 import android.util.Log;
 import android.webkit.WebView;
@@ -53,20 +51,13 @@ public class Floating extends BroadcastReceiver {
         if (Settings.canDrawOverlays(activity)) begin();
         else activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + activity.getPackageName())));
       } else if (wish.startsWith("lang ")) {
-        speak(activity, wish.substring(5));
+        if (Language.choose(activity, wish.substring(5)) && isOn(activity)) send(activity, FloatService.WORDS);
       } else if (wish.equals("off")) {
         switchOff(activity);
         send(activity, FloatService.OFF);
       }
       tell();
     });
-  }
-
-  /** Android 13 and newer keep a language for each app; older ones stay with the phone's. */
-  private static void speak(Context context, String language) {
-    if (Build.VERSION.SDK_INT < 33 || !Set.of("zh-Hans", "zh-Hant", "en").contains(language)) return;
-    LocaleManager locales = context.getSystemService(LocaleManager.class);
-    if (!locales.getApplicationLocales().toLanguageTags().equals(language)) locales.setApplicationLocales(LocaleList.forLanguageTags(language));
   }
 
   private void begin() {

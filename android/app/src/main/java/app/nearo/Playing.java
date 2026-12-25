@@ -100,12 +100,12 @@ public class Playing extends Service {
         .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
         .setState(on ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1).build());
     }
-    getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("playing", getString(R.string.float_music), NotificationManager.IMPORTANCE_LOW));
+    getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("playing", words(R.string.float_music), NotificationManager.IMPORTANCE_LOW));
     Notification.Builder notice = new Notification.Builder(this, "playing")
       .setSmallIcon(R.drawable.float_note)
       .setContentTitle("Nearo")
       .setGroup("playing") // not folded up with the floating room's
-      .setContentText(getString(session == null ? R.string.playing_room : R.string.float_music))
+      .setContentText(words(session == null ? R.string.playing_room : R.string.float_music))
       .setContentIntent(PendingIntent.getActivity(this, NOTICE, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
       .setVisibility(Notification.VISIBILITY_PUBLIC)
       .setShowWhen(false)
@@ -121,7 +121,7 @@ public class Playing extends Service {
 
   private void begin() {
     session = new MediaSession(this, "Nearo");
-    session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Nearo").putString(MediaMetadata.METADATA_KEY_ARTIST, getString(R.string.float_music)).build());
+    session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Nearo").putString(MediaMetadata.METADATA_KEY_ARTIST, words(R.string.float_music)).build());
     session.setCallback(new MediaSession.Callback() {
       @Override public void onPlay() { press("play"); }
       @Override public void onPause() { press("pause"); }
@@ -134,6 +134,8 @@ public class Playing extends Service {
 
   private void button(Notification.Builder notice, int icon, int name, String action) {
     PendingIntent press = PendingIntent.getForegroundService(this, NOTICE, new Intent(this, Playing.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
-    notice.addAction(new Notification.Action.Builder(Icon.createWithResource(this, icon), getString(name), press).build());
+    notice.addAction(new Notification.Action.Builder(Icon.createWithResource(this, icon), words(name), press).build());
   }
+
+  private String words(int name) { return Language.of(this).getString(name); }
 }

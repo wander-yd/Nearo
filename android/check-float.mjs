@@ -260,14 +260,22 @@ try {
     await until('its end', () => !(presence().friend?.end > Date.now()), 15_000);
   });
   await part('speaks the language chosen in Nearo', async () => {
-    for (const [language, cook, wave] of [['zh', '煮饭', '挥手'], ['hant', '煮飯', '揮手'], ['en', 'Cook', 'Wave']]) {
+    for (const [language, daily, cook, wave] of [['zh', '生活', '煮饭', '挥手'], ['hant', '生活', '煮飯', '揮手'], ['en', 'Daily', 'Cook', 'Wave']]) {
       await page.run(`document.querySelector('[data-lang=${language}]').click()`);
       await sleep(2000);
       await openCard();
+      await press(daily); // it opens at what they do
       shot('4-lang-' + language);
       find(cook);
       find(wave);
       await closeCard();
+      if (language === 'hant') {
+        shell('cmd statusbar expand-notifications');
+        await sleep(1500);
+        shot('4-lang-notification');
+        shell('cmd statusbar collapse');
+        await sleep(1000);
+      }
     }
     assert.ok(room()?.shown, 'the room stays');
   });
