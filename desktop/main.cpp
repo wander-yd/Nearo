@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 8 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 9 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -142,15 +142,21 @@ static void rememberPlace() {
 
 // ---- the page
 static wstring timeOfDay() {
+  if (daylight != L"auto") return daylight;
   SYSTEMTIME now;
   GetLocalTime(&now);
   return now.wHour >= 7 && now.wHour < 17 ? L"day" : now.wHour >= 17 && now.wHour < 19 ? L"evening" : L"night";
+}
+static wstring sceneHere() {
+  wstring scene = sceneNow(timeOfDay());
+  if (look == L"cabin" && weather != L"clear") scene.insert(1, L"\"weather\":\"" + weather + L"\","); // in its window; see weather.h for the others
+  return scene;
 }
 static void say(const wstring &text) { if (web) web->PostWebMessageAsString(text.c_str()); }
 static wstring sceneShown; // what the page or the picture shows now
 static wstring keyOf(const wstring &scene);
 static void open() {
-  sceneShown = sceneNow(timeOfDay());
+  sceneShown = sceneHere();
   wstring safe;
   for (char c : utf8(sceneShown)) {
     wchar_t code[4];
@@ -519,6 +525,7 @@ static void choose(int id) {
   }
 }
 #include "panel.h"
+#include "weather.h"
 
 // ---- the mouse
 // With "through" on, clicks reach what is behind, unless Ctrl is held.
@@ -608,9 +615,9 @@ static void roomWhenQuiet() {
 }
 // ---- what comes from Nearo
 static void refresh() { // shows how things are now, in the room and on the card
-  if (sceneNow(timeOfDay()) != sceneShown) {
+  if (sceneHere() != sceneShown) {
     if (saver) show();
-    else if (web) say(L"scene " + (sceneShown = sceneNow(timeOfDay())));
+    else if (web) say(L"scene " + (sceneShown = sceneHere()));
   }
   drawCard();
 }
@@ -655,6 +662,7 @@ static void hearNews(const wstring &text) {
     seat = numberIn(all, L"seat") == 1 ? 1 : 0;
     clockOff = (long long)numberIn(all, L"now") - nowMs();
     readDecor(all);
+    readAir(all);
     bool before = matePresent;
     JsonObject friend_ = partOf(all, L"friend"), left = partOf(all, L"left"), own = partOf(all, L"me");
     wstring name = mate.name;
@@ -786,7 +794,7 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     case WM_APP + 2: if (!hidden) { liftedUntil = GetTickCount64() + 8000; place(); announce(L"在這裡 👋"); play(seat, L"wave"); } return 0; // the page asked for it
     case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) openPanel(true); return 0;
     case WM_TIMER:
-      if (w == 1) { static int n = 0; watchMouse(); watchCard(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInPlace(); }
+      if (w == 1) { static int n = 0; watchMouse(); watchCard(); showWeather(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInPlace(); }
       if (w == 2) { watchFullScreen(); everySecond(); }
       if (w == 3) { KillTimer(hwnd, 3); sinceTime = usedTime(); since = GetTickCount64(); }
       return 0;
@@ -871,7 +879,7 @@ static void show() {
     return startWeb(window);
   }
   if (!plain || !window) { std::vector<BYTE>().swap(sheet); rows = 0; makeWindow(true); }
-  wstring scene = sceneNow(timeOfDay()), file = pictureFile(keyOf(scene));
+  wstring scene = sceneHere(), file = pictureFile(keyOf(scene));
   if (readPicture(file)) {
     sceneShown = scene;
     usedNow(file);
