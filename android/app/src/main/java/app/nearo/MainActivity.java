@@ -80,8 +80,9 @@ public class MainActivity extends Activity {
     settings.setDomStorageEnabled(true);
     // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
     // from 4 on, pausing other music apps; from 5 on, the room over other apps;
-    // from 6 on, a scanner and Google for signing in; from 8 on, music that goes on behind other apps.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/8");
+    // from 6 on, a scanner and Google for signing in; from 8 on, music that goes on behind other apps;
+    // from 9 on, saving a photo to the phone.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/9");
     settings.setMediaPlaybackRequiresUserGesture(false); // the next song, and the buttons of the phone
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
@@ -91,6 +92,7 @@ public class MainActivity extends Activity {
     }
     music = new Music(this, web, getString(R.string.site));
     new SignIn(this, web, site);
+    Save.listen(this, web, getString(R.string.site));
     floating = new Floating(this, web, getString(R.string.site));
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());

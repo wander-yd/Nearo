@@ -40,4 +40,21 @@
   <string name="status_yoga">Yoga</string>
   <string name="status_sleep">Bed</string>
   <string name="status_out">Out</string>
+  <string name="status_write">Write</string>
+  <string name="status_code">Code</string>
+  <string name="status_read">Read</string>
+  <string name="status_draw">Paint</string>
+  <string name="status_knit">Knit</string>
+  <string name="status_clean">Clean</string>
+  <string name="status_water">Water</string>
+  <string name="status_walk">Walk</string>
+  <string name="status_nap">Nap</string>
+  <string name="status_drink">Drink</string>
+  <string name="status_game">Game</string>
+  <string name="status_music">Listen</string>
+  <string name="status_guitar">Guitar</string>
+  <string name="status_bath">Bath</string>
+  <string name="group_work">Tasks</string>
+  <string name="group_daily">Daily</string>
+  <string name="group_fun">Fun</string>
 </resources>

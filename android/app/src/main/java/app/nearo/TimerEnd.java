@@ -42,11 +42,11 @@ public class TimerEnd extends BroadcastReceiver {
   @Override public void onReceive(Context context, Intent intent) {
     NotificationManager notifications = context.getSystemService(NotificationManager.class);
     notifications.createNotificationChannel(
-        new NotificationChannel(CHANNEL, context.getString(R.string.timer_channel), NotificationManager.IMPORTANCE_HIGH));
+        new NotificationChannel(CHANNEL, Language.of(context).getString(R.string.timer_channel), NotificationManager.IMPORTANCE_HIGH));
     notifications.notify(1, new Notification.Builder(context, CHANNEL)
         .setSmallIcon(R.drawable.notification)
-        .setContentTitle(context.getString(R.string.timer_title))
-        .setContentText(context.getString(R.string.timer_text))
+        .setContentTitle(Language.of(context).getString(R.string.timer_title))
+        .setContentText(Language.of(context).getString(R.string.timer_text))
         .setCategory(Notification.CATEGORY_ALARM)
         .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setContentIntent(openApp(context))

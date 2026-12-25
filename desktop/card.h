@@ -174,7 +174,7 @@ struct Pen {
 
 static bool telling() { return !news.empty() && GetTickCount64() < newsUntil; }
 static wstring saidWhen() { // "said they were going to sleep", and when
-  wstring said = mate.status == L"custom" ? L"說「" + mate.emoji + mate.words + L"」" : statusNamed(mate.status).said;
+  wstring said = mate.status == L"custom" ? fill(T(L"說「{}」"), mate.emoji + mate.words) : T(statusNamed(mate.status).said);
   if (!mateLeft || matePresent || said.empty()) return L"";
   FILETIME t;
   SYSTEMTIME utc, here;
@@ -188,8 +188,8 @@ static wstring saidWhen() { // "said they were going to sleep", and when
 }
 static wstring notice() { // the line above the strip, if there is one
   if (telling()) return news;
-  if (linked == SIGNED_OUT) return L"還沒有登入";
-  if (linked != ONLINE) return linked == ELSEWHERE ? L"在另一台電腦開著" : L"連線中…";
+  if (linked == SIGNED_OUT) return T(L"還沒有登入");
+  if (linked != ONLINE) return linked == ELSEWHERE ? T(L"在另一台電腦開著") : T(L"連線中…");
   if (opened == MATE) return mateName() + L" " + (matePresent ? doing(mate) : saidWhen());
   return L"";
 }
@@ -207,7 +207,7 @@ static void layOut(ID2D1RenderTarget *ink) {
   wstring emoji, words;
   if (mine == RESTING) { emoji = L"☕"; words = clockText(me.end + me.rest - nowMs()); }
   else if (me.status == L"custom") { emoji = me.emoji; words = me.words; }
-  else { emoji = statusNamed(me.status).emoji; words = statusNamed(me.status).name; }
+  else { emoji = statusNamed(me.status).emoji; words = T(statusNamed(me.status).name); }
   const wstring clock = mine != FOCUSING ? L"" : clockText(me.up ? nowMs() - me.up : me.end - nowMs());
   const float wordsWidth = std::min(110.f, Pen::wide(words, 13)), first = mine == FOCUSING ? std::max(52.f, Pen::wide(clock, 16) + 10) : 34 + (words.empty() ? 0 : wordsWidth + 6);
   const float stripWidth = !strip ? 0 : !ready ? 2 * IN_ + 168 + GAP + 34 : 2 * IN_ + first + (mine == FOCUSING ? 0 : GAP + 38) + 2 * (GAP + 34);
@@ -235,7 +235,7 @@ static void layOut(ID2D1RenderTarget *ink) {
         float x = left + i % 6 * (46 + GAP), top = y + i / 6 * (42 + GAP);
         pen.tile(STATUS_1 + i, D2D1::RectF(x, top, x + 46, top + 42), Pen::LIGHT, mine == IDLE && me.status == statuses[i].kind);
         pen.emoji(statuses[i].emoji, x + 23, top + 13);
-        pen.text(statuses[i].name, D2D1::RectF(x, top + 23, x + 46, top + 39), 11.5f, INK, true, true);
+        pen.text(T(statuses[i].name), D2D1::RectF(x, top + 23, x + 46, top + 39), 11.5f, INK, true, true);
       }
       if (!me.emoji.empty()) {
         const float top = y + 4 * (42 + GAP), wide = std::min(150.f, Pen::wide(me.words, 13)), x = (left + right_ - wide - 26) / 2;
@@ -244,7 +244,7 @@ static void layOut(ID2D1RenderTarget *ink) {
         pen.text(me.words, D2D1::RectF(x + 26, top, x + 26 + wide, top + 28), 13, INK, false, true);
       }
     } else {
-      const wchar_t *big[] = { L"25", L"50", L"∞" }, *small_[] = { L"5", L"10", L"往上數" };
+      const wchar_t *big[] = { L"25", L"50", L"∞" }, *small_[] = { L"5", L"10", T(L"往上數") };
       const int minutes[] = { 25, 50, 0 };
       for (int i = 0; i < 3; i++) {
         float x = left + i * (56 + GAP);
@@ -258,7 +258,7 @@ static void layOut(ID2D1RenderTarget *ink) {
       pen.box(D2D1::RectF(left + 12, middle - 1, left + 22, middle + 1), 0, INK);
       pen.box(D2D1::RectF(right_ - 22, middle - 1, right_ - 12, middle + 1), 0, INK);
       pen.box(D2D1::RectF(right_ - 18, middle - 5, right_ - 16, middle + 5), 0, INK);
-      pen.text(focusFor ? std::to_wstring(focusFor) + L" 分鐘" : L"∞", D2D1::RectF(left + 36, top, right_ - 36, top + 28), 14, INK, true, true);
+      pen.text(focusFor ? fill(T(L"{} 分鐘"), std::to_wstring(focusFor)) : L"∞", D2D1::RectF(left + 36, top, right_ - 36, top + 28), 14, INK, true, true);
     }
     y = next;
   }
@@ -271,7 +271,7 @@ static void layOut(ID2D1RenderTarget *ink) {
     if (!ready) {
       D2D1_RECT_F at = take(168);
       pen.tile(SIGN_IN, at, Pen::MAIN);
-      pen.text(L"用 8 位登入碼登入", D2D1::RectF(at.left, at.top, at.right, at.bottom - 2), 14, 0xffffff, true, true);
+      pen.text(T(L"用 8 位登入碼登入"), D2D1::RectF(at.left, at.top, at.right, at.bottom - 2), 14, 0xffffff, true, true);
     } else {
       D2D1_RECT_F at = take(first);
       if (mine == FOCUSING) pen.text(clock, D2D1::RectF(at.left, at.top, at.right, at.bottom - 2), 16, INK, true, true);
@@ -463,8 +463,8 @@ static LRESULT CALLBACK handleAsking(HWND hwnd, UINT message, WPARAM w, LPARAM l
         wstring digits;
         GetWindowTextW(digitsBox, typed, 32);
         for (wchar_t *c = typed; *c; c++) if (*c >= L'0' && *c <= L'9') digits += *c;
-        if (digits.size() != 8) { SetWindowTextW(answerLine, L"登入碼是 8 個數字。"); return 0; }
-        SetWindowTextW(answerLine, L"正在連接…");
+        if (digits.size() != 8) { SetWindowTextW(answerLine, T(L"登入碼是 8 個數字。")); return 0; }
+        SetWindowTextW(answerLine, T(L"正在連接…"));
         EnableWindow(goButton, FALSE);
         claim(digits);
         return 0;
@@ -487,19 +487,19 @@ static void askForCode() {
   RECT work;
   SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
   HINSTANCE self = GetModuleHandleW(nullptr);
-  asking = CreateWindowExW(WS_EX_TOPMOST, L"NearoSignIn", L"登入 Nearo", style, (work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2, w, h, nullptr, nullptr, self, nullptr);
+  asking = CreateWindowExW(WS_EX_TOPMOST, L"NearoSignIn", T(L"登入 Nearo"), style, (work.left + work.right - w) / 2, (work.top + work.bottom - h) / 2, w, h, nullptr, nullptr, self, nullptr);
   askingFont = CreateFontW(-px(14), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft JhengHei UI");
   auto add = [&](const wchar_t *kind, const wchar_t *text, DWORD more, int id, int x, int y, int wide_, int high) {
     HWND made = CreateWindowExW(wcscmp(kind, L"EDIT") ? 0 : WS_EX_CLIENTEDGE, kind, text, WS_CHILD | WS_VISIBLE | more, px(x), px(y), px(wide_), px(high), asking, (HMENU)(INT_PTR)id, self, nullptr);
     SendMessageW(made, WM_SETFONT, (WPARAM)askingFont, TRUE);
     return made;
   };
-  add(L"STATIC", L"在 Nearo 按：設定 › 登入方式 › 連接其他裝置\n把那裡的 8 位登入碼打在這裡。", 0, 0, 20, 16, 340, 44);
+  add(L"STATIC", T(L"在 Nearo 按：設定 › 登入方式 › 連接其他裝置\n把那裡的 8 位登入碼打在這裡。"), 0, 0, 20, 16, 340, 44);
   digitsBox = add(L"EDIT", L"", WS_TABSTOP | ES_CENTER | ES_AUTOHSCROLL, 3, 20, 70, 340, 30);
   SendMessageW(digitsBox, EM_SETLIMITTEXT, 12, 0);
   answerLine = add(L"STATIC", L"", SS_CENTER, 4, 20, 108, 340, 24);
-  add(L"BUTTON", L"打開 Nearo", WS_TABSTOP, 5, 20, 144, 164, 34);
-  goButton = add(L"BUTTON", L"連接", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 196, 144, 164, 34);
+  add(L"BUTTON", T(L"打開 Nearo"), WS_TABSTOP, 5, 20, 144, 164, 34);
+  goButton = add(L"BUTTON", T(L"連接"), WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, 196, 144, 164, 34);
   ShowWindow(asking, SW_SHOW);
   SetForegroundWindow(asking);
   SetFocus(digitsBox);
@@ -508,7 +508,7 @@ static void answered(int status) { // what the server said about the digits
   if (!asking) return;
   if (status == 200) { DestroyWindow(asking); return; }
   EnableWindow(goButton, TRUE);
-  SetWindowTextW(answerLine, status == 404 || status == 400 ? L"登入碼不正確或已過期。" : status == 409 ? L"這是配對碼，不是登入碼。" : status == 429 ? L"試太多次了，請 10 分鐘後再試。" : L"暫時連不上 Nearo，請再試一次。");
+  SetWindowTextW(answerLine, status == 404 || status == 400 ? T(L"登入碼不正確或已過期。") : status == 409 ? T(L"這是配對碼，不是登入碼。") : status == 429 ? T(L"試太多次了，請 10 分鐘後再試。") : T(L"暫時連不上 Nearo，請再試一次。"));
   SetFocus(digitsBox);
   SendMessageW(digitsBox, EM_SETSEL, 0, -1);
 }

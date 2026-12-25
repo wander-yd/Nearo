@@ -73,6 +73,7 @@ function setLang(next) {
   written = new WeakMap();
   applyStatic();
   for (const listener of langListeners) listener();
+  window.nearoFloat?.postMessage('lang ' + languages[lang][1]);
 }
 
 document.addEventListener('click', event => {
@@ -1287,6 +1288,11 @@ function handSounds() {
   handed = now;
   ws.send(now);
 }
+// What the desktop program on this computer writes is in the same language.
+function tellLang() {
+  if (/Windows/.test(navigator.userAgent) && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ lang }));
+}
+langListeners.push(tellLang);
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -1391,6 +1397,7 @@ if (window.nearoFloat) {
     showViewSettings();
   };
   byId('floating').addEventListener('click', () => nearoFloat.postMessage(floating ? 'off' : 'on ' + token));
+  nearoFloat.postMessage('lang ' + languages[lang][1]); // what the app itself writes is in the same one
   nearoFloat.postMessage('ask');
 }
 const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [part, viewSettings[part]]));
@@ -2444,6 +2451,7 @@ function connect() {
     films.connected();
     publish();
     tellAir();
+    tellLang();
     if (myShare) tellShare();
   });
   ws.addEventListener('message', event => {

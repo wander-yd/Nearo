@@ -107,13 +107,13 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
       y += 38;
     };
     auto line = [&] { pen.box(D2D1::RectF(P + 4, y + 4, W - P - 4, y + 5), 0, LIGHT, .15f); y += 10; };
-    row(BACK, ICON_BACK, L"更多");
+    row(BACK, ICON_BACK, T(L"更多"));
     line();
-    row(FRONT, ICON_FRONT, L"一直在最上面", front);
-    row(HIDE_FULL, ICON_FULL, L"全螢幕時藏起來", hideFull);
-    row(STARTUP, ICON_START, L"開機時打開", startsWithWindows());
-    row(REST_BREAKS, ICON_CUP, L"休息時音樂停", restBreaks);
-    row(REST_SMALL, ICON_PAUSES, L"專注中小停頓", restSmall);
+    row(FRONT, ICON_FRONT, T(L"一直在最上面"), front);
+    row(HIDE_FULL, ICON_FULL, T(L"全螢幕時藏起來"), hideFull);
+    row(STARTUP, ICON_START, T(L"開機時打開"), startsWithWindows());
+    row(REST_BREAKS, ICON_CUP, T(L"休息時音樂停"), restBreaks);
+    row(REST_SMALL, ICON_PAUSES, T(L"專注中小停頓"), restSmall);
     if (restSmall) { // so many minutes of music, then a short pause
       for (int i = 0; i < 2; i++) {
         D2D1_RECT_F at = i ? D2D1::RectF(W - P - 40, y + 3, W - P - 6, y + 35) : D2D1::RectF(P + 44, y + 3, P + 78, y + 35);
@@ -122,19 +122,19 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
         pen.box(at, 9, LIGHT, under == id ? .22f : .13f);
         pen.text(i ? L"＋" : L"－", at, 14, LIGHT, true);
       }
-      pen.text(L"每 " + std::to_wstring(restEvery) + L" 分鐘", D2D1::RectF(P + 80, y, W - P - 42, y + 38), 13, LIGHT, true);
+      pen.text(fill(T(L"每 {} 分鐘"), std::to_wstring(restEvery)), D2D1::RectF(P + 80, y, W - P - 42, y + 38), 13, LIGHT, true);
       y += 38;
     }
-    row(CORNER, ICON_CORNER, L"回到右下角");
-    row(USE, ICON_USE, L"用量");
+    row(CORNER, ICON_CORNER, T(L"回到右下角"));
+    row(USE, ICON_USE, T(L"用量"));
     line();
-    row(SIGN, ICON_SIGN, linked == SIGNED_OUT ? L"登入" : L"登出");
-    row(QUIT, ICON_QUIT, L"關閉");
+    row(SIGN, ICON_SIGN, linked == SIGNED_OUT ? T(L"登入") : T(L"登出"));
+    row(QUIT, ICON_QUIT, T(L"關閉"));
     return end();
   }
 
   const float third = (W - 2 * P - 16) / 3;
-  const wchar_t *names[] = { L"沒有牆", L"整間", L"兩個人" };
+  const wchar_t *names[] = { T(L"沒有牆"), T(L"整間"), T(L"兩個人") };
   for (int i = 0; i < 3; i++) {
     float x = P + i * (third + 8);
     D2D1_RECT_F at = D2D1::RectF(x, 12, x + third, 98);
@@ -170,7 +170,7 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
   slider(SIZE_BAR, ICON_SIZE, size, 50, 300, 104);
   slider(OPACITY_BAR, ICON_OPACITY, opacity, 20, 100, 144);
   icon(pen, ICON_TILT, P + 2, 193, LIGHT);
-  const wchar_t *heights[] = { L"低", L"中", L"高" };
+  const wchar_t *heights[] = { T(L"低"), T(L"中"), T(L"高") };
   for (int i = 0; i < 3; i++) {
     const float wide_ = (W - P - BAR_FROM + 9 - 12) / 3, x = BAR_FROM - 9 + i * (wide_ + 6);
     D2D1_RECT_F at = D2D1::RectF(x, 188, x + wide_, 220);
@@ -196,7 +196,7 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     const float y = 376 + named;
     icon(pen, ICON_APP, P + 2, y + 10, LIGHT);
     const float to = W - P - 108;
-    pen.text(songTitle.empty() ? L"音樂" : songTitle, songArtist.empty() ? D2D1::RectF(P + 32, y, to, y + 44) : D2D1::RectF(P + 32, y + 2, to, y + 23), 13, LIGHT);
+    pen.text(songTitle.empty() ? T(L"音樂") : songTitle, songArtist.empty() ? D2D1::RectF(P + 32, y, to, y + 44) : D2D1::RectF(P + 32, y + 2, to, y + 23), 13, LIGHT);
     pen.text(songArtist, D2D1::RectF(P + 32, y + 22, to, y + 41), 12, LIGHT, false, false, .65f);
     for (int i = 0; i < 3; i++) {
       int id = SONG_BACK + i;
@@ -210,13 +210,13 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     }
   }
   const float low = panelHeight() - 56;
-  toggle(0, SAVER, ICON_SAVER, L"省電", saver);
-  toggle(1, LOCK, ICON_LOCK, L"固定", locked);
-  toggle(2, THROUGH, ICON_THROUGH, L"穿過", through);
+  toggle(0, SAVER, ICON_SAVER, T(L"省電"), saver);
+  toggle(1, LOCK, ICON_LOCK, T(L"固定"), locked);
+  toggle(2, THROUGH, ICON_THROUGH, T(L"穿過"), through);
   D2D1_RECT_F open_ = D2D1::RectF(P, low, W - P - 52, low + 44), more = D2D1::RectF(W - P - 44, low, W - P, low + 44);
   place_(OPEN_SITE, open_);
   pen.box(open_, 11, under == OPEN_SITE ? 0xf0b878 : WARM);
-  pen.text(L"打開 Nearo", open_, 14, DARK, true, true);
+  pen.text(T(L"打開 Nearo"), open_, 14, DARK, true, true);
   place_(MORE, more);
   pen.box(more, 11, LIGHT, under == MORE ? .22f : .13f);
   for (int i = -1; i <= 1; i++) pen.box(D2D1::RectF(W - P - 24 + i * 7, low + 20, W - P - 20 + i * 7, low + 24), 2, LIGHT);
@@ -236,7 +236,7 @@ static void closePanel() {
   ShowWindow(panel, SW_HIDE);
   paper.Reset(); letters.Reset();
   for (auto &one : lookPictures) one.Reset();
-  if (throughNow && through) announce(L"按住 Ctrl 就點得到小屋");
+  if (throughNow && through) announce(T(L"按住 Ctrl 就點得到小屋"));
   throughNow = false;
 }
 // Beside the room, so that the room stays in sight. From the clock: above the icon, if the room isn't there.

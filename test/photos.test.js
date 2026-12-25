@@ -252,6 +252,13 @@ test('heading out, a photo, a look and a heart', { skip }, async () => {
   await mine.waitForSelector('#photo-keep[aria-pressed=true]');
   const [download] = await Promise.all([mine.waitForEvent('download'), mine.evaluate(() => { navigator.canShare = undefined; document.querySelector('#photo-save').click(); })]);
   assert.match(download.suggestedFilename(), /^nearo-[\d-]+\.jpg$/);
+  // The Android app puts it among the phone's photos instead.
+  const handed = await mine.evaluate(() => new Promise(resolve => {
+    window.nearoSave = { postMessage: text => { delete window.nearoSave; resolve(JSON.parse(text)); } };
+    document.querySelector('#photo-save').click();
+  }));
+  assert.equal(handed.name, download.suggestedFilename());
+  assert.deepEqual([...Buffer.from(handed.photo, 'base64').subarray(0, 2)], [0xff, 0xd8]);
   await older((await list())[0].id, '40 days');
   for (const page of [mine, theirs]) {
     await page.reload();
