@@ -2,6 +2,7 @@ package app.nearo;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.LocaleManager;
 import android.app.StatusBarManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -12,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
+import android.os.LocaleList;
 import android.provider.Settings;
 import android.util.Log;
 import android.webkit.WebView;
@@ -29,6 +31,7 @@ import java.util.Set;
  * It is off until the page's settings turn it on.
  *
  * The page gets window.nearoFloat: it sends "on <the account's token>", "off" or "ask", and hears "on" or "off".
+ * "lang <tag>" says which language Nearo is in, for everything the app itself writes.
  * To take the floating room out again: the Float*.java files, this one, its lines in MainActivity and the manifest.
  */
 public class Floating extends BroadcastReceiver {
@@ -49,12 +52,21 @@ public class Floating extends BroadcastReceiver {
         wanted = wish.substring(3);
         if (Settings.canDrawOverlays(activity)) begin();
         else activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + activity.getPackageName())));
+      } else if (wish.startsWith("lang ")) {
+        speak(activity, wish.substring(5));
       } else if (wish.equals("off")) {
         switchOff(activity);
         send(activity, FloatService.OFF);
       }
       tell();
     });
+  }
+
+  /** Android 13 and newer keep a language for each app; older ones stay with the phone's. */
+  private static void speak(Context context, String language) {
+    if (Build.VERSION.SDK_INT < 33 || !Set.of("zh-Hans", "zh-Hant", "en").contains(language)) return;
+    LocaleManager locales = context.getSystemService(LocaleManager.class);
+    if (!locales.getApplicationLocales().toLanguageTags().equals(language)) locales.setApplicationLocales(LocaleList.forLanguageTags(language));
   }
 
   private void begin() {

@@ -259,6 +259,18 @@ try {
     await page.run(`document.getElementById('start').click()`);
     await until('its end', () => !(presence().friend?.end > Date.now()), 15_000);
   });
+  await part('speaks the language chosen in Nearo', async () => {
+    for (const [language, cook, wave] of [['zh', '煮饭', '挥手'], ['hant', '煮飯', '揮手'], ['en', 'Cook', 'Wave']]) {
+      await page.run(`document.querySelector('[data-lang=${language}]').click()`);
+      await sleep(2000);
+      await openCard();
+      shot('4-lang-' + language);
+      find(cook);
+      find(wave);
+      await closeCard();
+    }
+    assert.ok(room()?.shown, 'the room stays');
+  });
   await part('looks, turning, size and opacity', async () => {
     await openCard();
     await press('Size and look');
@@ -281,8 +293,11 @@ try {
   await part('the live room takes over from the picture, and back', async () => {
     await press('Live 3D');
     await until('the live room', () => /NearoFloat: drawn/.test(log()), 60_000);
+    const news = () => (log().match(/heard scene /g) ?? []).length;
+    await until('what happened while it opened', news, 10_000);
+    const before = news();
     does('eat');
-    await until('news in it', () => /heard scene .*/.test(log()), 10_000);
+    await until('news in it', () => news() > before, 10_000);
     await sleep(700);
     shot('6-live');
     await press('Power saving');

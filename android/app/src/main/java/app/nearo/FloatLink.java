@@ -2,6 +2,8 @@ package app.nearo;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -75,6 +77,12 @@ class FloatLink {
   private String weather = "clear", time = "auto"; // as chosen in Nearo
   private boolean wanted, mateLeft, first = true, unsent;
   private int seat, visit; // visit: answers for an older one are ignored
+  private final ConnectivityManager networks;
+  private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
+    @Override public void onAvailable(Network next) { main.post(() -> { if (wanted && !connected && pause > 1000) { main.removeCallbacks(again); again.run(); } }); }
+  };
+  private final Runnable again = this::connect;
+  private boolean listening;
   private long pause = 1000, heldAt;
   private String held; // a wave or heart that waits until the focus ends
 
@@ -82,6 +90,7 @@ class FloatLink {
     this.owner = owner;
     site = context.getString(R.string.site);
     prefs = context.getSharedPreferences("float", Context.MODE_PRIVATE);
+    networks = context.getSystemService(ConnectivityManager.class);
     try { // as it was, until the server answers
       JSONObject kept = new JSONObject(prefs.getString("people", "{}"));
       if (kept.has("me")) me.read(kept.getJSONObject("me"));
@@ -89,6 +98,7 @@ class FloatLink {
       decor = kept.optJSONObject("decor");
       readAir(kept.optJSONObject("air"));
       seat = kept.optInt("seat");
+      mateHere = System.currentTimeMillis() - kept.optLong("here") < 10 * 60_000; // as the server does when someone looks away
     } catch (JSONException broken) { /* starts empty */ }
   }
 
@@ -109,11 +119,15 @@ class FloatLink {
     this.token = token;
     wanted = true;
     pause = 1000;
+    if (!listening) networks.registerDefaultNetworkCallback(network);
+    listening = true;
     connect();
   }
 
   /** 4000 tells the server that it was switched off; otherwise this person only looks away. */
   void close(int why) {
+    if (listening) networks.unregisterNetworkCallback(network);
+    listening = false;
     wanted = false;
     visit++;
     main.removeCallbacksAndMessages(null);
@@ -181,8 +195,8 @@ class FloatLink {
       visit++; // whatever this one still says no longer counts
       connected = false;
       socket = null;
-      main.postDelayed(this::connect, pause);
-      pause = Math.min(pause * 2, 60_000);
+      main.postDelayed(again, pause);
+      pause = Math.min(pause * 2, 30_000);
       owner.changed();
     });
   }
@@ -213,7 +227,7 @@ class FloatLink {
           else me.read(own);
           if (own.has("pet")) me.pet = own.optJSONObject("pet");
         }
-        prefs.edit().putString("people", new JSONObject().put("me", write(me)).put("mate", write(mate)).put("decor", decor).put("seat", seat).put("air", new JSONObject().put("weather", weather).put("time", time)).toString()).apply();
+        prefs.edit().putString("people", new JSONObject().put("me", write(me)).put("mate", write(mate)).put("decor", decor).put("seat", seat).put("here", mateHere ? now : 0).put("air", new JSONObject().put("weather", weather).put("time", time)).toString()).apply();
         owner.changed();
         if (mateHere && !before && !first && !me.state(now).equals("focus")) owner.reacted(seat, "surprised");
         first = false;

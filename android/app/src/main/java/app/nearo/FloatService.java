@@ -90,6 +90,8 @@ public class FloatService extends Service {
   private boolean liveDrawn, renewing;
   private int[] heads; // of the live room
   private String shown = "", painting, cannot; // the scene on the screen, the picture being drawn, the one that failed
+  private int failures; // of that one, in a row
+  private long again; // when to try it once more
   private long renewed;
   private TextView bubble;
   private FloatCard card;
@@ -424,7 +426,7 @@ public class FloatService extends Service {
       }
       file.delete();
     }
-    if (painter != null || key.equals(cannot)) return; // when that one is done this is asked again
+    if (painter != null || (key.equals(cannot) && SystemClock.elapsedRealtime() < again)) return; // when that one is done this is asked again
     painting = key;
     painter = new FloatPage(windows, files, this::heard);
     room.addView(painter, 0, new FrameLayout.LayoutParams(1, 1));
@@ -450,7 +452,13 @@ public class FloatService extends Service {
     if (page == painter) {
       boolean stored = words[0].equals("picture") && words.length == 3 && files.store(words[1], words[2]);
       if (!stored && !words[0].equals("failed") && !words[0].equals("picture")) return;
-      if (!stored) cannot = painting;
+      if (stored) cannot = null;
+      else {
+        failures = painting.equals(cannot) ? failures + 1 : 1;
+        cannot = painting;
+        again = SystemClock.elapsedRealtime() + 20_000L * Math.min(failures * failures, 30); // rarer each time, for the battery
+        clock.postDelayed(minute, 20_500);
+      }
       closePainter();
       showScene();
       return;
@@ -467,6 +475,7 @@ public class FloatService extends Service {
         heads = new int[4];
         for (int i = 0; i < 4; i++) heads[i] = Integer.parseInt(at[i + 1]);
       }
+      case "ready" -> live.say("scene " + shown); // it hears nothing before this, and more may have happened since it opened
       case "drawn" -> { liveDrawn = true; sheet.clear(); sheet.setVisibility(View.GONE); files.rest(); }
       case "failed", "failed:" -> { // no memory or no graphics: the pictures may still work
         if (liveDrawn && words[0].equals("failed")) return; // something small, in a room that works
@@ -635,6 +644,7 @@ public class FloatService extends Service {
     closeCard();
     keepOnScreen();
     apply();
+    notice(true); // perhaps in another language
   }
 
   // ---- fingers

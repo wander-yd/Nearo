@@ -1,12 +1,12 @@
 <resources>
-  <string name="opening">正在打開 Nearo…</string>
-  <string name="offline">現在連不上 Nearo。</string>
-  <string name="retry">再試一次</string>
-  <string name="saved">已存到相簿</string>
-  <string name="not_saved">照片存不下來</string>
-  <string name="no_app">手機上沒有可以打開這個連結的 app。</string>
-  <string name="timer_channel">計時結束</string>
-  <string name="timer_title">專注時間結束了</string>
+  <string name="opening">正在打开 Nearo…</string>
+  <string name="offline">现在连不上 Nearo。</string>
+  <string name="retry">再试一次</string>
+  <string name="saved">已存到图库</string>
+  <string name="not_saved">照片存不下来</string>
+  <string name="no_app">手机上没有可以打开这个链接的 app。</string>
+  <string name="timer_channel">计时结束</string>
+  <string name="timer_title">专注时间结束了</string>
   <string name="timer_text">休息一下吧 🌿</string>
   <string name="update">更新 Nearo</string>
 </resources>

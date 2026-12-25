@@ -72,6 +72,7 @@ function setLang(next) {
   written = new WeakMap();
   applyStatic();
   for (const listener of langListeners) listener();
+  window.nearoFloat?.postMessage('lang ' + languages[lang][1]);
 }
 
 document.addEventListener('click', event => {
@@ -1390,6 +1391,7 @@ if (window.nearoFloat) {
     showViewSettings();
   };
   byId('floating').addEventListener('click', () => nearoFloat.postMessage(floating ? 'off' : 'on ' + token));
+  nearoFloat.postMessage('lang ' + languages[lang][1]); // what the app itself writes is in the same one
   nearoFloat.postMessage('ask');
 }
 const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [part, viewSettings[part]]));
