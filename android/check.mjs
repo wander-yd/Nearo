@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { copyApp, output, roomPath, sleep, startServer } from '../test/helpers.js';
-import { adb, connect, failures, measureTop, onTop, part, prepare, say, shell, shot, until } from './phone.mjs';
+import { adb, connect, connectAt, failures, measureTop, onTop, part, prepare, say, shell, shot, until } from './phone.mjs';
 
 const [first, second, player] = process.argv.slice(2);
 const appVersion = () => /versionCode=(\d+)/.exec(shell('dumpsys package app.nearo'))[1];
@@ -65,8 +65,7 @@ try {
   adb('install', '-r', first);
   shell('pm grant app.nearo android.permission.POST_NOTIFICATIONS');
   shell('am start -W -n app.nearo/.MainActivity');
-  page = await connect();
-  await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
+  page = await connectAt(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`);
   await sleep(1500);
   await measureTop(page);
   shot('1-code');

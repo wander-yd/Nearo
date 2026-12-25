@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { copyApp, sleep, startServer } from '../test/helpers.js';
-import { adb, connect, failures, measureTop, onTop, part, prepare, shell, shot, until } from './phone.mjs';
+import { adb, connect, connectAt, failures, measureTop, onTop, part, prepare, shell, shot, until } from './phone.mjs';
 
 const [apk, , player] = process.argv.slice(2);
 // Where our windows are: [{ left, top, right, bottom, touchable, alpha }], the topmost first.
@@ -94,8 +94,7 @@ try {
   adb('install', '-r', apk);
   shell('pm grant app.nearo android.permission.POST_NOTIFICATIONS');
   shell('am start -W -n app.nearo/.MainActivity');
-  page = await connect();
-  await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
+  page = await connectAt(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`);
   await sleep(1500);
   await measureTop(page);
   const { code } = await call('POST', '/api/pair', mine);

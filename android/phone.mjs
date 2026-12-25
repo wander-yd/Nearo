@@ -68,6 +68,19 @@ export async function connect() {
   return { run, tap, close: () => socket.close() };
 }
 
+/** The page once this is true in it. The app starts with an empty page, and a connection to that one never sees the next. */
+export async function connectAt(expression) {
+  let page = await connect();
+  await until(expression, async () => {
+    try { return await page.run(expression); } catch (error) {
+      console.log('connects again:', error.message);
+      page.close();
+      page = await connect();
+    }
+  }, 120_000);
+  return page;
+}
+
 /** The size of the phone, and no browser. */
 export function prepare() {
   shell('settings put global hide_error_dialogs 1'); // the slow emulator complains about its own apps
