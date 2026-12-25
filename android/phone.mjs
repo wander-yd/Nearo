@@ -10,10 +10,13 @@ export const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', ma
 export const shell = command => adb('shell', command);
 export const shot = name => writeFileSync(join(output, 'android-' + name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8, timeout: 30_000 }));
 export const say = text => console.log('ok - ' + text);
-// The rest still runs when one part fails, so one run shows every problem.
 export const failures = [];
+function lately() { // what the phone said, before a later part empties its log
+  try { return shell('logcat -d').split('\n').filter(line => /NearoFloat|ActivityTaskManager|Input ?Dispatcher|uiautomator|nearo/i.test(line) && !/AppsFilter|location\/camera/.test(line)).slice(-40).map(line => line.slice(0, 260)).join('\n'); } catch { return ''; }
+}
+// The rest still runs when one part fails, so one run shows every problem.
 export async function part(name, check) {
-  try { await check(); say(name); } catch (error) { failures.push(name); try { shot('failed-' + failures.length); } catch {} console.log('not ok - ' + name + '\n' + error.stack); }
+  try { await check(); say(name); } catch (error) { failures.push(name); try { shot('failed-' + failures.length); } catch {} console.log('not ok - ' + name + '\n' + error.stack + '\n' + lately()); }
 }
 export async function until(label, check, timeout = 60_000) {
   for (const stop = Date.now() + timeout; Date.now() < stop; await sleep(500)) {

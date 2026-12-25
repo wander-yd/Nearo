@@ -21,7 +21,7 @@ const tap = async (x, y) => { shell(`input tap ${x} ${y}`); await sleep(700); };
 const settings = () => shell('run-as app.nearo cat shared_prefs/float.xml');
 const log = () => shell('logcat -d -s NearoFloat');
 function find(name, more = '') {
-  shell('uiautomator dump --windows /sdcard/ui.xml');
+  try { shell('uiautomator dump --windows /sdcard/ui.xml'); } catch { shell('uiautomator dump --windows /sdcard/ui.xml'); } // the tool itself falls over now and then
   const found = new RegExp(`${more}(?:content-desc|text)="${name}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(shell('cat /sdcard/ui.xml'));
   assert.ok(found, name + ' is on the card');
   const [left, top, right, bottom] = found.slice(1).map(Number);
@@ -313,12 +313,20 @@ try {
     await until('awake', () => /NearoFloat: awake[^]*connected/.test(log()), 30_000);
     assert.ok(room().shown);
   });
-  await part('makes way for Nearo and comes back', async () => {
+  const visit = async () => {
     await openCard();
     await press('Open Nearo');
     await until('Nearo', onTop, 15_000);
     await until('no window over it', () => !room()?.shown, 10_000);
     await dialer();
+  };
+  await part('makes way for Nearo and comes back', visit);
+  await part('and as the live room too', async () => {
+    const live = async name => { await openCard(); await press('Size and look'); await press(name); await closeCard(); };
+    await live('Live 3D');
+    await sleep(3000);
+    await visit();
+    await live('Power saving');
   });
   await part('comes back after an update of the app', async () => {
     page.close();
