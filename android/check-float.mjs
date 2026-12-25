@@ -269,7 +269,10 @@ try {
   await part('it can stay on the home screen only', async () => {
     shell('appops set app.nearo GET_USAGE_STATS allow');
     await press('Always on top');
-    await until('no room over the dialer', () => !room()?.shown, 10_000);
+    try { await until('no room over the dialer', () => !room()?.shown, 10_000); } catch (error) {
+      console.log(shell('date') + shell('dumpsys usagestats').split('\n').filter(line => /ACTIVITY_(RESUMED|PAUSED|STOPPED)/.test(line)).slice(0, 60).join('\n'));
+      throw error;
+    }
     shell('input keyevent 3');
     await until('the room at home', () => room()?.shown, 10_000);
     shot('6-home');
