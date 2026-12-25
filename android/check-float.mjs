@@ -316,8 +316,9 @@ try {
   const visit = async () => {
     const open = async () => { await openCard(); await press('Open Nearo'); await until('Nearo', onTop, 15_000); };
     try { await open(); } catch (error) {
-      // Just after the screen comes on, Android 14 sometimes loses track and puts the app behind in front again.
-      if (!/pause timeout for ActivityRecord\{\S+ u0 app\.nearo/.test(shell('logcat -d'))) throw error;
+      // Just after the screen comes on, this Android sometimes loses track of what is in front: Nearo opens, and the app
+      // behind it takes its place again without anyone asking. Then Nearo says that it went off screen.
+      if (!/ Nearo *: Off screen/.test(shell('logcat -d -s Nearo'))) throw error;
       console.log('Android sent Nearo back; once more');
       await open();
     }
