@@ -1,4 +1,5 @@
 import { createRoom, modes, radios, seats as seatDefaults, graphicPresets, graphics } from '/room/room.js';
+import { LIFTS } from '/room/places.js';
 import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
@@ -1189,12 +1190,13 @@ let retry = 1000;
 
 // ---- How the room looks and turns on this device.
 const viewKey = 'body-doubling:view';
-const viewSettings = { mode: 'step', near: false, ...graphicPresets.balanced, custom: { detail: 'standard', motion: 'few', fire: 'on' } }; // custom: their own mix, kept while a preset is on
+const viewSettings = { mode: 'step', near: false, lift: 0, ...graphicPresets.balanced, custom: { detail: 'standard', motion: 'few', fire: 'on' } }; // custom: their own mix, kept while a preset is on
 const knownParts = kept => Object.fromEntries(Object.entries(graphics).filter(([part, choices]) => choices.includes(kept?.[part])).map(([part]) => [part, kept[part]]));
 try {
   const kept = JSON.parse(localStorage.getItem(viewKey));
   if (modes.includes(kept?.mode)) viewSettings.mode = kept.mode;
   if (typeof kept?.near === 'boolean') viewSettings.near = kept.near;
+  if (kept?.lift >= LIFTS[0] && kept.lift <= LIFTS.at(-1)) viewSettings.lift = Number(kept.lift);
   Object.assign(viewSettings, kept?.saving ? graphicPresets.saving : knownParts(kept)); // saving: how it was kept before there were presets
   Object.assign(viewSettings.custom, knownParts(kept?.custom));
 } catch {}
@@ -1319,7 +1321,7 @@ function hearTime(state, now) {
   else nextRound();
 }
 
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => { bubbles.place(); seeKind(); } });
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, lifted: lift => changeView({ lift }), drew: () => { bubbles.place(); seeKind(); } });
 // The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
 let floating = false;
 if (window.nearoFloat) {
@@ -1336,6 +1338,7 @@ const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [par
 const presetNow = () => Object.keys(graphicPresets).find(name => Object.entries(graphicPresets[name]).every(([part, choice]) => viewSettings[part] === choice)) ?? 'custom';
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
+  for (const button of document.querySelectorAll('[data-lift]')) button.setAttribute('aria-pressed', String(Number(button.dataset.lift) === viewSettings.lift));
   setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
   const preset = presetNow();
   for (const button of document.querySelectorAll('[data-preset]')) button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
@@ -1363,8 +1366,9 @@ byId('graphics-panel').addEventListener('click', event => {
   }
 });
 byId('turn-panel').addEventListener('click', event => {
-  const mode = event.target.closest('[data-turn]')?.dataset.turn;
+  const { turn: mode, lift } = event.target.closest('button')?.dataset ?? {};
   if (mode) changeView({ mode });
+  if (lift) changeView({ lift: Number(lift) });
 });
 showViewSettings();
 

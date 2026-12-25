@@ -224,6 +224,50 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   assert.deepEqual(page.errors, []);
 });
 
+test('dragging up and down looks from another height, and it is kept', { timeout: 120_000 }, async () => {
+  const page = await open(withGl, 'live');
+  await openPanel(page, 'graphics');
+  await page.click('[data-preset=saving]');
+  await closePanel(page);
+  await sleep(1500);
+  await awayFromClock();
+  const pull = async (dx, dy) => {
+    const box = await page.locator('#scene').boundingBox(), x = box.x + box.width / 2, y = box.y + 60;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await sleep(120);
+    await page.mouse.up();
+    await sleep(1500);
+  };
+  const lift = () => page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:view')).lift);
+  const usual = await look(page);
+  await pull(8, 50);
+  assert.equal(await lift(), 10, 'pulled down: from higher up, in steps of 5 degrees');
+  assert.notEqual(await look(page), usual);
+  await pull(0, 200);
+  assert.equal(await lift(), 15, 'no higher than this');
+  await pull(90, 10);
+  assert.equal(await lift(), 15, 'turning does not change the height');
+  await pull(-90, 0);
+  await openPanel(page, 'turn');
+  assert.equal(await page.getAttribute('[data-lift="15"]', 'aria-pressed'), 'true');
+  await page.screenshot({ path: join(output, 'room-lift-panel.png') });
+  await page.click('[data-lift="0"]');
+  await closePanel(page);
+  await sleep(1500);
+  assert.equal(await lift(), 0, 'back at the usual height');
+  await openPanel(page, 'turn');
+  await page.click('[data-turn=four]');
+  await closePanel(page);
+  await pull(0, -60);
+  assert.equal(await lift(), -15, 'in four directions a swipe goes to the next height');
+  await page.reload();
+  await until(page, 'the height kept', () => document.querySelector('[data-lift="-15"]').getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(page.errors, []);
+});
+
 test('people walk to where a status belongs, and power saving puts them there at once', { timeout: 60_000 }, async () => {
   const page = await open(withGl, 'live');
   const spot = () => page.evaluate(() => (document.querySelector('.person:not([data-pet])')).style.transform);
