@@ -164,7 +164,7 @@ Stop-Process $player; Start-Sleep 3; [void](Panel); Write-Host "RESULT panel whe
 Stop-Process $p; Start-Sleep 1
 # ---- behind other windows, on the desktop
 Start-Process notepad; Start-Sleep 3
-[void](Friend 'air?weather=snow&time=night'); Try-It 'behind' "look=floor`r`nsaver=1`r`nfront=0" 12
+[void](Friend 'say?status=guitar'); [void](Friend 'air?weather=snow&time=night'); Try-It 'behind' "look=floor`r`nsaver=1`r`nfront=0" 12
 Room; $pad = (Get-Process notepad* | Where-Object MainWindowHandle | Select-Object -First 1).MainWindowHandle
 [void][Win]::MoveWindow($pad, $r.L - 40, $r.T - 40, 560, 560, $true); [void][Win]::SetForegroundWindow($pad); Start-Sleep 1
 Write-Host "RESULT behind the other window: $(-not (Under $midX $low))"; Picture 'behindpad'; $seen = [Win]::FindWindow('NearoNews', 'weather'); $over = [Win]::GetWindow($pad, 3); while ($over -ne [IntPtr]::Zero -and $over -ne $seen) { $over = [Win]::GetWindow($over, 3) }; Write-Host "RESULT the snow is behind it too: $($seen -ne [IntPtr]::Zero -and $over -ne $seen)"
@@ -210,7 +210,7 @@ Stop-Process $p; Start-Sleep 1
 [void](Friend 'air?weather=rain'); Try-It 'rainycabin' "look=cabin" 14
 Stop-Process $p; Start-Sleep 1
 Try-It 'rainyfloor' "look=floor" 14
-Room; Write-Host "RESULT the rain lets the mouse through: $(Under $midX $low)"; Stop-Process $p; Start-Sleep 1
+Room; Write-Host "RESULT the rain lets the mouse through: $(Under $midX $low)"
 [void](Friend 'mine?status=game'); [void](Friend 'say?status=guitar'); [void][Win]::SetCursorPos(5, 5); Start-Sleep 6; Write-Host "RESULT icons over the floor: $(Icons)"; Picture 'iconsfloor'
 [void](Friend 'say?status=walk'); Start-Sleep 7; Picture 'iconswalk'; [void](Friend 'say?status=guitar')
 Stop-Process $p; Start-Sleep 1; Try-It 'iconscabin' "look=cabin`r`nsaver=1`r`nopacity=70" 20; Write-Host "RESULT icons in power saving: $(Icons), $((Use).mb) MB"; Stop-Process $p; Start-Sleep 1
@@ -218,7 +218,7 @@ Try-It 'iconslarge' "look=duo`r`nsize=125`r`nangle-duo=2.9" 14; Write-Host "RESU
 Try-It 'duo' "look=duo" 14; Write-Host "RESULT icons over the two: $(Icons)"; $c = New-Object Win+Rect; [void][Win]::GetWindowRect([Win]::FindWindow('NearoNews', 'icon 1'), [ref]$c); [void][Win]::SetCursorPos(($c.L + $c.R) / 2, $c.T + 8); Start-Sleep -Milliseconds 300
 Write-Host "RESULT the icons let the mouse through: $([Win]::WindowFromPoint((New-Object System.Drawing.Point (($c.L + $c.R) / 2), ($c.T + 8))) -ne [Win]::FindWindow('NearoNews', 'icon 1'))"
 [void](Friend 'mine?status=here'); Start-Sleep 1; Write-Host "RESULT just being here: $(Icons)"; [void](Friend 'mine?status=game')
-Room; [void](Under ($r.L + 330) ($r.T + 180)); Start-Sleep 1; Picture 'duocard'
+Room; [void](Under ($r.L + 100) ($r.T + 180)); Start-Sleep 1; Picture 'duocard'
 Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
 Stop-Process $p; Start-Sleep 1
 

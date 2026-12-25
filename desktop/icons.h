@@ -2,12 +2,13 @@
 // through. While the mouse is on the room the friend's makes way for the bubble in card.h, which can be tapped.
 #pragma once
 
+static const float ICON_W = 27, ICON_H = 32.5f; // with the tail
 static wstring iconDrawn; // what the next drawing shows
 static bool iconThought = false;
 static void layOutIcon(ID2D1RenderTarget *ink) {
   Pen pen = { ink };
-  bubbleShape(pen, 32, 28, iconThought);
-  pen.emoji(iconDrawn, 16, 13, 17);
+  bubbleShape(pen, ICON_W, ICON_H - 8, iconThought);
+  pen.emoji(iconDrawn, ICON_W / 2, (ICON_H - 8) / 2 - .5f, 17);
 }
 static wstring iconOver(int i, bool &thought) { // empty: none
   const Person &who = i == seat ? me : mate;
@@ -26,11 +27,10 @@ static void hideIcon(Icon &one) {
 static void showIcons() { // every 60 ms
   RECT r;
   GetWindowRect(window, &r);
-  // Each dot of an icon is a whole number of the screen's, and its bubble about half as wide as a head.
-  const double head = (look == L"duo" ? 35 : 23) * double(r.right - r.left) / std::max(1, roomWidth);
-  const int dot = std::clamp((int)std::lround(head * .55 / 26.4), 1, 6);
+  // The dots of an icon are as large as the room's, but a whole number of the screen's.
+  const int dot = std::clamp((int)(double(r.right - r.left) / std::max(1, roomWidth) + .4), 1, 8);
   const float k = dot * DOTS / 17.f;
-  const int w = (int)std::ceil(32 * k), h = (int)std::ceil(36 * k);
+  const int w = (int)std::ceil(ICON_W * k), h = (int)std::ceil(ICON_H * k);
   wstring emoji[2];
   bool thought[2];
   POINT at[2] = {};
@@ -64,7 +64,7 @@ static void showIcons() { // every 60 ms
     if (now != one.shown) {
       if (!openPaper()) continue;
       iconDrawn = emoji[i]; iconThought = thought[i];
-      present(one.window, corner, 32, 36, layOutIcon, k, (BYTE)(opacity * 255 / 100));
+      present(one.window, corner, ICON_W, ICON_H, layOutIcon, k, (BYTE)(opacity * 255 / 100));
       one.shown = now;
       drew = true;
     } else {
