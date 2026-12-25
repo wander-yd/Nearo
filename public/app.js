@@ -8,6 +8,7 @@ import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
 import { cleanTurn, noTurn, overAt, quiet, restAfter, rests, stateOf, turnFor } from '/turns.js';
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
+import { airChoices, cleanAir } from '/air.js';
 import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createAlarm, createSounds } from '/sounds.js';
@@ -1373,17 +1374,18 @@ function showIcon(el, emoji) {
   el.dataset.emoji = emoji;
 }
 for (const el of document.querySelectorAll('.card-acts .card-icon')) showIcon(el, el.dataset.emoji);
-// ---- The light, the weather and time of day outside, and the radio. Only on this device.
+// ---- The light, the weather and time of day outside, and the radio. The light and the radio are only on this device.
 const airKey = 'body-doubling:air';
-const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'], radio: radios };
-const air = { light: 100, weather: 'clear', time: 'auto', radio: radios[0] };
+const airParts = { ...airChoices, radio: radios };
+const air = { light: 100, weather: 'clear', time: 'auto', radio: radios[0], at: 0 }; // at: when the weather or the time was last chosen, by the shared clock
 try {
   const kept = JSON.parse(localStorage.getItem(airKey));
   if (kept?.light >= 0 && kept.light <= 100) air.light = Number(kept.light);
-  for (const part of Object.keys(airChoices)) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
+  for (const part of Object.keys(airParts)) if (airParts[part].includes(kept?.[part])) air[part] = kept[part];
+  air.at = Number.isSafeInteger(kept?.at) ? kept.at : air.weather !== 'clear' || air.time !== 'auto' ? 1 : 0; // 1: chosen before this was kept
 } catch {}
 const airButtons = [...stage.querySelectorAll('.seg [data-weather], .seg [data-time], .seg [data-radio]')], lightInput = byId('light');
-const airPart = button => Object.keys(airChoices).find(part => part in button.dataset);
+const airPart = button => Object.keys(airParts).find(part => part in button.dataset);
 function showAir() {
   lightInput.value = air.light;
   lightInput.style.setProperty('--at', air.light + '%');
@@ -1395,8 +1397,20 @@ function changeAir(next) {
   showAir();
   render();
 }
+// Your other devices, the small room over other apps included, show the same.
+function tellAir() {
+  if (air.at && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ air: { weather: air.weather, time: air.time, at: air.at } }));
+}
+function hearAir(news) {
+  const next = cleanAir(news, Infinity);
+  if (next && next.at > air.at) changeAir(next);
+}
 lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.value) }));
-for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
+for (const button of airButtons) button.addEventListener('click', () => {
+  const part = airPart(button);
+  changeAir({ [part]: button.dataset[part], ...(part in airChoices && { at: Date.now() + clockOff }) });
+  if (part in airChoices) tellAir();
+});
 // What you see outside is what you hear.
 const weatherSounds = { rain: 'rain', snow: 'breeze' };
 for (const button of airButtons) if (button.dataset.weather) button.addEventListener('click', () => {
@@ -2187,6 +2201,7 @@ function connect() {
     retry = 1000;
     met = false;
     publish();
+    tellAir();
     if (myShare) tellShare();
   });
   ws.addEventListener('message', event => {
@@ -2207,6 +2222,7 @@ function connect() {
       radio.classList.toggle('shared', Boolean(friend?.share));
       soundPanel.draw();
       if (message.decor) decor = cleanDecor(message.decor);
+      hearAir(message.air);
       gone = message.left ?? null;
       cafe = message.cafe ?? null;
       if (came) room.react(seat, 'surprised');

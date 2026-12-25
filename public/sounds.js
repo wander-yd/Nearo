@@ -411,9 +411,25 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       if (!bed) lay(name, file, level);
       else if (bed.level !== level) { bed.level = level; bed.sound.level(level); }
     }
+    tellPhone();
     changed();
   }
   const update = () => { keep(); sync(); };
+
+  // The phone's app keeps what plays here going behind other apps, with buttons of its own.
+  let last = null; // what they paused, or what played last
+  function tellPhone() {
+    const music = playing.music && Boolean(set.song) && set.song !== 'phone', room = playing.room && mix().on.length > 0;
+    if (music || room) last = { music, room };
+    phone?.mine(music ? 'music' : room ? 'room' : last && set.song !== 'phone' ? 'paused' : 'off', button => {
+      if (button === 'next' || button === 'previous') {
+        if (!set.song || set.song === 'phone') return;
+        set.song = after(set.song, button === 'next' ? 1 : -1);
+        playing.music = Boolean(set.song);
+      } else for (const part of parts) if (last?.[part] && !(part === 'music' && set.song === 'phone')) playing[part] = button === 'play';
+      update();
+    });
+  }
 
   // Any tap lets the browser play what is waiting.
   for (const event of ['pointerup', 'keydown']) document.addEventListener(event, () => {
@@ -424,6 +440,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     if (!document.hidden && live.size) context.suspend().then(() => context.resume()).catch(() => {});
   });
   if (playing.music || playing.room) sync();
+  else tellPhone();
   // What the phone says. Nearo's own sounds count as playing there, so then only silence tells something;
   // and while the music rests it is quiet, but not stopped.
   phone?.listen(on => {

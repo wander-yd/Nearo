@@ -69,6 +69,7 @@ class FloatLink {
   private String token;
   private WebSocket socket;
   private JSONObject decor;
+  private String weather = "clear", time = "auto"; // as chosen in Nearo
   private boolean wanted, mateLeft, first = true, unsent;
   private int seat, visit; // visit: answers for an older one are ignored
   private long pause = 1000, heldAt;
@@ -83,9 +84,19 @@ class FloatLink {
       if (kept.has("me")) me.read(kept.getJSONObject("me"));
       if (kept.has("mate")) mate.read(kept.getJSONObject("mate"));
       decor = kept.optJSONObject("decor");
+      readAir(kept.optJSONObject("air"));
       seat = kept.optInt("seat");
     } catch (JSONException broken) { /* starts empty */ }
   }
+
+  /** See public/air.js. */
+  private void readAir(JSONObject air) {
+    if (air == null) return;
+    weather = air.optString("weather", "clear");
+    time = air.optString("time", "auto");
+  }
+
+  String weather() { return weather; }
 
   // ---- the connection
   void open(String token) {
@@ -189,6 +200,7 @@ class FloatLink {
         long now = System.currentTimeMillis();
         JSONObject friend = news.optJSONObject("friend"), left = news.optJSONObject("left"), own = news.optJSONObject("me");
         if (news.optJSONObject("decor") != null) decor = news.getJSONObject("decor");
+        readAir(news.optJSONObject("air"));
         mateLeft = friend == null && left != null;
         if (friend != null) mate.read(friend);
         else if (left != null) { mate.read(left); mate.end = 0; }
@@ -198,7 +210,7 @@ class FloatLink {
           else me.read(own);
           if (own.has("pet")) me.pet = own.optJSONObject("pet");
         }
-        prefs.edit().putString("people", new JSONObject().put("me", write(me)).put("mate", write(mate)).put("decor", decor).put("seat", seat).toString()).apply();
+        prefs.edit().putString("people", new JSONObject().put("me", write(me)).put("mate", write(mate)).put("decor", decor).put("seat", seat).put("air", new JSONObject().put("weather", weather).put("time", time)).toString()).apply();
         owner.changed();
         if (mateHere && !before && !first && !me.state(now).equals("focus")) owner.reacted(seat, "surprised");
         first = false;
@@ -261,8 +273,9 @@ class FloatLink {
     return next;
   }
 
-  /** The scene as desktop/page/desk.js wants it. */
-  String scene(String time) {
+  /** The scene as desktop/page/desk.js wants it. hours: the time of day by the clock. window: whether it has one, to see the weather in. */
+  String scene(String hours, boolean window) {
+    String time = this.time.equals("auto") ? hours : this.time;
     try {
       long now = System.currentTimeMillis();
       boolean focus = me.state(now).equals("focus");
@@ -272,7 +285,7 @@ class FloatLink {
         String plans = mateLeft && (mate.status.equals("sleep") || mate.status.equals("out")) ? mate.status : "";
         other = new JSONObject().put("pet", true).put("mine", me.pet == null ? JSONObject.NULL : me.pet).put("asleep", focus || plans.equals("sleep")).put("plans", plans);
       }
-      return new JSONObject().put("time", time).put("lampOn", !time.equals("day") || focus || (mateHere && mate.state(now).equals("focus")))
+      return new JSONObject().put("time", time).put("weather", window ? weather : "clear").put("lampOn", !time.equals("day") || focus || (mateHere && mate.state(now).equals("focus")))
         .put("decor", decor == null ? JSONObject.NULL : decor)
         .put("seats", new org.json.JSONArray().put(seat == 1 ? other : own).put(seat == 1 ? own : other)).toString();
     } catch (JSONException never) {
