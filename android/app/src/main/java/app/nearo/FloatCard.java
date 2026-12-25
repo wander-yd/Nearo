@@ -164,10 +164,12 @@ class FloatCard extends ScrollView {
     int at = 0;
     for (Kind kind : KINDS[group]) {
       if (focus && STOPS.contains(kind.name)) continue;
-      if (at++ % ACROSS == 0) rows.add(row = row());
+      if (at++ % ACROSS == 0) {
+        rows.add(row = row());
+        row.setWeightSum(ACROSS); // the last ones are as wide as those above
+      }
       choice(row, kind.icon, kind.text, true, () -> doing().equals(kind.name), () -> room.link.choose(kind.name));
     }
-    for (; at % ACROSS != 0; at++) row.addView(new View(getContext()), new LinearLayout.LayoutParams(0, 1, 1)); // as wide as the ones above
     refreshers.add(() -> { for (LinearLayout each : rows) each.setVisibility(tab == group && busy() == focus ? VISIBLE : GONE); });
   }
 
