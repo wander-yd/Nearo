@@ -345,8 +345,9 @@ const small = { id: 'detail', flat: true };
       box(x - .05, .41, h - .62, .1, .1, .3, gold, { to, ...small });
     }
     box(5, .42, 6.0, 4.4, .06, .07, gold, { ...flat, id: 'garland' });
-    // 福 on its corner
+    // 福 on its corner and upside down: 倒 sounds like 到, so luck arrives
     const at = group(to, [3.1, 4.3, .06]), put = { to: at, flat: true };
+    at.rotation.z = Math.PI;
     for (const [size, colour, out] of [[2.4, gold, 0], [2.2, red, .03]]) shape(new T.BoxGeometry(size, size, .06), colour, [0, 0, out], { ...put, id: 'cuff' }).rotation.z = Math.PI / 4;
     const rows = ['.#..#####', '###......', '..#..###.', '.#...#.#.', '###..###.', '.#.......', '.#..#####', '.#..#.#.#', '.#..#####', '.#..#.#.#', '.#..#####'], cell = .16;
     rows.forEach((row, r) => { for (const { 0: run, index } of row.matchAll(/#+/g)) shape(new T.BoxGeometry(run.length * cell, cell, .04), gold, [(index + run.length / 2 - 4.5) * cell, (5 - r) * cell, .08], { ...put, id: 'cuff' }); });
