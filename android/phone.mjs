@@ -39,9 +39,11 @@ export async function measureTop(page) {
 
 // Talks to the page inside the app through its debugging socket.
 export async function connect() {
-  const pid = await until('the app to run', () => shell('pidof app.nearo').trim());
-  adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + pid);
-  const target = await until('the page', async () => (await (await fetch('http://localhost:9333/json', { signal: AbortSignal.timeout(5000) })).json()).find(item => item.type === 'page'));
+  // Looks up the app each time: after an update the one that is running may be just about to end.
+  const target = await until('the page', async () => {
+    adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + shell('pidof app.nearo').trim());
+    return (await (await fetch('http://localhost:9333/json', { signal: AbortSignal.timeout(5000) })).json()).find(item => item.type === 'page');
+  }, 90_000);
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.on('open', resolve); socket.on('error', reject); });
   let id = 0;
