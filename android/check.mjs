@@ -144,6 +144,7 @@ try {
   shell('input keyevent 4'); // back without a photo
   await until('Nearo again', onTop, 10_000);
   await until('the page to hear there is none', () => page.run(`window.shot === 'none'`), 10_000);
+  await sleep(1500); // until the camera is quite gone, a tap goes nowhere
   await openCamera();
   await sleep(4000);
   await press('shutter');
@@ -334,7 +335,7 @@ try {
   await server.stop();
   mkdirSync(join(app.dir, 'public/app'), { recursive: true });
   copyFileSync(second, join(app.dir, 'public/app/nearo.apk'));
-  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 9 }');
+  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 10 }');
   const next = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
   server.stop = next.stop;
   const { version } = await (await fetch(next.url + '/api/version')).json();
