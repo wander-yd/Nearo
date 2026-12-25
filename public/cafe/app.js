@@ -2,6 +2,7 @@
 // The two who are paired come here from their home. Timer, status and day go on where they were,
 // because this page keeps them in the same places as ../app.js. Friends come with a link or a code,
 // without an account: they knock, and nothing about them is kept but their name and look on their device.
+// Only when they become friends with someone here does this page make an account for them.
 import { pixels } from '/bubbles.js';
 import { createDay } from '/day.js';
 import { mountFocusPanel } from '/focus-panel.js';
@@ -33,7 +34,8 @@ document.documentElement.lang = languages[lang][1];
 document.title = t('cafe') + ' · ' + t('title');
 applyStatic();
 
-const token = stored('token'), home = /^\/r\/[a-f0-9]{24}$/.exec(stored('home') ?? '')?.[0];
+let token = stored('token');
+const home = /^\/r\/[a-f0-9]{24}$/.exec(stored('home') ?? '')?.[0];
 const sixDigits = text => /^\d{6}$/.exec(String(text ?? '').replace(/\D/g, ''))?.[0] ?? '';
 const spaced = code => code.slice(0, 3) + ' ' + code.slice(3);
 // The code stands behind a # in the link, so it is not sent along when the page is loaded.
@@ -201,13 +203,14 @@ function render() {
   const shared = state === 'focus' && !turn.up && others().some(person => !person.up && Math.abs(person.end - turn.end) < 1000);
   byId('together').hidden = !shared;
   byId('phase').hidden = shared;
-  if (openSheet?.id === 'person-panel' && !others().some(person => person.id === met)) closeSheet();
+  if (openSheet?.id === 'person-panel') { if (others().some(person => person.id === met)) drawTie(); else closeSheet(); }
   soundPanel.tick();
   showFriends(state);
   giveHeld(state);
   keepAwake(state === 'focus');
 }
 
+const tell = data => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
 // ---- Waves and hearts. Those that come during your focus wait until it is over.
 let met = '', reacted = 0, held = { wave: 0, heart: 0 }; // met: whose panel is open
 function showReaction(from, to, kind) {
@@ -233,8 +236,52 @@ function giveHeld(state) {
   notify(t('held', held.wave, held.heart), 9000);
   held = { wave: 0, heart: 0 };
 }
+// ---- Friends. Both have to say so; people from one home are not asked, they are paired.
+let madeAccount = false;
+async function ensureAccount() {
+  const create = async () => {
+    token = stored('token'); // another tab may have made one meanwhile
+    if (token) return;
+    let self = stored('self');
+    if (!/^[a-f0-9]{32}$/.test(self ?? '')) {
+      self = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      store('self', self);
+    }
+    const name = stored('name') || comeName.value.trim() || stored('cafe-name') || '';
+    const response = await fetch('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, rooms: [], self, look: storedJson('look') ?? guestLooks[look] }), signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error(response.status);
+    ({ token } = await response.json());
+    store('token', token);
+    madeAccount = true;
+  };
+  if (!token) await (navigator.locks ? navigator.locks.request('nearo-account', create) : create());
+}
+async function befriend(id) {
+  try { if (guest) await ensureAccount(); } catch { return notify(t('accountError')); }
+  tell({ befriend: id, ...(guest && { token }) });
+}
+const tie = byId('tie'), tieMain = byId('tie-main'), tieEnd = byId('tie-end'), tieBlock = byId('tie-block');
+let sure = ''; // the button that was tapped once
+function drawTie() {
+  const person = people.find(one => one.id === met), how = person?.tie;
+  tie.hidden = !how;
+  if (!how) return;
+  setText(tieMain.querySelector('span'), t({ friend: 'friends', asked: 'friendAsked', blocked: 'friendBarred' }[how] ?? 'friendAdd'));
+  tieMain.querySelector('use').setAttribute('href', how === 'friend' ? '#i-check' : '#i-friend');
+  tieMain.disabled = how !== 'none' && how !== 'asks';
+  tieEnd.hidden = how !== 'friend';
+  tieBlock.hidden = !person.known || how === 'blocked';
+  setText(tieEnd, t(sure === 'end' ? 'friendRemoveSure' : 'friendRemove'));
+  setText(tieBlock, t(sure === 'block' ? 'friendBlockSure' : 'friendBlock'));
+}
+tieMain.addEventListener('click', () => { befriend(met); closeSheet(true); });
+for (const [button, name, message] of [[tieEnd, 'end', 'unfriend'], [tieBlock, 'block', 'block']]) button.addEventListener('click', () => {
+  if (sure !== name) { sure = name; return drawTie(); }
+  tell({ [message]: met });
+  closeSheet(true);
+});
 byId('person-panel').addEventListener('click', event => {
-  const kind = event.target.closest('[data-kind]')?.dataset.kind;
+  const kind = event.target.closest('.greet [data-kind]')?.dataset.kind;
   if (kind) react(kind);
 });
 seats.forEach(({ hit, el }, i) => {
@@ -243,6 +290,8 @@ seats.forEach(({ hit, el }, i) => {
     if (!person) return;
     if (person.id === me) return showSheet('status', hit);
     met = person.id;
+    sure = '';
+    drawTie();
     setText(byId('person-name'), nameOf(person));
     document.querySelector('[data-kind=heart]').hidden = guest || person.guest; // hearts stay between the two
     showSheet('person', hit);
@@ -253,7 +302,6 @@ seats.forEach(({ hit, el }, i) => {
 
 // ---- Friends at the door, and the invitation. Only the two from the home have these.
 let code = '', waiting = [], atDoor = false; // atDoor: whether they looked who knocks during a focus
-const tell = data => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
 const signed = (tag, icon, label, act, className = '') => {
   const button = Object.assign(document.createElement(tag), { className, ariaLabel: label });
   button.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-${icon}"/></svg>`;
@@ -261,8 +309,26 @@ const signed = (tag, icon, label, act, className = '') => {
   return button;
 };
 let drawnWho = '', drawnKnocks = '';
+// Cards for whoever knocks, and for whoever wants to be friends.
+function showCards(knocks, asks) {
+  const full = people.filter(person => person.guest).length >= 2, next = JSON.stringify([knocks, asks, full]);
+  if (next === drawnKnocks) return;
+  drawnKnocks = next;
+  const card = (face, name, no, yes) => {
+    const el = Object.assign(document.createElement('div'), { className: 'knock' });
+    el.append(face, Object.assign(document.createElement('b'), { textContent: name, translate: false }), no, yes);
+    return el;
+  };
+  byId('knocks').replaceChildren(...knocks.map(({ id, name, pick }) => {
+    const yes = signed('button', 'check', t('cafeLetIn', name), () => tell({ admit: id }), 'yes');
+    yes.disabled = full;
+    return card(Object.assign(new Image(), { src: `/cafe/pictures/look-${Number(pick)}.webp`, alt: '' }), name, signed('button', 'x', t('cafeNotNow', name), () => tell({ refuse: id })), yes);
+  }), ...asks.map(({ id, name }) => card(signed('span', 'friend').firstChild, name,
+    signed('button', 'x', t('friendNo', name), () => tell({ ignore: id })), signed('button', 'check', t('friendYes', name), () => befriend(id), 'yes'))));
+}
 function showFriends(state) {
-  if (guest) return;
+  const asks = state === 'focus' ? [] : others().filter(person => person.tie === 'asks').map(person => ({ id: person.id, name: nameOf(person) }));
+  if (guest) return showCards([], asks);
   byId('code').hidden = !code;
   setText(byId('code').querySelector('span'), spaced(code));
   for (const plus of document.querySelectorAll('.plus')) plus.hidden = people.some(person => person.seat === Number(plus.dataset.at));
@@ -270,17 +336,7 @@ function showFriends(state) {
   if (!waiting.length) atDoor = false;
   const show = waiting.length && (state !== 'focus' || atDoor) ? waiting : [];
   byId('at-door').hidden = !waiting.length || show.length > 0;
-  const full = people.filter(person => person.guest).length >= 2, knocks = JSON.stringify([show, full]);
-  if (knocks !== drawnKnocks) {
-    drawnKnocks = knocks;
-    byId('knocks').replaceChildren(...show.map(({ id, name, pick }) => {
-      const card = Object.assign(document.createElement('div'), { className: 'knock' }), who = Object.assign(document.createElement('b'), { textContent: name, translate: false });
-      const yes = signed('button', 'check', t('cafeLetIn', name), () => tell({ admit: id }), 'yes');
-      yes.disabled = full;
-      card.append(Object.assign(new Image(), { src: `/cafe/pictures/look-${Number(pick)}.webp`, alt: '' }), who, signed('button', 'x', t('cafeNotNow', name), () => tell({ refuse: id })), yes);
-      return card;
-    }));
-  }
+  showCards(show, asks);
   if (openSheet?.id !== 'invite-panel') { drawnWho = ''; return; }
   const list = people.map(person => ({ ...person, does: doing(person.id === me ? { ...turn, status } : person, Date.now()).emoji }));
   const next = JSON.stringify([code, list.map(({ id, name, does }) => [id, name, does])]);
@@ -509,7 +565,7 @@ function connect() {
   ws.addEventListener('open', () => {
     retry = 1000;
     settled = false;
-    if (guest && !pass) tell({ knock: { name: comeName.value.trim(), look } });
+    if (guest && !pass) tell({ knock: { name: comeName.value.trim(), look, ...(token && { token }) } });
   });
   ws.addEventListener('message', event => {
     if (ws !== mine) return;
@@ -518,6 +574,7 @@ function connect() {
       isNew(message.version);
       if (Number.isSafeInteger(message.now)) clockOff = message.now - Date.now();
       const first = !settled, knocked = new Set(waiting.map(one => one.id));
+      const asked = new Set(people.filter(person => person.tie === 'asks').map(person => person.id));
       ({ me, people, code = '', waiting = [] } = message);
       // Their name follows a moment after them.
       const came = others().filter(person => person.name && !greeted.has(person.id)), news = settled && came[0];
@@ -528,7 +585,7 @@ function connect() {
         notify(t('cafeCame', news.name));
       }
       if (first) publish(); // what goes on here since before
-      if (waiting.some(one => !knocked.has(one.id)) && stateOf(turn, Date.now()) !== 'focus') { sounds.alert('came'); stir(); }
+      if ((waiting.some(one => !knocked.has(one.id)) || people.some(one => one.tie === 'asks' && !asked.has(one.id))) && stateOf(turn, Date.now()) !== 'focus') { sounds.alert('came'); stir(); }
       render();
     } else if (message.type === 'in') { // the door opened, or they came back
       keepPass(message.pass);
@@ -536,6 +593,9 @@ function connect() {
       come.hidden = true;
       stage.toggleAttribute('data-outside', false);
       stir();
+    } else if (message.type === 'friend') {
+      if (message.problem) return notify(t(message.problem === 'full' ? 'friendsFull' : 'accountError'));
+      if (stateOf(turn, Date.now()) !== 'focus') notify(t('friendNow', message.name || t('friend')) + (madeAccount ? ' · ' + t('friendKeep') : ''), madeAccount ? 12_000 : undefined);
     } else if (message.type === 'react') {
       const { from, to, kind } = message;
       if (to === me && stateOf(turn, Date.now()) === 'focus') { held[kind]++; return; }
