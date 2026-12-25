@@ -320,7 +320,8 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 
 /* The sound panel. */
 .sound-tabs { display: grid; grid-template-columns: 1fr 1fr 56px; }
-#status-tabs { grid-template-columns: repeat(5, 1fr); }
+#status-tabs { grid-template-columns: repeat(5, auto); }
+.sheet #status-tabs button { padding-inline: 4px; }
 .sheet .sound-tabs button { display: grid; place-items: center; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: 1rem; }
 .sheet .sound-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
 #sounds [hidden] { display: none; }
