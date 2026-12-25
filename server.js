@@ -32,7 +32,7 @@ if (roomSecret === defaultSecret) {
 const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
-const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room'];
+const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'start3d', 'room'];
 const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
