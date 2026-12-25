@@ -195,6 +195,8 @@ class FloatCard extends ScrollView {
 
   private static String state(FloatLink.Person who) { return who.state(System.currentTimeMillis()); }
 
+  static boolean justHere(FloatLink.Person who) { return state(who).equals("idle") && who.status.equals("here"); }
+
   /** The icon alone, for the bubble over their head. */
   static String emoji(FloatLink.Person who) {
     switch (state(who)) {

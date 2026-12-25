@@ -545,13 +545,15 @@ public class FloatService extends Service {
 
   private int[] head(int seat) { return live != null && heads != null ? new int[] { heads[seat * 2], heads[seat * 2 + 1] } : sheet.head(seat); }
 
-  /** What the two do, over their heads. An animal has none. */
+  /** What the two do, over their heads; nothing for someone who is just here, as on the page. */
   private void bubbles() {
     String[] icons = new String[2];
     int[][] at = new int[2][];
     for (int seat = 0; seat < 2; seat++) {
       FloatLink.Person who = link.in(seat);
-      if (who != null && seat != bubbleSeat) icons[seat] = FloatCard.emoji(who);
+      boolean said = who == null && link.mateSaid();
+      if (said) who = link.mate;
+      if (who != null && seat != bubbleSeat && !FloatCard.justHere(who)) icons[seat] = (said ? FloatBubbles.THOUGHT : "") + FloatCard.emoji(who);
       at[seat] = head(seat);
     }
     bubbles.show(icons, at, roomWidth);

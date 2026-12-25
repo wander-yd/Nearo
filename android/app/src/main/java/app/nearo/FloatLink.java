@@ -295,6 +295,9 @@ class FloatLink {
   /** Who sits there, or null for an animal. */
   Person in(int place) { return place == seat ? me : mateHere ? mate : null; }
 
+  /** The friend is away and said what for: then the animal in their place thinks of it. */
+  boolean mateSaid() { return !mateHere && mateLeft; }
+
   /** The scene as desktop/page/desk.js wants it. hours: the time of day by the clock. window: whether it has one, to see the weather in. */
   String scene(String hours, boolean window) {
     String time = this.time.equals("auto") ? hours : this.time;

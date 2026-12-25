@@ -137,9 +137,9 @@ try {
     const before = (log().match(/NearoFloat: picture/g) ?? []).length;
     does('sleep');
     await until('another picture', () => (log().match(/NearoFloat: picture/g) ?? []).length > before, 30_000);
-    const over = icons => until('a bubble each', () => new RegExp('over their heads: ' + icons).test(log()), 5000);
-    await over('(🙂 🍜|🍜 🙂)');
-    await over('(🙂 🌙|🌙 🙂)');
+    const over = icons => until('the bubble', () => new RegExp('over their heads: ' + icons).test(log()), 5000);
+    await over('(null 🍜|🍜 null)'); // nothing over someone who is just here
+    await over('(null 🌙|🌙 null)');
     await sleep(700);
     shot('2-sleeps');
   });

@@ -15,6 +15,7 @@ import java.util.Map;
 class FloatBubbles extends View {
   private static final int WIDTH = 22, HEIGHT = 23, BOX = 20, ICON = 14, LARGER = 8; // the box, and a tail below it
   private static final int EDGE = 0xff4a3240, PAPER = 0xfff3dfb8, SHADE = 0xffd9bd8c;
+  static final String THOUGHT = "~"; // before an icon: greyer, with dots for a tail
   private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
   private final Map<String, Bitmap> drawn = new HashMap<>();
   private final String[] icons = new String[2];
@@ -47,6 +48,8 @@ class FloatBubbles extends View {
   private boolean has(int seat) { return icons[seat] != null && heads[seat] != null; }
 
   private static Bitmap draw(String icon) {
+    boolean thought = icon.startsWith(THOUGHT);
+    if (thought) icon = icon.substring(THOUGHT.length());
     Bitmap small = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
     Canvas canvas = new Canvas(small);
     Paint paint = new Paint();
@@ -54,15 +57,18 @@ class FloatBubbles extends View {
     canvas.drawRect(2, 0, WIDTH - 2, BOX, paint);
     canvas.drawRect(1, 1, WIDTH - 1, BOX - 1, paint);
     canvas.drawRect(0, 2, WIDTH, BOX - 2, paint);
-    canvas.drawRect(8, BOX, 14, BOX + 1, paint);
-    canvas.drawRect(9, BOX + 1, 13, BOX + 2, paint);
-    canvas.drawRect(10, BOX + 2, 12, HEIGHT, paint);
-    paint.setColor(PAPER);
+    if (thought) canvas.drawRect(10, BOX + 1, 12, HEIGHT, paint);
+    else {
+      canvas.drawRect(8, BOX, 14, BOX + 1, paint);
+      canvas.drawRect(9, BOX + 1, 13, BOX + 2, paint);
+      canvas.drawRect(10, BOX + 2, 12, HEIGHT, paint);
+    }
+    paint.setColor(thought ? 0xffcfc3c6 : PAPER);
     canvas.drawRect(3, 2, WIDTH - 3, BOX - 2, paint);
     canvas.drawRect(2, 3, WIDTH - 2, BOX - 3, paint);
-    paint.setColor(SHADE);
+    paint.setColor(thought ? 0xffb3a5ab : SHADE);
     canvas.drawRect(3, BOX - 3, WIDTH - 3, BOX - 2, paint);
-    canvas.drawRect(10, BOX - 2, 12, BOX + 1, paint);
+    if (!thought) canvas.drawRect(10, BOX - 2, 12, BOX + 1, paint);
     canvas.drawBitmap(pixels(icon), (WIDTH - ICON) / 2f, 3, null);
     return Bitmap.createScaledBitmap(small, WIDTH * LARGER, HEIGHT * LARGER, false); // so that the pixels stay square
   }
