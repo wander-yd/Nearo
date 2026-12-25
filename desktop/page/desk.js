@@ -12,6 +12,7 @@ import { cleanLook } from '/looks.js';
 import { cleanPet, styleOf } from '/pets.js';
 import { cleanDecor } from '/decor.js';
 import { poseOf } from '/status.js';
+import { onFeet } from '/room/people.js';
 
 const { look, saver, key } = desk, duo = look === 'duo';
 const wrap = document.getElementById('room'), canvas = wrap.querySelector('canvas');
@@ -26,9 +27,9 @@ function scene() {
     return { cat: pet.animal, style: styleOf(pet), asleep: who.asleep, plans: who.plans };
   };
   const person = (who, i) => {
-    const does = poseOf(who.state, who);
+    const does = poseOf(who.state, who, who);
     if (saver) does.free = false; // only one picture
-    if (duo) Object.assign(does, { free: false, pose: { cook: 'eat', out: 'sit' }[does.pose] ?? does.pose }); // no floor, no fire, no door
+    if (duo) Object.assign(does, { free: false, pose: does.pose === 'cook' ? 'eat' : onFeet(does.pose) && does.pose !== 'read' ? 'sit' : does.pose }); // no floor, no fire, no door
     return { ...does, look: looks[i] };
   };
   return {
@@ -40,7 +41,7 @@ function scene() {
 }
 
 // "Only the two of you": the desk, the sofa, or both side by side.
-const works = who => who?.pose === 'focus' || who?.pose === 'laptop';
+const works = who => ['focus', 'laptop', 'code', 'nap'].includes(who?.pose);
 let working = [false, false];
 desk.spot = (index, who) => who?.cat ? (working[index] ? 'deskCat' : index ? 'sofaRight' : 'sofaLeft') : works(who) ? null : index ? 'sofaRight' : 'sofaLeft';
 const size = { cabin: [232, 226], floor: [232, 226], duo: [146, 136] }[look];

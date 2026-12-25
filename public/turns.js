@@ -4,9 +4,12 @@
 //         limit, for someone who forgets to stop.
 //   rest  how long the break after it is
 //   from  when a focus with a set length would have begun, 0 when nobody said
+//   act, own   what you are seen doing during it, see cleanAct in status.js
+import { cleanAct } from './status.js';
+
 const minute = 60_000;
 export const longest = 120 * minute, longestUp = 240 * minute;
-export const noTurn = Object.freeze({ end: 0, up: 0, rest: 5 * minute, from: 0 });
+export const noTurn = Object.freeze({ end: 0, up: 0, rest: 5 * minute, from: 0, act: 'write', own: null });
 
 const whole = (value, most) => Number.isSafeInteger(value) && value >= 0 && value <= most;
 
@@ -15,7 +18,7 @@ const whole = (value, most) => Number.isSafeInteger(value) && value >= 0 && valu
 export function cleanTurn(turn, now) {
   const up = whole(turn?.up, now + minute) ? turn.up : 0;
   if (!whole(turn?.end, now + (up ? longestUp : longest) + minute)) return null;
-  return { end: turn.end, up, rest: whole(turn.rest, 30 * minute) ? turn.rest : noTurn.rest, from: whole(turn.from, turn.end) && turn.end - turn.from <= longestUp ? turn.from : 0 };
+  return { end: turn.end, up, rest: whole(turn.rest, 30 * minute) ? turn.rest : noTurn.rest, from: whole(turn.from, turn.end) && turn.end - turn.from <= longestUp ? turn.from : 0, ...cleanAct(turn) };
 }
 
 export function stateOf(turn, now) {

@@ -39,7 +39,7 @@ export function buildPage() {
   }
   change('room.js',
     ['let angle = DIAGONAL,', 'let angle = desk.angle,'],
-    ['const { pose, where, walks } = walkers[i].now(t);', 'if (desk.look === "duo") walkers[i].settle(); // no floor to walk on\n      const { pose, where, walks } = walkers[i].now(t);'],
+    ['const { pose, where, walks, about } = walkers[i].now(t);', 'if (desk.look === "duo") walkers[i].settle(); // no floor to walk on\n      const { pose, where, walks, about } = walkers[i].now(t);'],
     ['    // After the room has moved to another window or back.', '    turn(by) { ease = null; angle += by; wake(); return stop(); },\n    // After the room has moved to another window or back.']);
   // Which parts of the room are there: see desk.js.
   change('furniture.js', ['joinStill(scene);\n', `
