@@ -32,7 +32,7 @@ if (roomSecret === defaultSecret) {
 const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
-const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'start3d', 'room'];
+const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'yard', 'start3d', 'room'];
 const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
@@ -730,6 +730,7 @@ function broadcast(room) {
       version,
       seat: person.seat,
       decor: room.decor,
+      yard: Boolean(room.yard),
       cafe,
       now, // both devices time shared moments by this clock
       friend: friend
@@ -789,12 +790,13 @@ async function askTunes(style) {
   return songs.sort((a, b) => (place.get(a.id) < place.get(b.id) ? -1 : 1));
 }
 
+const focuses = (room, now = Date.now()) => [...room.values()].some(person => visible(person, now) && stateOf(person, now) === 'focus');
+
 // Either of them may refurnish, the last choice counts, and not while one of them focuses.
 // A home keeps it in the database; another room only for as long as someone is around.
 function refurnish(code, room, decor) {
   room.refurnishing = (room.refurnishing ?? Promise.resolve()).then(async () => {
-    const now = Date.now();
-    if (![...room.values()].some(person => visible(person, now) && stateOf(person, now) === 'focus')) {
+    if (!focuses(room)) {
       if (db.enabled && room.closed) await db.setDecor(code, decor);
       room.decor = decor;
     }
@@ -934,6 +936,11 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
       return;
     }
     if ('decor' in message) return refurnish(code, room, cleanDecor(message.decor));
+    // Both go out to the yard or back in together, and not while one of them focuses. Only in memory.
+    if ('yard' in message) {
+      if (typeof message.yard === 'boolean' && !focuses(room)) room.yard = message.yard;
+      return broadcast(room);
+    }
     const { away = false, name, look, status, custom, later, ago } = message;
     const turn = cleanTurn(message, Date.now());
     if (!turn) return;

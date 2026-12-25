@@ -54,6 +54,34 @@ test('the home is furnished for both, and not during a focus', async () => {
   assert.equal(await chosen(a), 'christmas purple red sage', 'kept while someone is there');
 });
 
+test('both go out to the yard and back in, and not during a focus', async () => {
+  const room = server.url + roomPath();
+  const a = await user(), b = await user();
+  await a.goto(room);
+  await b.goto(room);
+  await friendHere(a);
+  await friendHere(b);
+  const says = (page, words) => until(page, words, words => document.getElementById('yard-name').textContent === words, words);
+  await says(a, '去院子');
+  await openPanel(a, 'view');
+  await a.click('#yard-go');
+  await says(a, '回屋里');
+  await says(b, '回屋里');
+  await a.reload();
+  await friendHere(a);
+  await says(a, '回屋里');
+  await openPanel(b, 'view');
+  await b.click('#yard-go');
+  await says(a, '去院子');
+  await startFocus(b);
+  await until(a, 'the way out to rest', () => document.getElementById('yard-go').disabled);
+  assert.equal(await a.textContent('#yard-note'), '专注结束后可以去');
+  // A page that asks all the same stays in.
+  await a.evaluate(() => { document.getElementById('yard-go').disabled = false; document.getElementById('yard-go').click(); });
+  await a.waitForTimeout(500);
+  assert.equal(await b.textContent('#yard-name'), '去院子');
+});
+
 test('a picked look shows on both screens and survives a reload', async () => {
   const room = server.url + roomPath();
   const a = await user(), b = await user();

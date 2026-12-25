@@ -1442,6 +1442,23 @@ decorPanel.addEventListener('click', event => {
   render();
 });
 
+// ---- The yard: both are there or neither is. The server says where, and then both are seen walking.
+let yard = false;
+const yardGo = byId('yard-go'), yardNote = byId('yard-note');
+function showYard(focusing) {
+  setText(byId('yard-name'), t(yard ? 'yardBack' : 'yardOut'));
+  yardGo.querySelector('use').setAttribute('href', yard ? '#i-cabin' : '#i-fir');
+  yardGo.disabled = focusing;
+  const note = focusing ? 'yardFocus' : byId('scene').dataset.kind === 'pictures' ? 'yardStored' : '';
+  yardNote.hidden = !note;
+  if (note) setText(yardNote, t(note));
+}
+yardGo.addEventListener('click', () => {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ yard: !yard }));
+  closeSheet(true);
+});
+
 function timeOfDay(date = new Date()) {
   if (air.time !== 'auto') return air.time;
   const hour = date.getHours();
@@ -1604,6 +1621,7 @@ function render() {
   phase.hidden = !together.hidden;
   const focusing = state === 'focus' || (friendHere && friendState === 'focus');
   showDecor(focusing);
+  showYard(focusing);
   updateScene(focusing);
   photos.float(seats[1 - seat].scene, seats[seat].scene);
   bubbles.place();
@@ -2198,6 +2216,8 @@ function connect() {
         closeCard(false);
       }
       const came = met && !friend?.online && message.friend?.online;
+      yard = message.yard === true;
+      room.go(yard, met); // already there when the page opens
       met = true;
       deskOpen = message.desk === true;
       friend = message.friend;
