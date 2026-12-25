@@ -62,7 +62,7 @@ public class FloatService extends Service {
   static final int SMALLEST = 80, LARGEST = 360; // dp for the whole room's width
   private static final int NORMAL = 232; // that width in room pixels; the two people alone are less wide
   private static final double STEP = Math.PI / 20;
-  static final String SHOW = "show", HIDE = "hide", OFF = "off", AWAY = "away", BACK = "back";
+  static final String SHOW = "show", HIDE = "hide", OFF = "off", AWAY = "away", BACK = "back", WORDS = "words"; // WORDS: in another language now
   private static final String TOUCH_AGAIN = "touch", WAVE = "wave";
   private static final int NOTICE = 7; // TimerEnd has 1
   private static final long ROOM_AGE = 6 * 3600_000; // how often to ask for a newer room
@@ -90,7 +90,9 @@ public class FloatService extends Service {
   private boolean liveDrawn, renewing;
   private int[] heads; // of the live room
   private String shown = "", painting, cannot; // the scene on the screen, the picture being drawn, the one that failed
-  private long renewed;
+  private int failures; // of that one, in a row
+  private long again; // when to try it once more
+  private long renewed, opened; // when the room was looked for, and when a tap opened Nearo
   private TextView bubble;
   private FloatCard card;
   private long cardClosed;
@@ -129,6 +131,11 @@ public class FloatService extends Service {
     if (room == null) begin();
     if (wish.equals(SHOW) || wish.equals(HIDE)) prefs.edit().putBoolean("inside", inside = wish.equals(HIDE)).apply();
     if (wish.equals(TOUCH_AGAIN)) { through = false; apply(); }
+    if (wish.equals(SHOW) && SystemClock.elapsedRealtime() - opened < 1000) { // just after unlocking, Android may send it straight back
+      opened = 0;
+      clock.postDelayed(this::comeForward, 700);
+    }
+    if (wish.equals(WORDS)) closeCard();
     if (wish.equals(AWAY)) putAway();
     if (wish.equals(BACK)) bringBack();
     if (wish.equals(WAVE)) react("wave");
@@ -256,7 +263,7 @@ public class FloatService extends Service {
     if (!always && !Home.mayAsk(this)) {
       closeCard();
       startActivity(Home.settings(this));
-      Toast.makeText(this, R.string.float_allow, Toast.LENGTH_LONG).show();
+      Toast.makeText(this, words(R.string.float_allow), Toast.LENGTH_LONG).show();
     }
     looking.run();
   }
@@ -325,9 +332,9 @@ public class FloatService extends Service {
     bar.setPadding(px(20), 0, px(8), 0);
     bar.setBackground(FloatCard.shape(FloatCard.PAPER, (float) px(26)));
     TextView words = new TextView(windows), back = new TextView(windows);
-    words.setText(R.string.float_away);
+    words.setText(words(R.string.float_away));
     words.setTextColor(FloatCard.TEXT);
-    back.setText(R.string.float_bring);
+    back.setText(words(R.string.float_bring));
     back.setTextColor(FloatCard.CHOSEN);
     back.setTypeface(null, Typeface.BOLD);
     back.setContentDescription(back.getText());
@@ -376,8 +383,11 @@ public class FloatService extends Service {
 
   void openNearo() {
     closeCard();
-    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    opened = SystemClock.elapsedRealtime();
+    comeForward();
   }
+
+  private void comeForward() { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
 
   // ---- what is shown
   private class People implements FloatLink.Owner {
@@ -424,7 +434,7 @@ public class FloatService extends Service {
       }
       file.delete();
     }
-    if (painter != null || key.equals(cannot)) return; // when that one is done this is asked again
+    if (painter != null || (key.equals(cannot) && SystemClock.elapsedRealtime() < again)) return; // when that one is done this is asked again
     painting = key;
     painter = new FloatPage(windows, files, this::heard);
     room.addView(painter, 0, new FrameLayout.LayoutParams(1, 1));
@@ -450,7 +460,13 @@ public class FloatService extends Service {
     if (page == painter) {
       boolean stored = words[0].equals("picture") && words.length == 3 && files.store(words[1], words[2]);
       if (!stored && !words[0].equals("failed") && !words[0].equals("picture")) return;
-      if (!stored) cannot = painting;
+      if (stored) cannot = null;
+      else {
+        failures = painting.equals(cannot) ? failures + 1 : 1;
+        cannot = painting;
+        again = SystemClock.elapsedRealtime() + 20_000L * Math.min(failures * failures, 30); // rarer each time, for the battery
+        clock.postDelayed(minute, 20_500);
+      }
       closePainter();
       showScene();
       return;
@@ -467,6 +483,7 @@ public class FloatService extends Service {
         heads = new int[4];
         for (int i = 0; i < 4; i++) heads[i] = Integer.parseInt(at[i + 1]);
       }
+      case "ready" -> live.say("scene " + shown); // it hears nothing before this, and more may have happened since it opened
       case "drawn" -> { liveDrawn = true; sheet.clear(); sheet.setVisibility(View.GONE); files.rest(); }
       case "failed", "failed:" -> { // no memory or no graphics: the pictures may still work
         if (liveDrawn && words[0].equals("failed")) return; // something small, in a room that works
@@ -752,7 +769,7 @@ public class FloatService extends Service {
 
   // ---- the card, at the bottom, where the thumb is
   private void openCard() {
-    card = new FloatCard(windows, this, this::closeCard);
+    card = new FloatCard(Language.of(windows), this, this::closeCard);
     manager.addView(card, cardPlace());
     apply();
   }
@@ -786,13 +803,13 @@ public class FloatService extends Service {
   // ---- the notification Android wants while this runs: what the other one does, and a few buttons
   private void notice(boolean anyway) {
     boolean on = room != null, here = on && !away, playing = playing();
-    String who = !here ? getString(away ? R.string.float_away : R.string.float_on) : FloatCard.describe(this, link);
+    String who = !here ? words(away ? R.string.float_away : R.string.float_on) : FloatCard.describe(Language.of(this), link);
     boolean wave = here && link.mateHere && link.connected;
     String all = who + here + playing + wave + through;
     if (!anyway && all.equals(noticed)) return;
     noticed = all;
     NotificationManager notices = getSystemService(NotificationManager.class);
-    notices.createNotificationChannel(new NotificationChannel("float", getString(R.string.float_name), NotificationManager.IMPORTANCE_LOW));
+    notices.createNotificationChannel(new NotificationChannel("float", words(R.string.float_name), NotificationManager.IMPORTANCE_LOW));
     PendingIntent open = PendingIntent.getActivity(this, NOTICE, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
     Notification.Builder notice = new Notification.Builder(this, "float")
       .setSmallIcon(R.drawable.notification)
@@ -812,20 +829,22 @@ public class FloatService extends Service {
     else startForeground(NOTICE, notice.build());
   }
 
+  private String words(int name) { return Language.of(this).getString(name); }
+
   private PendingIntent wish(String action) {
     return PendingIntent.getService(this, NOTICE, new Intent(this, FloatService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
   }
 
   /** One button, and a tap anywhere does the same. */
   private void button(Notification.Builder notice, int name, String action) {
-    notice.setContentIntent(wish(action)).addAction(new Notification.Action.Builder(null, getString(name), wish(action)).build());
+    notice.setContentIntent(wish(action)).addAction(new Notification.Action.Builder(null, words(name), wish(action)).build());
   }
 
   private RemoteViews buttons(int layout, String who, boolean playing, boolean wave) {
     RemoteViews row = new RemoteViews(getPackageName(), layout);
     row.setTextViewText(R.id.who, who);
     row.setImageViewResource(R.id.play, playing ? R.drawable.float_pause : R.drawable.float_play);
-    row.setContentDescription(R.id.play, getString(playing ? R.string.float_pause : R.string.float_play));
+    row.setContentDescription(R.id.play, words(playing ? R.string.float_pause : R.string.float_play));
     row.setOnClickPendingIntent(R.id.play, wish(playing ? "pause" : "play"));
     if (layout == R.layout.float_notice_big) {
       row.setOnClickPendingIntent(R.id.previous, wish("previous"));

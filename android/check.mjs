@@ -144,6 +144,7 @@ try {
   shell('input keyevent 4'); // back without a photo
   await until('Nearo again', onTop, 10_000);
   await until('the page to hear there is none', () => page.run(`window.shot === 'none'`), 10_000);
+  await sleep(1500); // until the camera is quite gone, a tap goes nowhere
   await openCamera();
   await sleep(4000);
   await press('shutter');
@@ -155,6 +156,16 @@ try {
   assert.ok(photo.to > 0 && !photo.exif, JSON.stringify(photo));
   });
 
+  await part('a photo is saved among the phone\'s own', async () => {
+    const photo = `(() => { const paper = document.createElement('canvas'); paper.width = 1600; paper.height = 1200; paper.getContext('2d').fillRect(9, 9, 900, 900); return paper.toDataURL('image/jpeg', .9).split(',')[1]; })()`;
+    await page.run(`nearoSave.postMessage(JSON.stringify({ name: 'nearo-2026-12-25-10-30.jpg', photo: ${photo} }))`);
+    const kept = () => shell('content query --uri content://media/external/images/media --projection _display_name:relative_path:is_pending:width');
+    await until('the photo', () => /nearo-2026-12-25-10-30\.jpg, relative_path=Pictures\/Nearo\/, is_pending=0, width=1600/.test(kept()), 15_000).catch(error => { console.log(kept()); throw error; });
+    shot('3-saved');
+    await page.run(`nearoSave.postMessage(JSON.stringify({ name: 'no-photo.jpg', photo: btoa('hello there') }))`);
+    await sleep(3000);
+    assert.doesNotMatch(kept(), /no-photo/);
+  });
   await part('the gallery opens too', async () => {
   await askForPhoto(false);
   await until('the choice of camera or gallery', () => !onTop(), 20_000);
@@ -324,7 +335,7 @@ try {
   await server.stop();
   mkdirSync(join(app.dir, 'public/app'), { recursive: true });
   copyFileSync(second, join(app.dir, 'public/app/nearo.apk'));
-  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 9 }');
+  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 10 }');
   const next = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
   server.stop = next.stop;
   const { version } = await (await fetch(next.url + '/api/version')).json();
@@ -337,12 +348,12 @@ try {
   shell('am start -W -n app.nearo/.MainActivity');
   await sleep(8000);
   console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
-  assert.equal(appVersion(), '8', 'nothing is installed while Nearo is on screen');
+  assert.equal(appVersion(), '9', 'nothing is installed while Nearo is on screen');
   // The first time, Android wants to know whether Nearo may install apps. Xiaomi's phones always refuse a
   // quiet update. Either way Nearo then shows a button.
   shell('input keyevent 3'); // home
   await until('Android to refuse', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
-  assert.equal(appVersion(), '8');
+  assert.equal(appVersion(), '9');
   shell('am force-stop app.nearo'); // the phone may close it meanwhile
   shell('am start -n app.nearo/.MainActivity');
   await sleep(8000);
@@ -353,7 +364,7 @@ try {
   await sleep(1500);
   shot('5-question');
   await touch('Update');
-  await until('version 9', () => appVersion() === '9', 60_000);
+  await until('version 10', () => appVersion() === '10', 60_000);
   say('a refused update waits behind a button, and installs with a tap');
   adb('install', '-r', '-d', first); // back again, for the quiet way
   shell('run-as app.nearo rm -f shared_prefs/update.xml');
@@ -366,13 +377,13 @@ try {
   await sleep(1500);
   await openCamera();
   await sleep(6000);
-  assert.equal(appVersion(), '8', 'nothing is installed while the camera is open');
+  assert.equal(appVersion(), '9', 'nothing is installed while the camera is open');
   assert.match(shell('run-as app.nearo ls cache'), /update\.apk/);
   shell('input keyevent 4');
   await until('Nearo again', onTop, 10_000);
   page.close();
   shell('input keyevent 3');
-  await until('version 9', () => appVersion() === '9', 40_000);
+  await until('version 10', () => appVersion() === '10', 40_000);
   say('after that, the app updates itself without a tap');
   shell('am start -W -n app.nearo/.MainActivity');
   page = await connect();

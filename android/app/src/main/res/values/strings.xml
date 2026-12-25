@@ -2,6 +2,8 @@
   <string name="opening">Opening Nearo…</string>
   <string name="offline">Can\'t reach Nearo right now.</string>
   <string name="retry">Try again</string>
+  <string name="saved">Saved to your photos</string>
+  <string name="not_saved">Could not save the photo</string>
   <string name="no_app">No app on this phone can open that link.</string>
   <string name="timer_channel">Timer ended</string>
   <string name="timer_title">Focus time is over</string>

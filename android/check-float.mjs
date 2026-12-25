@@ -176,6 +176,10 @@ try {
     await press('Cook');
     await until('the status', () => presence().friend?.status === 'cook', 10_000);
     await until('it on the page too', () => page.run(`JSON.parse(localStorage.getItem('body-doubling:/r/${home}')).status === 'cook'`), 10_000).catch(error => console.log('the page sleeps behind other apps:', error.message));
+    await press('Fun');
+    shot('3-fun');
+    await press('Game');
+    await until('the new status', () => presence().friend?.status === 'game', 10_000);
     await press('Wave');
     await until('the wave', () => heard.some(message => message.type === 'react' && message.kind === 'wave'), 10_000);
     await closeCard();
@@ -236,6 +240,43 @@ try {
     shot('4-friend-focuses');
     await closeCard();
   });
+  await part('during your own you choose what you do meanwhile', async () => {
+    await page.run(`document.getElementById('start').click()`);
+    await sleep(700);
+    await page.run(`document.querySelector('[data-focus=go]').click()`);
+    await until('the focus', () => presence().friend?.end > Date.now(), 15_000);
+    await sleep(1500);
+    await openCard();
+    shot('4-focus');
+    assert.throws(() => find('Phone'), /is on the card/, 'that would stop it');
+    await press('Tasks');
+    await press('Knit');
+    await until('it for the other one', () => presence().friend?.act === 'knit', 10_000);
+    assert.ok(presence().friend.end > Date.now(), 'and the focus goes on');
+    await sleep(700);
+    shot('4-knits');
+    await closeCard();
+    await page.run(`document.getElementById('start').click()`);
+    await until('its end', () => !(presence().friend?.end > Date.now()), 15_000);
+  });
+  await part('speaks the language chosen in Nearo', async () => {
+    for (const [language, daily, cook, wave] of [['zh', '生活', '煮饭', '挥手'], ['hant', '生活', '煮飯', '揮手'], ['en', 'Daily', 'Cook', 'Wave']]) {
+      // In Nearo itself, as a person does; Android soon freezes a page that is behind another app.
+      shell('am start -W -n app.nearo/.MainActivity');
+      await until('Nearo', onTop, 15_000);
+      await page.run(`document.querySelector('[data-lang=${language}]').click()`);
+      await sleep(1000);
+      await dialer();
+      await sleep(1000);
+      await openCard();
+      await press(daily); // it opens at what they do
+      shot('4-lang-' + language);
+      find(cook);
+      find(wave);
+      await closeCard();
+    }
+    assert.ok(room()?.shown, 'the room stays');
+  });
   await part('looks, turning, size and opacity', async () => {
     await openCard();
     await press('Size and look');
@@ -258,8 +299,11 @@ try {
   await part('the live room takes over from the picture, and back', async () => {
     await press('Live 3D');
     await until('the live room', () => /NearoFloat: drawn/.test(log()), 60_000);
+    const news = () => (log().match(/heard scene /g) ?? []).length;
+    await until('what happened while it opened', news, 10_000);
+    const before = news();
     does('eat');
-    await until('news in it', () => /heard scene .*/.test(log()), 10_000);
+    await until('news in it', () => news() > before, 10_000);
     await sleep(700);
     shot('6-live');
     await press('Power saving');
