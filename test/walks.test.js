@@ -1,7 +1,7 @@
 // Walking between places: plain numbers, so no browser is needed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWalker, strollAt, visits } from '../public/room/walks.js';
+import { createWalker, giveWay, strollAt, visits, CLEAR } from '../public/room/walks.js';
 import { spots, spotFor } from '../public/room/places.js';
 
 const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out', 'gym', 'yoga', 'walk'];
@@ -105,36 +105,52 @@ test('a tap sends someone there from anywhere, and a second tap calls them back'
   }
 });
 
-test('walking about goes on for ever, clear of the furniture and of the other one', () => {
-  const lasts = 120_000;
-  for (const [a, b] of [['walk', 'walk'], ['walk', 'gym'], ['cook', 'walk'], ['yoga', 'walk'], ['out', 'walk'], ['walk', 'sit']]) {
-    const walkers = [0, 1].map(createWalker), name = a + ' and ' + b, far = [0, 1].map(() => new Set());
-    [a, b].forEach((pose, i) => {
-      const other = [a, b][1 - i];
-      walkers[i].want(pose, 0, false);
-      walkers[i].roam(other !== 'walk' && /^(fit|out)/.test(spotFor(1 - i, { pose: other })) ? 'short' : 'round', 0);
-    });
+// Two people who know of each other, as room.js has them. roam: what it does whenever it looks at them.
+function pair(...poses) {
+  const walkers = [0, 1].map(i => createWalker(i, t => { const at = walkers[1 - i].floor(t); return at && { at, clear: CLEAR }; }));
+  const roam = t => walkers.forEach((walker, i) => { if (walker.roam(true, poses[1 - i] === 'walk' ? null : { at: walkers[1 - i].rest(), clear: CLEAR }, t)) giveWay(walker, walkers[1 - i], t); });
+  walkers.forEach((walker, i) => walker.want(poses[i], 0, false));
+  roam(0);
+  return { walkers, poses, roam, apart: t => { const [a, b] = walkers.map(walker => walker.floor(t)); return Math.hypot(a[0] - b[0], a[1] - b[1]); } };
+}
+
+test('walking about goes on for ever, clear of the furniture and of the other one, whatever they do', () => {
+  for (const seat of [0, 1]) for (const does of poses) {
+    const { walkers, apart } = pair(...(seat ? [does, 'walk'] : ['walk', does])), name = `seat ${seat} past ${does}`, far = new Set();
     let last = null;
-    for (let t = 0; t < lasts; t += 40) {
-      const at = walkers.map(walker => walker.now(t).where.at);
-      assert.ok(Math.hypot(at[0][0] - at[1][0], at[0][2] - at[1][2]) > 1.1, `${name} meet at ${at.join(' ')}`);
-      at.forEach(([x, , y], i) => {
-        if (last) assert.ok(Math.hypot(x - last[i][0], y - last[i][2]) < .2, name + ' jumps');
-        if ([a, b][i] !== 'walk') return;
-        far[i].add(Math.round(x) + ',' + Math.round(y));
-        for (const [thing, [x0, y0, x1, y1]] of Object.entries(furniture)) assert.ok(x < x0 - .3 || x > x1 + .3 || y < y0 - .3 || y > y1 + .3, `${name} walks into the ${thing}`);
-      });
-      last = at;
+    for (let t = 0; t < 90_000; t += 40) {
+      assert.ok(apart(t) > CLEAR - .07, `${name}: ${apart(t)}`);
+      const [x, y] = walkers[seat].floor(t);
+      if (last) assert.ok(Math.hypot(x - last[0], y - last[1]) < .2, name + ' jumps');
+      last = [x, y];
+      far.add(Math.round(x) + ',' + Math.round(y));
+      for (const [thing, [x0, y0, x1, y1]] of Object.entries(furniture)) assert.ok(x < x0 - .3 || x > x1 + .3 || y < y0 - .3 || y > y1 + .3, `${name} walks into the ${thing}`);
     }
-    [a, b].forEach((pose, i) => pose === 'walk' && assert.ok(far[i].size > 9, name + ' goes far'));
+    assert.ok(far.size > 6, name + ' goes far');
   }
+});
+
+test('on the way to something else people go round each other, or wait', () => {
+  let count = 0, close = 0;
+  for (const other of poses) for (const from of poses) for (const to of poses) if (from !== to) for (const seat of [0, 1]) for (const t of [1000, 9000]) {
+    const two = pair(...(seat ? [other, from] : [from, other])), before = two.apart(t);
+    two.poses[seat] = to;
+    two.walkers[seat].want(to, t, true);
+    two.roam(t);
+    let near = Infinity;
+    for (let at = t; at < t + 25_000; at += 100) near = Math.min(near, two.apart(at));
+    count++;
+    if (near < Math.min(1.6, before - .05, two.apart(t + 25_000) - .05)) close++;
+    assert.ok(near > .8, `other ${other}: ${from} to ${to}, seat ${seat}: ${near}`);
+  }
+  assert.ok(close < count / 100, close + ' of ' + count + ' come too close');
 });
 
 test('from anything to walking about and back is on foot, without a jump', () => {
   for (const seat of [0, 1]) for (const pose of poses) for (let from = 1000; from < 40_000; from += 3700) {
     const walker = createWalker(seat), name = `seat ${seat} ${pose} at ${from}`;
     walker.want(pose, 0, false);
-    walker.roam('round', 0);
+    walker.roam(true, null, 0);
     const jumps = (start, end) => {
       let last = walker.now(start - 1).where.at;
       for (let t = start; t < end; t += 40) {
@@ -145,7 +161,7 @@ test('from anything to walking about and back is on foot, without a jump', () =>
     };
     walker.want('walk', from, true);
     jumps(from, from + 30_000);
-    walker.roam('short', from + 30_000);
+    walker.roam(true, { at: [7.65, 7.25], clear: CLEAR }, from + 30_000);
     jumps(from + 30_000, from + 60_000);
     walker.go('fireLeft', 0, 'warm', 3000, from + 60_000);
     jumps(from + 60_000, from + 90_000);
