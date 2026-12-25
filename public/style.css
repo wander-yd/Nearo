@@ -423,7 +423,9 @@ div.pal > svg { opacity: .5; }
 .sheet .song-list [aria-pressed=true] { color: #ebc28b; font-weight: 700; }
 .song-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sounds .song-list div:not(.song-tools) svg { width: 20px; height: 20px; }
-.song-list .song-tools { position: sticky; bottom: 0; background: #3a3027; }
+.song-list .song-tools { position: sticky; top: 0; z-index: 1; background: #3a3027; border-bottom: 1px solid #4b3e32; }
+.song-list .song-tools + div { border-top: 0; }
+#sounds .song-tools [aria-pressed=true] { background: #ebc28b; color: #251b15; }
 .sheet .song-tools button { flex: 1; justify-content: center; color: #ebc28b; }
 .sheet .sound-round { padding: 0; border-radius: 50%; display: grid; place-items: center; }
 .sheet:has(> #sounds) { padding-bottom: 0; }
