@@ -232,8 +232,9 @@ export function cat(slot, asleep, plans = '', { coat = 'grey', load = 'toast', w
   part(new T.TubeGeometry(piece(.74, 1), 5, .142, 7), tip, null, 'tail', tail);
   part(ball(.142, .142, .142), tip, bend.getPoint(1).toArray(), 'tail', tail);
   const CHEST = [.1, .6]; // it stretches around its chest: [height, forward]
-  const { move, play } = lively('cat', slot, asleep, { to: seat, head, eyes, ears, mouth, loose, ahead, extra({ act, into, during, happy, s, moving }) {
-    const reach = act === 'stretch' ? hold(into, .2, 2.9, moving, .5) : 0; // chest down, back up, paws out
+  const { move, play } = lively('cat', slot, asleep, { to: seat, head, eyes, ears, mouth, loose, ahead, extra({ act, into, during, happy, touch, s, moving }) {
+    // chest down, back up, paws out; a little of it when its back is stroked
+    const reach = act === 'stretch' ? hold(into, .2, 2.9, moving, .5) : touch?.back && !asleep ? .5 : 0;
     const lean = .27 * reach, up = Math.sin(lean), flat = 1 - Math.cos(lean);
     body.rotation.x = lean;
     body.position.set(0, .8 + CHEST[0] * flat + CHEST[1] * up, .26 + CHEST[1] * flat - CHEST[0] * up);

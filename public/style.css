@@ -754,3 +754,13 @@ a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
 #photo-heart[aria-pressed=true] .i { fill: currentColor; }
 #photo-answers { flex: 1; font-size: .95rem; }
 .looking #notice { z-index: 7; bottom: 110px; top: auto; }
+
+/* Petting the animal: hearts beside the finger, and once a hand that shows how. */
+.person[data-pet] .hit { cursor: grab; }
+.stroke-heart, #stroke-hand { position: absolute; z-index: 6; pointer-events: none; font-size: 0; background: center / 100% no-repeat; image-rendering: pixelated; }
+.stroke-heart { width: 30px; height: 30px; margin: -13px; animation: stroke-heart 1.1s steps(9) forwards; }
+@keyframes stroke-heart { 0% { opacity: 0; transform: translateY(8px) scale(.6); } 20% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-46px); } }
+#stroke-hand { width: 48px; height: 48px; margin: -34px 0 0 -24px; }
+#stroke-hand.shows { animation: stroke-hand 1.4s steps(10) infinite; }
+.scene-wrap[data-close] canvas { mask-image: linear-gradient(#0000, #000 7% 93%, #0000); }
+@keyframes stroke-hand { 0%, 100% { transform: translateX(-26px); } 50% { transform: translateX(26px); } }

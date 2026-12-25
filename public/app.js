@@ -1616,7 +1616,7 @@ function goPet(index) {
   if (wait === null) return room.pet(index);
   petting = Date.now() + wait + 4600;
   setTimeout(() => { // when the hand is there; the card would cover it
-    if (Date.now() >= petting) return;
+    if (stroking || Date.now() >= petting) return;
     if (openCard === index) closeCard(false);
     room.pet(index);
   }, wait + 900);
@@ -1695,7 +1695,7 @@ function showCard(index) {
   const { seat: card, scene, hit } = seats[index];
   if (index === seat) { card.append(myMenu); myMenu.hidden = false; }
   else if (card.classList.contains('wavable')) { card.append(menu); menu.hidden = false; toastButton.hidden = !canToast(); }
-  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; goPet(index); }
+  else if (card.classList.contains('is-pet')) { card.append(petMenu); petMenu.hidden = false; playReaction(index, 'heart'); }
   openCard = index;
   card.append(cardTail);
   cardTail.removeAttribute('hidden');
@@ -1751,7 +1751,7 @@ menu.addEventListener('keydown', event => {
 });
 
 seats.forEach(({ hit }, index) => {
-  hit.addEventListener('click', () => { if (openCard === index) closeCard(true); else showCard(index); });
+  hit.addEventListener('click', () => { if ('stroked' in hit.dataset) return; if (openCard === index) closeCard(true); else showCard(index); });
 });
 
 let wakeLock = null;
@@ -1913,7 +1913,108 @@ drink.addEventListener('click', () => {
   playReaction(seat, 'drink');
 });
 
-byId('pat').addEventListener('click', () => { goPet(1 - seat); playReaction(1 - seat, 'heart'); }); // only you see it
+// Petting: a finger on the animal strokes it. With the paw you walk over and do it yourself. Only you see it.
+const strokeHand = byId('stroke-hand'), strokeKey = 'body-doubling:stroked';
+let stroking = null, leaving = 0, purr = null, purring = 0;
+function purrOn(index) {
+  if (shown[index]?.cat !== 'cat' || purr) return;
+  purr = sounds.action('purr');
+  purring = setTimeout(() => { purr = null; if (stroking) purrOn(index); }, 8600);
+}
+function purrOff() { clearTimeout(purring); purr?.stop(); purr = null; }
+function comeCloser(index, ms) {
+  room.closer(index, true);
+  clearTimeout(leaving);
+  leaving = setTimeout(() => { if (!stroking) { room.closer(index, false); strokeHand.hidden = true; } }, ms);
+}
+function moveHand(x, y) { // the hand under the finger, or where the hint begins
+  const home = stage.getBoundingClientRect();
+  showIcon(strokeHand, '✋🏻');
+  strokeHand.style.left = x - home.left + 'px';
+  strokeHand.style.top = y - home.top + 'px';
+  strokeHand.hidden = false;
+}
+function floatHeart(x, y) {
+  const heart = document.createElement('span'), home = stage.getBoundingClientRect();
+  heart.className = 'stroke-heart';
+  heart.setAttribute('aria-hidden', 'true');
+  showIcon(heart, '❤️');
+  heart.style.left = x - home.left + 'px';
+  heart.style.top = y - home.top + 'px';
+  heart.addEventListener('animationend', () => heart.remove());
+  stage.append(heart);
+}
+byId('pat').addEventListener('click', () => {
+  const index = 1 - seat;
+  closeCard(false);
+  goPet(index);
+  comeCloser(index, Math.max(4500, petting - Date.now()));
+  purrOn(index);
+  // Shows once how to do it yourself.
+  let known = null;
+  try { known = localStorage.getItem(strokeKey); } catch {}
+  if (known) return;
+  setTimeout(() => {
+    if (stroking) return;
+    const body = seats[index].hit.getBoundingClientRect();
+    strokeHand.classList.add('shows');
+    moveHand(body.left + body.width / 2, body.top + body.height * .4);
+  }, 500);
+});
+seats.forEach(({ hit, seat: card }, index) => {
+  let from = null;
+  const begin = () => {
+    stroking = { index, x: from.x, y: from.y, far: 0, hearts: 0, next: 0 };
+    hit.setPointerCapture(from.id);
+    closeCard(false);
+    strokeHand.classList.remove('shows');
+    moveHand(from.x, from.y);
+    try { localStorage.setItem(strokeKey, '1'); } catch {}
+    room.stroke(index, from.x, from.y);
+    comeCloser(index, 60_000);
+    purrOn(index);
+  };
+  hit.addEventListener('pointerdown', event => {
+    if (event.button || !event.isPrimary || !card.classList.contains('is-pet')) return;
+    event.stopPropagation(); // the room does not turn
+    from = { id: event.pointerId, x: event.clientX, y: event.clientY, hold: setTimeout(() => { if (from) begin(); }, 220) };
+  });
+  hit.addEventListener('pointermove', event => {
+    if (event.pointerId !== from?.id) return;
+    const { clientX: x, clientY: y } = event;
+    if (!stroking) {
+      if (Math.hypot(x - from.x, y - from.y) < 6) return;
+      clearTimeout(from.hold);
+      begin();
+    }
+    stroking.far += Math.hypot(x - stroking.x, y - stroking.y);
+    Object.assign(stroking, { x, y });
+    room.stroke(index, x, y);
+    moveHand(x, y);
+    if (stroking.far > 110 && Date.now() > stroking.next) { // a heart for every few strokes, three when it has had plenty
+      stroking.far = 0;
+      stroking.next = Date.now() + 420;
+      const many = ++stroking.hearts % 7 === 0;
+      for (const side of many ? [-34, 0, 34] : [stroking.hearts % 2 ? 30 : -30]) floatHeart(x + side, y - (many && !side ? 62 : 44));
+      if (stroking.hearts === 1 || many) sounds.action('heart');
+    }
+  });
+  const end = event => {
+    if (event.pointerId !== from?.id) return;
+    clearTimeout(from.hold);
+    from = null;
+    if (!stroking) return;
+    stroking = null;
+    room.stroke(index);
+    strokeHand.hidden = true;
+    comeCloser(index, 1800);
+    setTimeout(() => { if (!stroking) purrOff(); }, 1200);
+    hit.dataset.stroked = '';
+    setTimeout(() => { delete hit.dataset.stroked; }, 0); // the click that follows is not a tap
+  };
+  hit.addEventListener('pointerup', end);
+  hit.addEventListener('pointercancel', end);
+});
 
 function pickStatus(kind, custom = myStatus.custom) {
   choseAt = Date.now();

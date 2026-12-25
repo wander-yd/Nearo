@@ -101,15 +101,18 @@ function mugsMeet(place, other) {
 }
 // The top of an animal's head, where a hand strokes it.
 const around3 = new T.Box3(), centre = new T.Vector3();
-function topOf(animal, place) {
-  if (!animal.who.head) return null;
+function headOf(animal) {
   if (!animal.top || animal.top.of !== animal.who) {
     animal.spot.updateMatrixWorld(true);
     around3.setFromObject(animal.who.head).getCenter(centre);
-    animal.top = { of: animal.who, at: [centre.x, Math.min(around3.max.y, centre.y + .42), centre.z] };
+    animal.top = { of: animal.who, middle: centre.toArray(), at: [centre.x, Math.min(around3.max.y, centre.y + .42), centre.z] };
   }
-  const [x, y, z] = animal.top.at;
-  const far = Math.hypot(place.at[0] - x, place.at[2] - z), near = k => (place.at[k] - animal.top.at[k]) / far * .08; // the side that is nearer to the hand
+  return animal.top;
+}
+function topOf(animal, place) {
+  if (!animal.who.head) return null;
+  const top = headOf(animal).at, [x, y, z] = top;
+  const far = Math.hypot(place.at[0] - x, place.at[2] - z), near = k => (place.at[k] - top[k]) / far * .08; // the side that is nearer to the hand
   const { turn } = place, side = Math.cos(seenFrom) * Math.cos(turn) - Math.sin(seenFrom) * Math.sin(turn); // which hand is nearer to whoever looks
   return [...from(place, [x + near(0) + Math.cos(seenFrom) * .15, y, z + near(2) + Math.sin(seenFrom) * .15]), Math.sign(side)];
 }
@@ -133,7 +136,9 @@ export function moveAll(s, tick = 0, few = false) {
   }));
 }
 // Lets the animal in this seat do something now, see pets.js.
-export const play = (index, name, still) => sitting[index].who?.play?.(name, still);
+export const play = (index, ...what) => sitting[index].who?.play?.(...what);
+// The middle of the head of the animal in this seat.
+export const headAt = index => (sitting[index].who?.head ? headOf(sitting[index]).middle : null);
 export function breathe(beat) { burn(beat); moveAll(beat / 4, beat); }
 // What everyone looks like now, to tell whether a new picture would differ.
 export const posture = () => sitting.map(({ who }) => {

@@ -19,12 +19,16 @@ function turnsOf(kind, slot, asleep) {
   let asked = null;
   return {
     // Something to do now. still: nobody moves on this device, so it stays in the middle of it until play('').
-    play(name, still = false) { asked = name ? { name, still } : null; },
+    // touch: a finger strokes it until the next play(): { x, y } from -1 to 1 to the right of and above the middle of
+    // its head, back: true on its back. from: seconds into it to begin at.
+    play(name, still = false, touch = null, from = 0) { asked = name ? { name, still, touch, from } : null; },
+    touch: () => asked?.touch,
     at(s, few) {
       if (asked) {
         if (asked.still) return [asked.name, 1.2];
-        asked.start ??= s;
+        asked.start ??= s - asked.from;
         const into = s - asked.start;
+        if (asked.touch) return ['happy', into];
         if (into >= 0 && into < SECONDS[asked.name]) return [asked.name, into];
         asked = null;
       }
@@ -81,10 +85,10 @@ export function lively(kind, slot, asleep, { to, head, eyes, ears = [], mouth, l
   function move({ s = 0, few = false, you = 0 } = {}) {
     let quick = 0;
     const moving = () => { quick = 2; }, [act, into] = turns.at(s, few), during = name => (act === name ? into : -1);
-    const yawn = act === 'yawn' ? hold(into, .2, 2.1, moving) : 0, happy = act === 'happy', blink = !asleep && blinks(s, slot);
-    const nuzzle = happy ? hold(into, 0, 2.1, moving) : 0, tilt = act === 'look' ? hold(into, 2, 3.6, moving) : 0;
+    const yawn = act === 'yawn' ? hold(into, .2, 2.1, moving) : 0, happy = act === 'happy', touch = turns.touch(), blink = !asleep && blinks(s, slot);
+    const nuzzle = touch ? Math.min(1, into * 5) : happy ? hold(into, 0, 2.1, moving) : 0, tilt = act === 'look' ? hold(into, 2, 3.6, moving) : 0;
     if (blink || happy || act === 'ear') moving();
-    const { lean = 0, shut = false, sway = 0 } = extra({ act, into, during, yawn, happy, s, moving }) ?? {};
+    const { lean = 0, shut = false, sway = 0 } = extra({ act, into, during, yawn, happy, touch, s, moving }) ?? {};
 
     head.position.y = high - (Math.sin(s * TURN / 6) > 0 ? 0 : PIXEL * .99);
     let turn = ahead;
@@ -93,13 +97,17 @@ export function lively(kind, slot, asleep, { to, head, eyes, ears = [], mouth, l
       turn += (away - ahead) * hold(into, 0, 1.1, moving) + (seen - ahead) * hold(into, 1.1, 4.2, moving);
     } else if (!asleep && Math.abs(you) < BEHIND) turn += (within(you, 1) - ahead) * nuzzle;
     head.rotation.set(-back * yawn - lean, turn, side * (.16 * tilt + (asleep ? .05 : .13) * nuzzle));
+    if (touch) { // leans into the hand, and lifts its chin when the hand is under it
+      head.rotation.z = -Math.round(touch.x * 2) * .13 * (asleep ? .4 : 1);
+      if (!asleep) head.rotation.x -= touch.back ? 0 : Math.round(Math.max(-1, Math.min(1, -touch.y * 1.4)) * 2) * .11;
+    }
     for (const { ear, s, turn, far = .45 } of ears) ear.rotation.z = turn - (s > 0 && act === 'ear' ? far * flick(into) : 0) - s * (.2 * yawn + .15 * nuzzle);
     if (mouth) {
       mouth.visible = yawn > .15;
       mouth.scale.y = Math.max(.2, yawn);
     }
     if (loose) {
-      loose.rotation.z = sway || (low && (swing(during('look') - 1.2, .2) || swing(during('ear') - .1, .16) || swing(during('yawn') - 2.2, .22))) || swing(during('happy') - .1, low ? .24 : .1);
+      loose.rotation.z = sway || (low && (swing(during('look') - 1.2, .2) || swing(during('ear') - .1, .16) || swing(during('yawn') - 2.2, .22))) || swing((touch ? into % 2.2 : during('happy')) - .1, low ? .24 : .1);
       loose.position.x = -loose.rotation.z * low; // rolls around its lowest point
       if (loose.rotation.z) moving();
     }
@@ -108,7 +116,7 @@ export function lively(kind, slot, asleep, { to, head, eyes, ears = [], mouth, l
     eyes.happy.visible = smiles;
     eyes.shut.visible = (closed || happy) && !smiles;
     eyes.open.visible = !closed && !happy;
-    heart(during('happy'), you, [x, high + .1, z]);
+    heart(touch ? -1 : during('happy'), you, [x, high + .1, z]);
     return quick;
   }
   return { move, play: turns.play };

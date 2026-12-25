@@ -36,6 +36,8 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let live = null, pictures = false; // neither: still loading
   let now = null; // what app.js last told us: { time, lampOn, seats }
   let angle = DIAGONAL, spin = 0, ease = null, drag = null, dragged = false;
+  const strokes = [null, null]; // { x, y, back } while a finger is on the animal in that seat
+  let closer = { seat: 0, from: 0, to: 0, start: 0 }, seen = null; // looking closely at an animal; how the last picture was taken
   const feelings = [{ until: 0 }, { until: 0 }]; // { gesture, mood, until }
   let walking = false, strolled = 0;
   const did = [null, null];
@@ -49,7 +51,14 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const around = () => (pictures || inMini() || settings.dressing == null || !now ? null : spotFor(settings.dressing, now.seats[settings.dressing]));
   const stepped = () => settings.mode === 'step' || pictures;
   const stop = () => stepped() ? Math.round((angle - DIAGONAL) / STEP) * STEP + DIAGONAL : angle;
-  const moving = () => Boolean(drag || ease) || Math.abs(spin) > .0004;
+  const CLOSER = 380, comes = () => (view().performance.now() - closer.start) / CLOSER; // milliseconds
+  const closeness = () => { const k = idles() ? Math.min(1, Math.max(0, comes())) : 1; return closer.from + (closer.to - closer.from) * (1 - (1 - k) ** 3); };
+  function lookCloser(seat, to) {
+    if (closer.to === to && (closer.seat === seat || !to)) return;
+    closer = { seat: to ? seat : closer.seat, from: closeness(), to, start: view().performance.now() };
+    refresh();
+  }
+  const moving = () => Boolean(drag || ease) || idles() && closer.from !== closer.to && comes() < 1.1 || Math.abs(spin) > .0004;
   const idles = () => live && !pictures && settings.motion !== 'off' && !still.matches; // people move
   const burns = () => live && !pictures && settings.fire === 'on' && !still.matches;
   const plain = () => settings.detail === 'standard';
@@ -121,8 +130,16 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     let enlarge = Math.max(.5, Math.min(W / FULL.width, H / FULL.height));
     if (around()) enlarge *= Math.min(2.2, H / 95 / enlarge); // about 95 pixels hold one person
     if (enlarge > 1 && enlarge % 1 < .12) enlarge = Math.floor(enlarge);
+    // Closer to the animal: it stays where it is on the screen, so it does not slip away from under a finger.
+    const k = around() || pictures ? 0 : closeness();
+    let spot = around();
+    if (k) {
+      const usual = camera(a, near()), zoom = usual.zoom + (1.6 - usual.zoom) * k, grow = 1 + .7 * k, at = live.headAt(closer.seat) ?? spots[spotFor(closer.seat)].at;
+      spot = { zoom, target: usual.target.map((v, i) => at[i] + (v - at[i]) * usual.zoom / zoom / grow) };
+      enlarge *= grow;
+    }
     if (pictures) { if (!drawPictures(a, enlarge)) return false; } else {
-      live.draw({ angle: a, near: near(), around: around(), width: W / enlarge, height: H / enlarge, rough: rough || plain(), shadows });
+      live.draw({ angle: a, near: near(), around: spot, width: W / enlarge, height: H / enlarge, rough: rough || plain(), shadows });
       fit(live.canvas.width, live.canvas.height, enlarge);
       ink.clearRect(0, 0, picture.width, picture.height);
       ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);
@@ -133,7 +150,9 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       ink.fillRect(0, 0, picture.width, picture.height);
       ink.globalCompositeOperation = 'source-over';
     }
-    const size = enlarge / dpr, looking = camera(a, near(), around());
+    const size = enlarge / dpr, looking = camera(a, near(), spot);
+    seen = { looking, size };
+    wrap.toggleAttribute('data-close', k > 0);
     tops.forEach((top, i) => {
       const [x, y] = project(looking, overHead(pictures || now.seats[i].cat ? spots[spotFor(i)] : walkers[i].now(Date.now()).where, now.seats[i])); // stored pictures only show the usual spot
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
@@ -367,6 +386,27 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       refresh();
       return true;
     },
+    // A finger at (x, y) on the page strokes the animal in this seat; without a point it lets go. Gives back where it is: 'head', 'back' or null.
+    stroke(index, x, y) {
+      if (!live || !seen) return null;
+      if (x === undefined || !now.seats[index].cat) {
+        if (strokes[index]) live.play(index, idles() ? 'look' : '', false, null, 1.1); // and now it looks at you
+        strokes[index] = null;
+        refresh();
+        return null;
+      }
+      const head = live.headAt(index), { looking, size } = seen, box = wrap.getBoundingClientRect(), [hx, hy] = project(looking, head);
+      const dx = ((x - box.left - box.width / 2) / size - hx) / looking.unit, dy = ((box.top + box.height / 2 - y) / size - hy) / looking.unit;
+      const back = Math.hypot(dx, dy) > .85;
+      const touch = strokes[index] ?? {}, fresh = !strokes[index];
+      Object.assign(touch, { x: Math.max(-1, Math.min(1, dx * 1.8)), y: Math.max(-1, Math.min(1, dy * 1.8)), back });
+      strokes[index] = touch;
+      if (fresh) { live.play(index, 'happy', false, idles() ? touch : null); nextBeat = 0; }
+      if (fresh || !idles()) refresh();
+      return back ? 'back' : 'head';
+    },
+    // Looks closely at the animal in this seat, or not any more.
+    closer(index, on) { if (live && !pictures && !inMini()) lookCloser(index, on ? 1 : 0); },
     // Someone goes somewhere because it was tapped. Each gives back how many milliseconds until it happens,
     // or null where people do not move or cannot do it now.
     warm(index) {

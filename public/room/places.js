@@ -82,12 +82,13 @@ export const FULL = { width: 232, height: 226 }; // the whole room at any angle 
 export const SHEET = { width: 244, height: 236, across: 8, angles: 40 }; // one stored picture
 
 // near: closer to the two people. around: closer, with this spot or this [x, height, y] in the middle.
+// around: a spot, a point, or { target, zoom } on the way to a closer look.
 export function camera(angle, near, around) {
-  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), at = Array.isArray(around) ? around : around && spots[around].at;
+  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), at = Array.isArray(around) ? around : around?.target ?? (around && spots[around].at), zoom = around?.zoom ?? (near || around ? 1.6 : 1);
   return {
-    target: at ? [at[0], Array.isArray(around) ? at[1] : 2.05, at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
-    zoom: near || around ? 1.6 : 1,
-    unit: UNIT * (near || around ? 1.6 : 1),
+    target: at ? [at[0], typeof around === 'string' ? 2.05 : at[1], at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
+    zoom,
+    unit: UNIT * zoom,
     toward: [c / l, Math.SQRT1_2 / l, s / l],
     right: [s, 0, -c],
     up: [-c * Math.SQRT1_2 / l, 1 / l, -s * Math.SQRT1_2 / l],
