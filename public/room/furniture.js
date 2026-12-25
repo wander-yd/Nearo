@@ -142,7 +142,7 @@ onWall(4, () => {
 });
 
 // ---- fireplace
-let flames;
+export let flames;
 byFire(() => {
   box(0, 1, 0, 1.5, .6, 2.6, '#94806f');
   box(0, 3.6, 0, 1.5, .6, 2.6, '#94806f');
@@ -312,7 +312,8 @@ for (const [i, [middle, colour, trim]] of [[3.94, '#4a4857', '#85839a'], [5.46, 
 // ---- where the plant stands, and what comes with a season. Only one season is ever seen, so they share their
 // object names. Each stays apart from the room, so they can be swapped.
 const bySeason = {}; // by the names in ../decor.js: what is seen then. The plant belongs to no season.
-const shows = (season, at) => { const g = group(scene, at); (bySeason[season] ??= []).push(g); return g; };
+export const plant = group(scene); // whatever stands in the plant's corner
+const shows = (season, at) => { const g = group(at === corner ? plant : scene, at); (bySeason[season] ??= []).push(g); return g; };
 const corner = [plan.plant.at[0], 0, plan.plant.at[1]], mantel = plan.fire - 2.6;
 {
   const to = shows('none', corner);

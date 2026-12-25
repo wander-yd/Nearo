@@ -139,7 +139,7 @@ test('the page in a browser follows the desktop', async () => {
   const desk = await enter(path, id, true);
   await desk.wait('eating', m => m.me?.status === 'eat');
   desk.say(state('laptop'));
-  await until(user, 'the status from the desktop', () => document.querySelector('[data-status=laptop]').getAttribute('aria-pressed') === 'true');
+  await until(user, 'the status from the desktop', () => document.getElementById('now-label').textContent === '用电脑');
   desk.say(state('laptop', Date.now() + 25 * 60_000));
   await until(user, 'the timer from the desktop', () => document.getElementById('stage').dataset.state === 'focus');
   await user.reload();
@@ -220,4 +220,22 @@ test('the switch for the floating room is there only in an app that can do it', 
   }
   assert.deepEqual(await inApp.evaluate(() => said), ['ask', 'on a-token', 'off']);
   await inApp.context().close();
+});
+
+test('a page hands its sounds to the desktop, which says when it plays them', async () => {
+  const path = roomPath(), me = hex32();
+  const page = await enter(path, me), desk = await enter(path, me, true);
+  await page.wait('the desktop', m => m.desk === true);
+  page.say({ sounds: { music: 'lofi-b', room: [{ file: 'rain-soft', level: .5 }, { file: 'ear-cat-purr', level: 1 }, { file: '../secret', level: 1 }, { file: 'fire-soft', level: 9 }], playing: { music: true } } });
+  const { sounds } = await desk.wait('the sounds', m => m.type === 'sounds');
+  assert.deepEqual(sounds, {
+    music: { song: 'lofi-b', loop: 28.23528 },
+    room: [{ song: 'rain-soft', level: .5, loop: 56, gap: 0 }, { song: 'ear-cat-purr', level: 1, loop: 0, gap: .4 }],
+    playing: { music: true, room: false },
+  });
+  desk.say({ sounds: { took: 'music' } });
+  assert.equal((await page.wait('that it stops', m => m.type === 'took')).part, 'music');
+  page.say({ sounds: { music: 'own:abc', room: 'none' } });
+  assert.deepEqual((await desk.wait('nothing it can play', m => m.type === 'sounds' && !m.sounds.music)).sounds.room, []);
+  desk.ws.close(); page.ws.close();
 });

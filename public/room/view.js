@@ -1,11 +1,11 @@
 // Draws the live 3D room as pixels: people, camera, light and faces. room.js decides when.
 import { T, scene, material, group, discard, giveBack } from './shapes.js';
-import { flicker, front, furnish, light, outdoor, pot, radioModels } from './furniture.js';
+import { flicker, front, furnish, light, outdoor, plant, pot, radioModels } from './furniture.js';
 import { person, onFeet } from './people.js';
 import { animals } from './animals.js';
 export { setClock } from './clock.js';
 import { Pixels, patch, FACE } from './pixels.js';
-import { atDesk, camera, facing as faceOf, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TAU, TILE } from './places.js';
+import { atDesk, camera, facing as faceOf, overHead, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TAU, TILE } from './places.js';
 
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
 // showing it never depends on how a phone combines 3D canvases with the page.
@@ -33,7 +33,7 @@ const paint = pixels.paint.uniforms, view3 = new T.OrthographicCamera(-1, 1, 1, 
 // ---- who sits where
 // Someone standing right at the fire would darken half the room, so the fire's light goes past them.
 const seeThrough = new T.MeshDistanceMaterial({ colorWrite: false, depthWrite: false });
-const sitting = seats.map((seat, i) => ({ spot: group(scene), at: spots[spotFor(i)].at, key: '', who: null }));
+const sitting = seats.map((seat, i) => ({ spot: Object.assign(group(scene), { userData: { person: true } }), at: spots[spotFor(i)].at, key: '', who: null }));
 
 // who: { look, pose } for a person, { cat: one of the animals in animals.js, asleep, plans, style } for an animal, or null for an empty chair.
 // where: { at, turn, phase, rise } while they are on their way, else their usual spot for that pose.
@@ -51,6 +51,7 @@ export function seat(index, who, where, blend = false) {
   const before = place.who;
   if (place.who) { discard(place.who.root); giveBack('p' + index); giveBack('c' + index); }
   place.key = key;
+  place.is = who;
   place.pose = who?.pose;
   place.who = !who ? null : who.cat ? animals[who.cat](index, who.asleep, who.plans, who.style) : person(index, who.look, who.pose, { ...who, atDesk: atDesk(name) });
   if (place.who) {
@@ -68,9 +69,11 @@ export function seat(index, who, where, blend = false) {
 }
 
 // The pot hangs over the fire while someone cooks.
-export const showPot = on => { pot.visible = on; };
+export const showPot = on => { pot.visible = on; yard?.yardPot(on); };
 // Someone's coat and shoes by the door.
 export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
+// Whether they put their umbrella up when it rains or snows in the yard.
+export const showUmbrella = (index, on) => { sitting[index].umbrella = on; };
 
 // The radio on the cabinet, one of `radios` in places.js.
 export const showRadio = chosen => { for (const [name, model] of Object.entries(radioModels)) model.visible = name === chosen; };
@@ -87,6 +90,18 @@ export function showDecor(decor) {
 export function burn(beat) {
   paint.beat.value = beat % 5040;
   flicker(beat);
+  yard?.fall(beat);
+}
+
+// The yard, once someone has been there.
+let yard = null, weather = 'clear';
+export async function showYard(on) {
+  if (on && !yard) {
+    yard = await import('./yard.js');
+    yard.yardWeather(weather);
+    yard.yardPot(pot.visible);
+  }
+  yard?.showYard(on);
 }
 // A point in the room, seen from someone's own root.
 function from(place, [x, y, z]) {
@@ -208,14 +223,14 @@ function snap(place, unit) {
   spot.position.addScaledVector(right, (Math.round(x) - x) / unit).addScaledVector(up, (Math.round(y) - y) / unit);
 }
 
-// ---- one picture. width and height are the space in room pixels.
+// ---- one picture. lift: see camera() in places.js. width and height are the space in room pixels.
 let level = 0, seenFrom = Math.PI / 4;
-export function draw({ angle, near, around, width, height, rough = false, shadows = true }) {
-  const most = near || around ? [420, 320] : [SHEET.width, SHEET.height]; // no more than the room needs: every pixel costs work and memory
+export function draw({ angle, near, around, lift, width, height, rough = false, shadows = true }) {
+  const most = near || around ? [420, 320] : [SHEET.width, SHEET.height + 36]; // no more than the room needs: every pixel costs work and memory
   const w = Math.max(2, Math.min(most[0], Math.floor(width))), h = Math.max(2, Math.min(most[1], Math.floor(height)));
   pixels.resize(w, h);
   seenFrom = angle;
-  const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around);
+  const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around, lift);
   toward.set(...t); right.set(...r); up.set(...u);
   view3.position.set(...target).addScaledVector(toward, 34.6);
   view3.lookAt(...target);
@@ -227,6 +242,10 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   const shown = v => Number(v > .05), c = Math.cos(angle), s = Math.sin(angle);
   walls.value.set(shown(c), shown(s), shown(-c), shown(-s));
   front.position.set(5 + 7.6 * Math.cos(angle + .2), 5.5, 5 + 7.6 * Math.sin(angle + .2));
+  if (yard) sitting.forEach((place, i) => {
+    const { who, is } = place;
+    yard.shelter(i, place.spot, who && place.umbrella !== false ? overHead({ at: [0, 0, 0], turn: 0 }, is)[1] - (is.cat ? -.15 : .35) : 0, place, who?.root.position.z ?? 0, !place.name || is?.cat);
+  });
   sitting.forEach(place => snap(place, unit));
   scene.updateMatrixWorld(true);
   sitting.forEach((place, i) => stampFace(i, w, h, zoom));
@@ -241,6 +260,8 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
 // It borrows the first seat, the light and the canvas: the caller puts the room back.
 export const PORTRAIT = 150;
 export function portrait(who) {
+  const out = yard?.isOutside();
+  if (out) yard.showYard(false);
   const others = scene.children.filter(o => !o.isLight && o !== sitting[0].spot && o.visible);
   const spot = spotFor(0, who);
   seat(0, who);
@@ -249,6 +270,7 @@ export function portrait(who) {
   for (const o of others) o.visible = false;
   draw({ angle: Math.PI / 2 - spots[spot].turn + .35, around: spot, width: PORTRAIT, height: PORTRAIT });
   for (const o of others) o.visible = true;
+  if (out) yard.showYard(true);
   const picture = Object.assign(document.createElement('canvas'), { width: PORTRAIT, height: PORTRAIT });
   picture.getContext('2d').drawImage(canvas, 0, 0);
   return picture;
@@ -258,14 +280,20 @@ export function portrait(who) {
 // have to be set again afterwards.
 export function tile(look, name) {
   const { pose, mood, gesture, from, time = 'day', middle: [x, height, y] = [0, 1.85, 0] } = tiles[name], spot = spotFor(0, { pose });
+  const before = weather, out = yard?.isOutside();
+  if (out) yard.showYard(false); // these always show the cabin
   setLight(time, true);
   setWeather('clear');
   showPot(pose === 'cook');
+  const leaves = plant.visible;
+  if (spot.startsWith('fit')) plant.visible = false; // it stands in front of them
   seat(1, null);
   showOutdoor(0, pose !== 'out');
   seat(0, { look, pose, mood, gesture, stands: spots[spot].standing ?? false });
-  sitting[0].who?.move({ s: { eat: 1, gym: 1.1 }[pose] ?? 0 }); // open eyes, not halfway through a blink; noodles and dumbbells up
+  sitting[0].who?.move({ s: { eat: 1, gym: 1.1, clean: 8 }[pose] ?? 0, phase: .25 }); // open eyes, not halfway through a blink; noodles and dumbbells up
   draw({ angle: from ?? faceOf(spot), around: [spots[spot].at[0] + x, height, spots[spot].at[2] + y], ...TILE });
+  plant.visible = leaves;
+  if (out) { yard.showYard(true); setWeather(before); }
   const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), ink = copy.getContext('2d');
   ink.imageSmoothingEnabled = false;
   ink.drawImage(canvas, 0, 0, copy.width, copy.height);
@@ -279,7 +307,11 @@ export function setLight(time, lampOn) {
 }
 
 // 'clear', 'rain' or 'snow', as seen through the window
-export const setWeather = weather => { paint.weather.value = Math.max(0, ['clear', 'rain', 'snow'].indexOf(weather)); };
+export const setWeather = now => {
+  if (now !== weather) yard?.yardWeather(now);
+  weather = now;
+  paint.weather.value = Math.max(0, ['clear', 'rain', 'snow'].indexOf(now));
+};
 
 // ---- finds a way of drawing that really shows a picture on this device:
 // 0 everything, 1 without cast shadows, 2 plain passes. False when none does.
