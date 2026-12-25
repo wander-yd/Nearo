@@ -2,13 +2,19 @@
 // Screenshots go to test-output/ for a person to look at; they are not compared.
 // npm test runs this file by itself after the others: drawing 3D without a graphics chip
 // keeps every processor core busy, and next to other browsers it runs out of time.
-import { after, afterEach, before, test } from 'node:test';
+// GitHub shares the tests out over several computers: SCENE_SHARE=2/4 runs every fourth one, from the second on.
+import { after, afterEach, before, test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
 import { groupOf, closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startFocus, startServer, until } from './helpers.js';
+
+const [share, shares] = (process.env.SCENE_SHARE || '1/1').split('/').map(Number);
+assert.ok(share >= 1 && share <= shares, 'SCENE_SHARE is like 2/4');
+let counted = 0;
+const test = (...test) => { if (counted++ % shares === share - 1) nodeTest(...test); };
 
 let server, plain, withGl;
 

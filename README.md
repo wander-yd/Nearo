@@ -121,4 +121,4 @@ npm test
 
 账号相关的测试需要 Postgres。设置 `TEST_DATABASE_URL`（例如 `postgres://postgres@localhost:5432/postgres`）才会执行；没有设置时会显示为已跳过。测试会在这个数据库里建表并写入测试资料，请不要使用正式环境的数据库。
 
-GitHub Actions 会在每次 push 到 main 和每个 PR 上运行全部测试，并附带一个临时的 Postgres。
+GitHub Actions 会在每次 push 到 main 和每个 PR 上运行全部测试，并附带一个临时的 Postgres。为了快一点，测试分在五台电脑上同时跑：一台跑 `npm run test:pages`，四台分着跑 `npm run test:room`（`SCENE_SHARE=2/4` 是四份里的第二份）。`test` 要全部通过才算通过。
