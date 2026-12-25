@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
-import { launch, newUser, openPanel, output, panelStill, roomReady, sleep, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, output, panelStill, roomReady, sleep, startFocus, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run friends tests';
@@ -105,7 +105,7 @@ test('both have to agree, the list is each person\'s own, and strangers learn no
   await when(() => at.other(2).tie === 'friend' && guest.other(0).tie === 'friend');
   await when(() => at.heard.some(message => message.type === 'friend' && message.name === '阿哲') && guest.heard.some(message => message.name === '小安'));
   assert.deepEqual([await names(a), await names(b), await names(token)], [['阿哲'], [], ['小安']]);
-  const { friends: [{ id }] } = await call('GET', '/api/friends', a), told = JSON.stringify([at.news, partner.news, guest.news, at.heard, guest.heard]);
+  const { friends: [{ id }] } = await call('GET', '/api/friends', a), told = JSON.stringify([at.news.people, partner.news, guest.news, at.heard, guest.heard]);
   for (const secret of [id, token, a]) assert.ok(!told.includes(secret), 'neither account nor token goes around');
   assert.equal((await call('GET', '/api/friends')).status, 401);
 
@@ -197,6 +197,138 @@ test('twenty friends at most, and friends move along when a device joins another
   assert.deepEqual([await names(laptop.token), await names(laptop.token, 'blocked')], [['甲'], ['乙']]);
   assert.deepEqual([await names(x.token), await names(y.token), await names(z.token, 'blocked')], [['电脑'], [], ['电脑']]);
   assert.equal(await db.befriend(phone.id, z.id), 'no', 'nobody befriends an account that is gone');
+});
+
+// A friend's own Nearo, open at home.
+async function atHome(token) {
+  const { home } = await call('GET', '/api/pairing', token), ws = new WebSocket(server.url.replace('http', 'ws') + '/r/' + home + '?id=' + hex32(), ['nearo', token]);
+  const page = { ws, news: null };
+  ws.on('message', bytes => { const message = JSON.parse(bytes); if (message.type === 'presence') page.news = message; });
+  await when(() => page.news);
+  return page;
+}
+const come = (key, token, name = '阿哲') => open(['nearo-cafe', key], page => page.say({ knock: { name, look: 0, ...(token && { token }) } }));
+
+test('an invited friend walks in, and an invitation is good for nobody else', { skip }, async () => {
+  const { a, b } = await couple(), at = await host(a), token = await person('阿哲'), stranger = await person('谁');
+  await call('PUT', '/api/me/look', token, { hair: 'bun', shirt: 3, outfits: [] });
+  const first = await letIn(at, '阿哲', token);
+  await makeFriends(at, first, token);
+  const { friends: [{ id }] } = await call('GET', '/api/friends', a);
+  first.say({ invite: id }); // only the two from the home can
+  at.say({ invite: id }); // is here already
+  await sleep(100);
+  assert.deepEqual(at.news.pals, { invited: [], here: [id] });
+  assert.equal(first.news.pals, undefined);
+  first.say({ leave: true });
+  await when(() => at.news.people.length === 1);
+
+  const friend = await atHome(token), other = await atHome(stranger), partner = await host(b);
+  assert.deepEqual(friend.news.invites, []);
+  partner.say({ invite: id });
+  at.say({ invite: 'nobody' });
+  await sleep(100);
+  assert.deepEqual([friend.news.invites, partner.news.pals], [[], { invited: [], here: [] }], 'not a friend of theirs');
+  at.say({ invite: id });
+  await when(() => friend.news.invites.length);
+  assert.equal(friend.news.invites[0].name, '小安');
+  assert.deepEqual(other.news.invites, []);
+  assert.deepEqual([at.news.pals.invited, partner.news.pals.invited], [[id], []]);
+  const { key } = friend.news.invites[0];
+  for (const [theirs, why] of [[stranger, 'someone else'], ['', 'no account'], ['x'.repeat(43), 'a made-up account']]) {
+    const page = come(key, theirs);
+    await when(() => page.closed);
+    assert.equal(page.closed, 4008, why);
+  }
+  const inside = come(key, token);
+  await when(() => inside.news);
+  await when(() => at.other(2));
+  assert.deepEqual([at.other(2).name, at.other(2).tie, at.news.waiting.length], ['阿哲', 'friend', 0]);
+  assert.equal(at.other(2).look.hair, 'bun', 'their own look, not a ready-made one');
+  await when(() => friend.news.invites.length === 0);
+  const twice = come(key, token);
+  await when(() => twice.closed);
+  assert.equal(twice.closed, 4008, 'once');
+  inside.say({ leave: true });
+  await when(() => at.news.people.length === 2);
+
+  // It ends when they are no friends any more, when the one who asked leaves, and when nobody is there to open.
+  const ask = async () => { at.say({ invite: id }); await when(() => friend.news.invites.length); return friend.news.invites[0].key; };
+  const old = await ask();
+  assert.notEqual(old, key);
+  partner.say({ recode: true });
+  await sleep(100);
+  assert.equal(friend.news.invites.length, 1, 'a new code is for those who come with one');
+  at.say({ leave: true });
+  await when(() => friend.news.invites.length === 0);
+  const again = await host(a);
+  again.say({ invite: id });
+  await when(() => friend.news.invites.length);
+  await call('DELETE', '/api/friends/' + id, a);
+  await when(() => friend.news.invites.length === 0);
+  const late = come(old, token);
+  await when(() => late.closed);
+  assert.equal(late.closed, 4008);
+  assert.ok(!JSON.stringify(friend.news).includes(id));
+  for (const page of [again, partner]) page.say({ leave: true });
+  for (const page of [friend, other]) page.ws.close();
+});
+
+test('one tap at the café, one tap at home', { skip }, async () => {
+  const { a } = await couple(), at = await host(a), token = await person('阿哲');
+  const first = await letIn(at, '阿哲', token);
+  await makeFriends(at, first, token);
+  first.say({ leave: true });
+  at.say({ leave: true });
+  await when(() => at.closed);
+  const home = async (token, name) => {
+    const page = await newUser(browser, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    await page.goto(server.url + '/pair');
+    await page.evaluate(([token, name]) => { localStorage.setItem('body-doubling:token', token); localStorage.setItem('body-doubling:alone-told', '1'); localStorage.setItem('body-doubling:name', name); }, [token, name]);
+    await page.goto(server.url + '/');
+    await page.waitForURL(/\/r\//);
+    await roomReady(page);
+    return page;
+  };
+  const [one, two] = await Promise.all([home(a, '小安'), home(token, '阿哲')]);
+  await startFocus(two);
+  await one.goto(server.url + '/cafe');
+  await one.click('#code');
+  await one.waitForSelector('#pals button');
+  await panelStill(one);
+  await one.screenshot({ path: join(output, 'invite-list.png') });
+  await one.click('#pals button');
+  await until(one, 'invited', () => document.querySelector('#pals button').disabled);
+  await one.screenshot({ path: join(output, 'invite-sent.png') });
+  await one.click('#invite-panel [data-close]');
+  await sleep(400);
+  assert.equal(await two.locator('.knock').count(), 0, 'a focus is not disturbed');
+  await two.click('#start');
+  await two.waitForSelector('.knock');
+  assert.equal(await two.textContent('.knock b'), '小安 在咖啡厅');
+  await two.screenshot({ path: join(output, 'invite-home.png') });
+  await two.click('.knock .yes');
+  await two.waitForURL(url => url.pathname === '/cafe');
+  await two.waitForSelector('.bar:visible');
+  assert.ok(await two.isHidden('#come'));
+  assert.equal(new URL(two.url()).hash, '');
+  await until(one, 'the friend', () => document.querySelector('.person[data-seat="2"] .bubble-name')?.textContent === '阿哲');
+  await two.reload();
+  await two.waitForSelector('.bar:visible');
+  await two.click('#home');
+  await two.waitForURL(/\/r\//);
+  await roomReady(two);
+  assert.equal(await two.locator('.knock').count(), 0);
+  // Not now: the card goes, and nobody hears of it.
+  await one.click('#code');
+  await one.waitForSelector('#pals button:not([disabled])');
+  await panelStill(one);
+  await one.click('#pals button');
+  await two.waitForSelector('.knock');
+  await two.click('.knock button:not(.yes)');
+  assert.equal(await two.locator('.knock').count(), 0);
+  assert.ok(await one.isDisabled('#pals button'));
+  for (const page of [one, two]) assert.deepEqual(page.errors, []);
 });
 
 test('becoming friends on two phones, and the list at home', { skip }, async () => {
