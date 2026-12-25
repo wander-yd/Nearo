@@ -1288,6 +1288,11 @@ function handSounds() {
   handed = now;
   ws.send(now);
 }
+// What the desktop program on this computer writes is in the same language.
+function tellLang() {
+  if (/Windows/.test(navigator.userAgent) && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ lang }));
+}
+langListeners.push(tellLang);
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -2446,6 +2451,7 @@ function connect() {
     films.connected();
     publish();
     tellAir();
+    tellLang();
     if (myShare) tellShare();
   });
   ws.addEventListener('message', event => {

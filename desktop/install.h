@@ -70,7 +70,7 @@ static bool settleIn() {
 }
 // From Windows' settings. The account and everything in it stay on the site.
 static void removeAll() {
-  if (!atHome() || MessageBoxW(nullptr, L"要從這台電腦移除 Nearo 嗎？", L"Nearo", MB_OKCANCEL | MB_TOPMOST | MB_SETFOREGROUND) != IDOK) return;
+  if (!atHome() || MessageBoxW(nullptr, T(L"要從這台電腦移除 Nearo 嗎？"), L"Nearo", MB_OKCANCEL | MB_TOPMOST | MB_SETFOREGROUND) != IDOK) return;
   if (HWND other = FindWindowW(L"NearoDesk", nullptr)) PostMessageW(other, WM_CLOSE, 0, 0);
   Sleep(3000);
   startWithWindows(false);
