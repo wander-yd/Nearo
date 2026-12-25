@@ -23,13 +23,6 @@
 :is(#code, .plus) { transition: opacity .2s; }
 #stage:not(.awake) :is(#code, .plus), #stage.sheeted :is(#code, .plus) { opacity: 0; visibility: hidden; }
 #at-door { position: absolute; z-index: 2; right: 12px; top: 12px; width: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #ebc28b; color: #251b15; }
-#knocks { position: absolute; z-index: 5; left: 50%; top: 72px; transform: translateX(-50%); display: grid; gap: 8px; width: max-content; max-width: calc(100% - 24px); }
-.knock { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; border-radius: 18px; background: #fffaf0; color: #3a2730; font-weight: 700; box-shadow: 0 6px 18px #0007; }
-.knock img { width: 48px; height: 48px; border-radius: 12px; background: #e9d9bd; image-rendering: pixelated; }
-.knock > .i { flex: none; width: 28px; height: 28px; margin: 10px; color: #7a5a3a; }
-.knock b { flex: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.knock button { flex: none; width: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #e9d9bd; color: #3a2730; }
-.knock .yes { background: #7a9440; color: #fff; }
 .code-row { display: flex; align-items: center; justify-content: center; gap: 8px; }
 #invite-panel #invite-code { margin: 0; font-size: 2.3rem; }
 #tie[hidden], #tie [hidden] { display: none; }
@@ -38,10 +31,12 @@
 #tie-main:disabled { background: #3a3027; color: #c9b8a7; opacity: 1; }
 .tie-more { display: flex; justify-content: center; gap: 10px; margin-top: 10px; }
 #copy { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; }
-#who { margin: 14px 0 0; padding: 0; list-style: none; border-radius: 18px; background: #3a3027; }
-#who li { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 4px 8px 4px 14px; }
-#who li + li { border-top: 1px solid #4b3e32; }
-#who b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.names { margin: 14px 0 0; padding: 0; list-style: none; border-radius: 18px; background: #3a3027; }
+.names li { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 4px 8px 4px 14px; }
+.names li + li { border-top: 1px solid #4b3e32; }
+#pals { margin: 0 0 14px; }
+#pals[hidden] { display: none; }
+.names b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sees { display: grid; gap: 8px; margin-top: 14px; }
 .sees div { display: flex; align-items: center; gap: 14px; font-size: .95rem; }
 .sees .i { color: #9fc98a; }

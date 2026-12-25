@@ -40,6 +40,8 @@ const sixDigits = text => /^\d{6}$/.exec(String(text ?? '').replace(/\D/g, ''))?
 const spaced = code => code.slice(0, 3) + ' ' + code.slice(3);
 // The code stands behind a # in the link, so it is not sent along when the page is loaded.
 const linked = sixDigits(location.hash);
+// Or a friend invited them: then the door is open already.
+const invitation = token && /^#([a-f0-9]{32})$/.exec(location.hash)?.[1];
 async function isOwn(code) {
   try {
     const response = await fetch('/api/cafe', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(8000) });
@@ -53,7 +55,11 @@ function keepPass(next) {
   pass = next;
   try { if (next) sessionStorage.setItem(passKey, next); else sessionStorage.removeItem(passKey); } catch {}
 }
-const guest = !token || !home || Boolean(pass) || Boolean(linked) && !await isOwn(linked);
+if (invitation) { // this tab may hold an older pass; a reload later goes by the new one
+  keepPass('');
+  history.replaceState(null, '', location.pathname);
+}
+const guest = Boolean(invitation) || !token || !home || Boolean(pass) || Boolean(linked) && !await isOwn(linked);
 
 const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 const clock = ms => {
@@ -308,7 +314,35 @@ const signed = (tag, icon, label, act, className = '') => {
   button.addEventListener('click', act);
   return button;
 };
-let drawnWho = '', drawnKnocks = '';
+let drawnWho = '', drawnKnocks = '', drawnPals = '';
+// Your own friends, to invite with one tap. mates says who is invited and who is here.
+let friends = [], mates = { invited: [], here: [] };
+async function readFriends() {
+  try {
+    const response = await fetch('/api/friends', { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(8000) });
+    if (response.ok) ({ friends } = await response.json());
+  } catch {} // the link is still there
+  render();
+}
+function drawPals() {
+  const list = friends.filter(({ id }) => !mates.here.includes(id)), full = people.filter(person => person.guest).length >= 2;
+  const next = JSON.stringify([list, mates.invited, full]);
+  if (next === drawnPals) return;
+  drawnPals = next;
+  byId('pals').hidden = !list.length;
+  byId('pals').replaceChildren(...list.map(({ id, name }) => {
+    const row = document.createElement('li'), who = document.createElement('b'), button = document.createElement('button'), asked = mates.invited.includes(id);
+    who.translate = false;
+    who.textContent = name || t('friend');
+    button.className = asked ? 'subtle' : 'primary';
+    button.textContent = t(asked ? 'cafeAsked' : 'cafeInvite');
+    button.ariaLabel = button.textContent + ' · ' + who.textContent;
+    button.disabled = asked || full;
+    button.addEventListener('click', () => { tell({ invite: id }); notify(t('cafeAskedNote')); });
+    row.append(who, button);
+    return row;
+  }));
+}
 // Cards for whoever knocks, and for whoever wants to be friends.
 function showCards(knocks, asks) {
   const full = people.filter(person => person.guest).length >= 2, next = JSON.stringify([knocks, asks, full]);
@@ -338,6 +372,7 @@ function showFriends(state) {
   byId('at-door').hidden = !waiting.length || show.length > 0;
   showCards(show, asks);
   if (openSheet?.id !== 'invite-panel') { drawnWho = ''; return; }
+  drawPals();
   const list = people.map(person => ({ ...person, does: doing(person.id === me ? { ...turn, status } : person, Date.now()).emoji }));
   const next = JSON.stringify([code, list.map(({ id, name, does }) => [id, name, does])]);
   if (next === drawnWho) return;
@@ -444,7 +479,7 @@ function showSheet(name, from) {
   stage.classList.add('sheeted');
   if (from.hasAttribute('aria-controls')) from.setAttribute('aria-expanded', 'true');
   if (name === 'focus') focusPanel.open();
-  if (name === 'invite') render();
+  if (name === 'invite') { render(); readFriends(); }
   openSheet.focus({ preventScroll: true });
 }
 function closeSheet(refocus) {
@@ -575,7 +610,7 @@ function connect() {
       if (Number.isSafeInteger(message.now)) clockOff = message.now - Date.now();
       const first = !settled, knocked = new Set(waiting.map(one => one.id));
       const asked = new Set(people.filter(person => person.tie === 'asks').map(person => person.id));
-      ({ me, people, code = '', waiting = [] } = message);
+      ({ me, people, code = '', waiting = [], pals: mates = mates } = message);
       // Their name follows a moment after them.
       const came = others().filter(person => person.name && !greeted.has(person.id)), news = settled && came[0];
       greeted = new Set(others().filter(person => person.name).map(person => person.id));
@@ -619,7 +654,10 @@ function connect() {
 document.addEventListener('visibilitychange', () => { publish(); render(); });
 setInterval(() => fetch('/api/ping', { cache: 'no-store' }).catch(() => {}), 10 * 60_000); // free hosting sleeps without visits
 stir();
-if (guest && !pass) outside();
+if (invitation) {
+  stage.toggleAttribute('data-outside', true);
+  knocking = invitation;
+} else if (guest && !pass) outside();
 render();
 setInterval(render, 250);
-if (!guest || pass) connect();
+if (!guest || pass || invitation) connect();

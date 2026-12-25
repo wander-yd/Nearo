@@ -765,6 +765,7 @@ const cafes = createCafes({
   version, most: maxRooms, cleanName, send, db,
   moved: home => { if (rooms.has(home)) broadcast(rooms.get(home)); },
   atHome: (home, account) => [...rooms.get(home)?.values() ?? []].some(person => person.account === account && person.ws),
+  invited: account => { for (const room of rooms.values()) if ([...room.values()].some(person => person.account === account && person.ws)) broadcast(room); },
 });
 server.on('upgrade', async (request, socket, head) => {
   const url = URL.parse(request.url, 'http://localhost');
@@ -859,7 +860,7 @@ function broadcast(room) {
       mine: person.share ?? null, // your own shared song, with the title that was looked up
       left: friend || cafe?.friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
-    if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk) }); // so the page can call it up
+    if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk), invites: person.account ? cafes.invitesFor(person.account) : [] }); // so the page can call it up
     // The small rooms show what they chose on the page, so they also hear about themselves.
     for (const small of [person.desk, person.float]) if (small) send(small, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
   }

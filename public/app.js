@@ -1729,6 +1729,7 @@ function render() {
   if (join.hidden && canJoin) stir(); // a chance to join is worth showing the buttons for
   join.hidden = !canJoin;
   showCafe(!canJoin && undo.hidden);
+  showInvites(state === 'focus');
   if (canJoin) setText(byId('join-left'), friendLeft);
   focusPanel.keepUp(canJoin ? { name: friendName || t('friend'), end: friend.end } : null);
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
@@ -1748,6 +1749,31 @@ function render() {
 
 // ---- The café, on a page of its own (cafe/app.js). Only for two who are paired.
 const cafeRow = byId('cafe'), cafeGo = byId('cafe-go');
+// Friends who wait for you at theirs. During a focus nothing shows until it is over.
+const declined = new Set();
+let invites = [], shownInvites = '';
+function showInvites(focusing) {
+  const shown = focusing ? [] : invites.filter(({ key }) => !declined.has(key)), next = JSON.stringify([lang, shown]);
+  if (next === shownInvites) return;
+  if (shown.some(({ key }) => !shownInvites.includes(key))) { stir(); sounds.alert('came'); }
+  shownInvites = next;
+  byId('knocks').replaceChildren(...shown.map(({ key, name }) => {
+    const card = document.createElement('div'), who = document.createElement('b');
+    const button = (icon, label, act) => {
+      const el = Object.assign(document.createElement('button'), { ariaLabel: label, innerHTML: `<svg class="i" aria-hidden="true"><use href="#i-${icon}"/></svg>` });
+      el.addEventListener('click', act);
+      return el;
+    };
+    const from = cleanName(name) || t('friend');
+    card.className = 'knock';
+    card.innerHTML = '<svg class="i" aria-hidden="true"><use href="#i-cup"/></svg>';
+    who.textContent = t('friendInCafe', from);
+    const yes = button('check', t('cafeGo'), () => { noteDay(); location.href = '/cafe#' + key; });
+    yes.className = 'yes';
+    card.append(who, button('x', t('close'), () => { declined.add(key); showInvites(false); }), yes);
+    return card;
+  }));
+}
 function showCafe(room) {
   cafeRow.hidden = !(atHome && pairing?.pair);
   setText(byId('cafe-count'), cafe ? String(cafe.count) : '');
@@ -2447,6 +2473,7 @@ function connect() {
       hearAir(message.air);
       gone = message.left ?? null;
       cafe = message.cafe ?? null;
+      invites = message.invites ?? [];
       if (came) room.react(seat, 'surprised');
       if (came && stateOf(turn, Date.now()) !== 'focus') sounds.alert('came');
       render();
@@ -2945,7 +2972,7 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('button[data-object], .hit, #photo-new, #photo-view, #cam, #their')) return; // people, animals and things in the room answer at once, but a link that leaves Nearo waits
+  if (!asleep || event.target.closest('button[data-object], .hit, #photo-new, #photo-view, #cam, #their, #knocks')) return; // people, animals and things in the room answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);

@@ -29,7 +29,7 @@ function scene() {
   const person = (who, i) => {
     const does = poseOf(who.state, who, who);
     if (saver) does.free = false; // only one picture
-    if (duo) Object.assign(does, { free: false, pose: does.pose === 'cook' ? 'eat' : onFeet(does.pose) && does.pose !== 'read' ? 'sit' : does.pose }); // no floor, no fire, no door
+    if (duo) Object.assign(does, { free: false, pose: does.pose === 'cook' ? 'eat' : onFeet(does.pose) && !['read', 'bath'].includes(does.pose) ? 'sit' : does.pose }); // no floor, no fire, no door
     return { ...does, look: looks[i] };
   };
   return {
@@ -41,22 +41,29 @@ function scene() {
 }
 
 // "Only the two of you" share one thing to sit at, so that they stay small: the desk when everyone works there, else the sofa.
+// Whoever takes a bath has a tub of their own, and the other one an armchair beside it.
 const works = who => ['focus', 'laptop', 'code', 'nap'].includes(who?.pose);
-let table = false;
-desk.spot = (index, who) => who?.cat ? (table ? 'deskCat' : index ? 'sofaRight' : 'sofaLeft') : table ? null : index ? 'sofaRight' : 'sofaLeft';
+const bathes = who => who?.pose === 'bath';
+let table = false, tubs = false;
+desk.spot = (index, who) => tubs ? (bathes(who) ? null : 'chair') : who?.cat ? (table ? 'deskCat' : index ? 'sofaRight' : 'sofaLeft') : table ? null : index ? 'sofaRight' : 'sofaLeft';
 const size = { cabin: [232, 226], floor: [232, 226], duo: [146, 136] }[look];
 async function arrange(seats) {
   let [width, height] = size;
   if (!duo && desk.tilt === 50) height = 262; // the walls reach further up and down
   if (duo) {
-    table = seats.every(who => who.cat || works(who)) && seats.some(works); // an animal keeps close
-    const at = { desk: [5, 5.75], sofa: [5, 4.6] };
+    tubs = seats.some(bathes);
+    table = !tubs && seats.every(who => who.cat || works(who)) && seats.some(works); // an animal keeps close
+    const at = { desk: [5, 5.75], sofa: [5, 4.6], chair: [bathes(seats[0]) ? 6.3 : 3.7, 4.6] };
     if (room || view) {
       const { pieces } = await import('/room/furniture.js');
-      pieces.desk.visible = table; pieces.sofa.visible = !table;
+      pieces.desk.visible = table; pieces.sofa.visible = !table && !tubs; pieces.chair.visible = tubs && !seats.every(bathes);
       pieces.desk.position.set(at.desk[0] - 5, 0, at.desk[1] - 9.25);
       pieces.sofa.position.set(at.sofa[0] - 6.2, 0, at.sofa[1] - 1.28);
+      pieces.chair.rotation.y = -Math.PI / 2; // it faces the fire in the cabin
+      pieces.chair.position.set(at.chair[0] + 6.07, 0, at.chair[1] - 1.42);
     }
+    Object.assign(spots.chair, { at: [at.chair[0], 0, at.chair[1]], turn: 0 });
+    for (const [name, x] of [['fitLeft', -1.3], ['fitRight', 1.3]]) Object.assign(spots[name], { at: [5 + x, 0, 5], turn: 0 }); // where a bath is taken
     for (const [name, x] of [['deskLeft', -1.05], ['deskRight', 1.05], ['deskCat', seats[0].cat ? -1.05 : 1.05]]) spots[name].at = [at.desk[0] + x, spots[name].at[1], at.desk[1] - 1.35];
     for (const [name, x] of [['sofaLeft', -1.05], ['sofaRight', 1.05]]) spots[name].at = [at.sofa[0] + x, 0, at.sofa[1]];
   }
