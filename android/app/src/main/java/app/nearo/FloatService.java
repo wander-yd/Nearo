@@ -798,6 +798,7 @@ public class FloatService extends Service {
       .setSmallIcon(R.drawable.notification)
       .setContentTitle(who)
       .setContentIntent(open)
+      .setGroup("float") // or Android folds it up with the one of the music, buttons and all
       .setShowWhen(false)
       .setOngoing(true);
     if (through) button(notice, R.string.float_touch, TOUCH_AGAIN);

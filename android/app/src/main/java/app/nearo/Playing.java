@@ -104,6 +104,7 @@ public class Playing extends Service {
     Notification.Builder notice = new Notification.Builder(this, "playing")
       .setSmallIcon(R.drawable.float_note)
       .setContentTitle("Nearo")
+      .setGroup("playing") // not folded up with the floating room's
       .setContentText(getString(session == null ? R.string.playing_room : R.string.float_music))
       .setContentIntent(PendingIntent.getActivity(this, NOTICE, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
       .setVisibility(Notification.VISIBILITY_PUBLIC)

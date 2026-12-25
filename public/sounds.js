@@ -421,7 +421,8 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   function tellPhone() {
     const music = playing.music && Boolean(set.song) && set.song !== 'phone', room = playing.room && mix().on.length > 0;
     if (music || room) last = { music, room };
-    phone?.mine(music ? 'music' : room ? 'room' : last && set.song !== 'phone' ? 'paused' : 'off', button => {
+    const waits = last?.music && set.song && set.song !== 'phone' || last?.room && mix().on.length > 0;
+    phone?.mine(music ? 'music' : room ? 'room' : waits ? 'paused' : 'off', button => {
       if (button === 'next' || button === 'previous') {
         if (!set.song || set.song === 'phone') return;
         set.song = after(set.song, button === 'next' ? 1 : -1);
