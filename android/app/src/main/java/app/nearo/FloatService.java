@@ -92,7 +92,7 @@ public class FloatService extends Service {
   private String shown = "", painting, cannot; // the scene on the screen, the picture being drawn, the one that failed
   private int failures; // of that one, in a row
   private long again; // when to try it once more
-  private long renewed;
+  private long renewed, opened; // when the room was looked for, and when a tap opened Nearo
   private TextView bubble;
   private FloatCard card;
   private long cardClosed;
@@ -131,6 +131,10 @@ public class FloatService extends Service {
     if (room == null) begin();
     if (wish.equals(SHOW) || wish.equals(HIDE)) prefs.edit().putBoolean("inside", inside = wish.equals(HIDE)).apply();
     if (wish.equals(TOUCH_AGAIN)) { through = false; apply(); }
+    if (wish.equals(SHOW) && SystemClock.elapsedRealtime() - opened < 1000) { // just after unlocking, Android may send it straight back
+      opened = 0;
+      clock.postDelayed(this::comeForward, 700);
+    }
     if (wish.equals(WORDS)) closeCard();
     if (wish.equals(AWAY)) putAway();
     if (wish.equals(BACK)) bringBack();
@@ -379,8 +383,11 @@ public class FloatService extends Service {
 
   void openNearo() {
     closeCard();
-    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    opened = SystemClock.elapsedRealtime();
+    comeForward();
   }
+
+  private void comeForward() { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
 
   // ---- what is shown
   private class People implements FloatLink.Owner {
