@@ -31,7 +31,7 @@ const enter = async phone => {
   await page.click('#sound-tab-songs');
   return page;
 };
-const sent = page => page.evaluate(() => window.sent.filter(what => !/^(ask|rests)/.test(what)));
+const sent = page => page.evaluate(() => window.sent.filter(what => !/^(ask|rests|mine)/.test(what)));
 
 test('its music is stopped and skipped from here, and stops for breaks', async () => {
   const page = await enter(true), pause = '[data-part=music] [data-do=pause]';
@@ -56,6 +56,22 @@ test('its music is stopped and skipped from here, and stops for breaks', async (
   assert.equal(to - from, 5 * 60_000);
   await page.click('#start');
   await until(page, 'no more', () => window.sent.findLast(what => what.startsWith('rests')) === 'rests []');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the app hears what Nearo plays itself, and its buttons work', async () => {
+  const page = await enter(true), mine = what => until(page, what, what => window.sent.findLast(sent => sent.startsWith('mine')) === 'mine ' + what, what);
+  await mine('off');
+  await page.click('[data-part=music] [data-do=pause]');
+  await mine('music');
+  await page.evaluate(() => window.say('press pause')); // on the lock screen
+  await mine('paused');
+  await page.evaluate(() => window.say('press play'));
+  await mine('music');
+  const song = () => page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:sounds')).song), first = await song();
+  await page.evaluate(() => window.say('press next'));
+  assert.notEqual(await song(), first);
+  assert.deepEqual(await sent(page), []);
   assert.deepEqual(page.errors, []);
 });
 

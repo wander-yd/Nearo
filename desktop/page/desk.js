@@ -6,7 +6,7 @@
 //        "heads <x> <y> <x> <y>" just above both heads in room pixels, "picture <key> <base64>" for power saving
 //        (a PNG with the heads of all its sides written behind it), "ready"
 // A scene: { time, lampOn, decor, seats: [{ look, state, kind, emoji } (see poseOf in status.js) or { pet: true, mine, asleep, plans }] }. A look, and
-// mine (your animal, as pets.js keeps it), is null until someone picks one.
+// mine (your animal, as pets.js keeps it), is null until someone picks one. weather may be missing.
 import { camera, DIAGONAL, FULL, overHead, project, seats as usual, spotFor, spots, STEP } from '/room/places.js';
 import { cleanLook } from '/looks.js';
 import { cleanPet, styleOf } from '/pets.js';
@@ -20,7 +20,7 @@ const tell = text => (window.chrome?.webview ? window.chrome.webview.postMessage
 let asked = desk.scene, room = null, view = null;
 
 function scene() {
-  const now = new Date(), { time, lampOn, decor, seats } = JSON.parse(asked);
+  const now = new Date(), { time, weather, lampOn, decor, seats } = JSON.parse(asked);
   const looks = seats.map((who, i) => cleanLook(who.look) ?? usual[i].look);
   const animal = (who, i) => { // as the site picks it
     const pet = cleanPet(who.mine) ?? { animal: looks[1 - i].hair === 'long' ? 'capybara' : 'cat', styles: {} };
@@ -33,29 +33,27 @@ function scene() {
     return { ...does, look: looks[i] };
   };
   return {
-    time, lampOn, decor: cleanDecor(decor), weather: 'clear', clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5,
+    time, lampOn, decor: cleanDecor(decor), weather: ['rain', 'snow'].includes(weather) ? weather : 'clear', clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5,
     seats: seats.map((who, i) => who.pet
       ? animal(who, i)
       : person(who, i)),
   };
 }
 
-// "Only the two of you": the desk, the sofa, or both side by side.
+// "Only the two of you" share one thing to sit at, so that they stay small: the desk when everyone works there, else the sofa.
 const works = who => ['focus', 'laptop', 'code', 'nap'].includes(who?.pose);
-let working = [false, false];
-desk.spot = (index, who) => who?.cat ? (working[index] ? 'deskCat' : index ? 'sofaRight' : 'sofaLeft') : works(who) ? null : index ? 'sofaRight' : 'sofaLeft';
+let table = false;
+desk.spot = (index, who) => who?.cat ? (table ? 'deskCat' : index ? 'sofaRight' : 'sofaLeft') : table ? null : index ? 'sofaRight' : 'sofaLeft';
 const size = { cabin: [232, 226], floor: [232, 226], duo: [146, 136] }[look];
 async function arrange(seats) {
   let [width, height] = size;
   if (!duo && desk.tilt === 50) height = 262; // the walls reach further up and down
   if (duo) {
-    working = seats.map((who, i) => works(who.cat ? seats[1 - i] : who)); // an animal keeps close
-    const table = working.includes(true), sofa = working.includes(false), both = table && sofa;
-    if (both) { width = 240; height = 190; }
-    const at = { desk: [both ? 2.55 : 5, 5.75], sofa: [both ? 7.4 : 5, 4.6] };
+    table = seats.every(who => who.cat || works(who)) && seats.some(works); // an animal keeps close
+    const at = { desk: [5, 5.75], sofa: [5, 4.6] };
     if (room || view) {
       const { pieces } = await import('/room/furniture.js');
-      pieces.desk.visible = table; pieces.sofa.visible = sofa;
+      pieces.desk.visible = table; pieces.sofa.visible = !table;
       pieces.desk.position.set(at.desk[0] - 5, 0, at.desk[1] - 9.25);
       pieces.sofa.position.set(at.sofa[0] - 6.2, 0, at.sofa[1] - 1.28);
     }
@@ -105,7 +103,7 @@ async function drawAllSides() {
   if (!view.start()) throw new Error('no 3D: ' + view.report);
   const { width: w, height: h } = FULL, all = document.createElement('canvas'), ink = all.getContext('2d');
   all.width = w * ACROSS; all.height = h * ANGLES / ACROSS;
-  view.setLight(s.time, s.lampOn); view.setClock(s.clock); view.showDecor(s.decor);
+  view.setLight(s.time, s.lampOn); view.setWeather(s.weather); view.setClock(s.clock); view.showDecor(s.decor);
   s.seats.forEach((who, i) => { view.seat(i, who.pose === 'read' ? { ...who, stands: false } : who); view.showOutdoor(i, !duo && who.plans !== 'out' && who.pose !== 'out'); });
   view.showPot(!duo && s.seats.some(who => who.pose === 'cook'));
   view.breathe(0);
