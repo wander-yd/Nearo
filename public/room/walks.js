@@ -16,11 +16,12 @@ const points = {
   bySofa: [5.6, 3.1], byPetSofa: [6.3, 3.2], byChairSide: [3.3, 4.7], byPetChair: [3.3, 5.2], // next to whoever sits there
   hearth: [3.6, 2.9], middle: [3.6, 5.6], corner: [3.3, 6.65], byChair: [3.1, 6.1], passage: [3, 7.7],
   sofaLeft: [5.15, 2.9], sofaRight: [7.25, 2.9], side: [7.6, 4.4], sideFront: [7.4, 6.2],
-  deskLeft: [3.95, 6.75], deskRight: [6.05, 6.75], outLeft: [7.6, 5.9], outRight: [7.6, 7.6], fitLeft: [7.65, 7.25], fitRight: [8.3, 4.35],
+  doorLeft: [9.1, 7.35], doorRight: [9.1, 8.1], yardLeft: [2.95, .55], yardRight: [3.6, .55], // the way out, and where it leads
+  deskLeft: [3.95, 6.75], deskRight: [6.05, 6.75], outLeft: [7.6, 5.6], outRight: [7.6, 7.6], fitLeft: [7.65, 7.25], fitRight: [8.3, 4.35],
 };
 const ways = `fireLeft-hearth fireRight-hearth fireRight-middle hearth-table table-middle hearth-middle hearth-sofaLeft sofaLeft-sofaRight
   sofaRight-side side-outLeft outLeft-sideFront sideFront-outRight sideFront-fitLeft side-fitRight sideFront-deskRight deskRight-deskLeft deskLeft-corner corner-middle corner-byChair byChair-middle
-  byChair-passage passage-shelf sofaLeft-bySofa bySofa-sofaRight sofaLeft-byPetSofa byPetSofa-sofaRight middle-byChairSide middle-byPetChair`.split(/\s+/).map(way => way.split('-'));
+  outRight-doorLeft outRight-doorRight yardLeft-hearth yardRight-hearth byChair-passage passage-shelf sofaLeft-bySofa bySofa-sofaRight sofaLeft-byPetSofa byPetSofa-sofaRight middle-byChairSide middle-byPetChair`.split(/\s+/).map(way => way.split('-'));
 const front = { chair: 'byChair' }; // the point in front of a seat; the others have the seat's own name
 
 // Short visits for people who are just here. at: a point, turn: which way they face there.
@@ -159,6 +160,20 @@ export function createWalker(index) {
       if (!steps.length || !now(t).where || !steps.length) return t;
       start(t, [...leave(t, doorOf(spot), false, spots[spot].turn), ...arrive(spot)]);
       return t + lasts(steps);
+    },
+    // To the door, and waits there. late: begins that much later. Gives back how long it takes.
+    exit(goal, turn, t, late = 0) {
+      if (!spot) return 0;
+      const [x, y] = points[goal], here = now(t), way = leave(t, goal, false, turn).filter(step => step.ms > 1);
+      start(t, [{ ms: late, pose: here.pose, where: () => here.where }, ...way, { ms: 60_000, pose: 'walk', where: () => ({ at: [x, 0, y], turn, phase: 0 }) }]);
+      return late + lasts(way);
+    },
+    // In by the other door and on to their spot.
+    enter(from, turn, t, late = 0) {
+      if (!spot) return 0;
+      const [x, y] = points[from];
+      start(t, [{ ms: late, pose: 'walk', where: () => ({ at: [x, 0, y], turn, phase: 0 }) }, walk(route(points[from], [from], doorOf(spot)), false, turn, spots[spot].turn), ...arrive(spot)]);
+      return lasts(steps);
     },
     toast(t) { toasts = t; }, // raises a mug from where they sit
     where: () => spot,

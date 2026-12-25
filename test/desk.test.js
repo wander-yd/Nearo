@@ -139,7 +139,7 @@ test('the page in a browser follows the desktop', async () => {
   const desk = await enter(path, id, true);
   await desk.wait('eating', m => m.me?.status === 'eat');
   desk.say(state('laptop'));
-  await until(user, 'the status from the desktop', () => document.querySelector('[data-status=laptop]').getAttribute('aria-pressed') === 'true');
+  await until(user, 'the status from the desktop', () => document.getElementById('now-label').textContent === '用电脑');
   desk.say(state('laptop', Date.now() + 25 * 60_000));
   await until(user, 'the timer from the desktop', () => document.getElementById('stage').dataset.state === 'focus');
   await user.reload();

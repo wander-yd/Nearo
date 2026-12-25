@@ -41,11 +41,13 @@ const INNER = '#ddd2cb', UNDER = '#7b6698';
 const faded = index => (index === 0 ? '#5a5260' : '#' + new T.Color(hairColours[index][0]).lerp(new T.Color(SKIN), .28).getHexString());
 
 // slot is the seat (0 or 1). look: see looks.js.
-// pose: sit, stretch, focus, rest, eat, phone, laptop, sleep or drink. On their feet: walk, carry (a bowl), bring (a mug), warm, cook, sip, read, tune, out, gym (dumbbells), yoga, pet or toast; toast also works in a seat.
-export const onFeet = pose => ['walk', 'carry', 'bring', 'warm', 'cook', 'sip', 'read', 'tune', 'out', 'pet', 'toast', 'gym', 'yoga'].includes(pose);
+// pose: sit, stretch, focus, rest, eat, phone, laptop, code (the laptop with headphones on), game, guitar, music, knit, nap (on the desk), sleep or drink. On their feet: walk, carry (a bowl), bring (a mug), warm, cook, sip, read, tune, out, gym (dumbbells), yoga, draw, clean, water (the plant), bath, pet or toast; toast also works in a seat.
+export const onFeet = pose => ['walk', 'carry', 'bring', 'warm', 'cook', 'sip', 'read', 'tune', 'out', 'pet', 'toast', 'gym', 'yoga', 'draw', 'clean', 'water', 'bath'].includes(pose);
 // gesture: wave or heart, on top of any pose. mood: happy, surprised or sleepy; none is the usual face.
 export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose), gesture = '', mood = '' } = {}) {
-  if (pose === 'sleep') look = { ...look, hood: false, extras: look.extras.filter(extra => !['headphones', 'ribbons', 'scarf', 'glasses', ...onHead].includes(extra)) }; // under the nightcap and the blanket
+  if (pose === 'sleep' || pose === 'bath') look = { ...look, hood: false, extras: look.extras.filter(extra => !['headphones', 'ribbons', 'scarf', 'glasses', ...onHead].includes(extra)) }; // under the nightcap and the blanket, or the towel and the foam
+  const listens = pose === 'code' || pose === 'music';
+  if (listens) look = { ...look, extras: look.extras.filter(extra => extra !== 'headphones') }; // they are on the ears now
   const [hair, highlight] = hairColours[look.hairColour], top = shirts[look.shirt];
   const [trim, trousers, shoes, inEar] = matching[look.shirt] ?? [lighter(top, .22), '#4a628c', '#8a5238', '#e8a9a9'];
   const pants = look.top === 'overalls' ? '#4f6f9c' : trousers;
@@ -56,7 +58,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   const jacket = look.top === 'jacket', hasHood = hooded.includes(look.top), hood = hoodUp(look);
   const own = hood ? undefined : onHead.find(name => look.extras.includes(name)), ownHat = ['beanie', 'beret', 'straw'].includes(own);
   const packed = pose === 'out' && !hood && !ownHat; // going out without a hat or a hood: the pose brings a hat
-  const onTop = packed ? undefined : own, hat = ownHat || packed || pose === 'sleep';
+  const onTop = packed ? undefined : own, hat = ownHat || packed || pose === 'sleep' || pose === 'bath';
   const lift = { high: .12, middle: .06 }[look.fringe] ?? 0, raised = { high: .13, middle: .07 }[look.face] ?? 0; // the fringe, and the eyes and mouth
   const hips = group(root, [0, .92, 0]), body = group(hips); // the legs hang on the hips, so they stay still while the body leans
   part(new T.CylinderGeometry(.43, .62, 1.05, 9), top, [0, .5, 0], 'top', body);
@@ -195,7 +197,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   };
   for (const s of [-1, 1]) { mark('eye', s * .33, -.09 + raised); mark('cheek', s * .58, -.24 + raised); }
   mark('mouth', 0, -.27 + raised);
-  if (look.hair !== 'buzz' && !hood && !hat && !['sleep', 'out'].includes(pose)) mark('shine', -.3, .8, .5);
+  if (look.hair !== 'buzz' && !hood && !hat && !['sleep', 'out', 'bath'].includes(pose)) mark('shine', -.3, .8, .5);
 
   // arms and legs, each with a second joint
   const limb = (to, x, y) => { const upper = group(to, [x, y, 0]); return { upper, lower: group(upper) }; };
@@ -233,7 +235,8 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     reach(-.75, .22, -.75, -.75);
     part(brick(.72, .5, .3, .6), '#efb552', [0, .42, .78], 'pillow', body).rotation.x = -.1;
   }
-  if (pose === 'laptop') {
+  const typing = pose === 'laptop' || pose === 'code';
+  if (typing) {
     reach(atDesk ? -.8 : -.55, .15, -.75, -.12);
     prop(new T.BoxGeometry(.98, .07, .6), '#a9bac8', [0, .3, .72], 'laptop');
     const lid = group(held, [0, .33, 1.02]);
@@ -319,6 +322,114 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     for (const x of [-.38, .38]) part(new T.CylinderGeometry(.3, .3, .22, 8).rotateZ(Math.PI / 2), '#f0b545', [x, -.56, .06], 'weight', lower);
   }
   if (pose === 'yoga') part(new T.BoxGeometry(3, .07, 1.35), '#4fa39a', [0, .04, 0], 'mat', root);
+  if (listens) { // over the hair or the hood
+    const wide = hood ? 1.17 : 1.04, high = hood ? 1.14 : 1.08, band = pose === 'code' ? '#3a3644' : '#f3ead8', cups = pose === 'code' ? '#2fb5a0' : '#e2574c';
+    part(new T.TorusGeometry(1, .075, 5, 16, Math.PI).scale(wide, high, 1), band, [0, HEAD + .02, -.04], 'band', head);
+    for (const side of [-1, 1]) {
+      part(new T.CylinderGeometry(.33, .33, .2, 10).rotateZ(Math.PI / 2), cups, [side * wide, HEAD - .06, .02], 'cup', head);
+      part(new T.CylinderGeometry(.18, .18, .06, 8).rotateZ(Math.PI / 2), band, [side * (wide + .12), HEAD - .06, .02], 'band', head);
+    }
+  }
+  let notes, needles, letters; // floating up, or in the hands
+  if (pose === 'music') {
+    reach(-.5, .12, -.8, -.7);
+    notes = [-1, 1].map(side => {
+      const note = group(root, [side * 1.2, 3, .3]);
+      part(new T.BoxGeometry(.28, .22, .1), '#ffd95e', [0, 0, 0], '', note, { id: 'detail', flat: true });
+      part(new T.BoxGeometry(.09, .6, .1), '#ffd95e', [.11, .28, 0], '', note, { id: 'detail', flat: true });
+      part(new T.BoxGeometry(.3, .16, .1), '#ffd95e', [.24, .54, 0], '', note, { id: 'detail', flat: true });
+      return note;
+    });
+  }
+  if (pose === 'knit') { // a striped scarf that hangs over the knees, and its ball of yarn
+    reach(-.55, .15, -1.1, -.6);
+    for (let i = 0; i < 4; i++) part(new T.BoxGeometry(.56, .17, .1), i % 2 ? '#fff6e4' : '#e2574c', [0, .5 - i * .15, .82 + i * .05], 'knit' + i % 2, held).rotation.x = -.3;
+    needles = [-1, 1].map(side => {
+      const needle = group(held, [side * .2, .62, .84]);
+      part(new T.CylinderGeometry(.04, .04, .85, 5), '#8a5a35', [0, .1, 0], 'needle', needle);
+      part(new T.BoxGeometry(.12, .12, .12), '#ffd05a', [0, .52, 0], '', needle, { id: 'detail', flat: true });
+      return needle;
+    });
+    part(new T.IcosahedronGeometry(.3, 2), '#e2574c', [slot ? -.72 : .72, .22, .62], 'yarn', body);
+  }
+  if (pose === 'nap') { // dozes off with a cheek on one hand, the other on a small cushion
+    reach(-1.2, .1, -.9, -1.1);
+    part(brick(1.1, .24, .6, .7), '#8fb7d6', [0, .32, .72], 'cushion', held);
+    letters = group(root);
+    for (const [x, y, size] of [[0, 0, .3], [slot ? .5 : -.5, .5, .42]]) for (const [dx, dy, w, tilt] of [[0, .5, 1, 0], [0, 0, 1.25, .8], [0, -.5, 1, 0]]) part(new T.BoxGeometry(size * w, size * .24, .08), '#fff6e4', [x + dx * size, y + dy * size, 0], '', letters, { id: 'detail', flat: true }).rotation.z = tilt;
+  }
+  let brush, broom, dust, pad, guitar, can, drops, duck; // the things that move
+  if (pose === 'draw') { // an easel beside them, so people see the painting and the painter
+    reach(-.4, .2, -.9, -.4);
+    const easel = group(root, [1.12, 0, .42]);
+    easel.rotation.y = -.5;
+    for (const x of [-.42, .42]) part(new T.BoxGeometry(.1, 2.5, .1), '#8a5a35', [x, 1.22, 0], 'easel', easel).rotation.z = x * .2;
+    part(new T.BoxGeometry(.1, 2.3, .1), '#8a5a35', [0, 1.12, -.42], 'easel', easel).rotation.x = .3;
+    part(new T.BoxGeometry(1.3, .1, .22), '#8a5a35', [0, 1.02, .06], 'easel', easel);
+    part(new T.BoxGeometry(1.24, 1.12, .08), '#fff6e4', [0, 1.64, .08], 'canvas', easel);
+    const paint = (w, h, colour, x, y) => part(new T.BoxGeometry(w, h, .04), colour, [x, y, .14], '', easel, { id: 'detail', flat: true });
+    paint(1.02, .5, '#8cc7e8', 0, 1.88); paint(1.02, .42, '#6fae5e', 0, 1.42); paint(.24, .24, '#ffd05a', .28, 1.94); paint(.34, .36, '#e2574c', -.22, 1.6);
+    const palette = group(held, [-.44, .42, .74]);
+    palette.rotation.set(.55, 0, .15);
+    part(new T.CylinderGeometry(.36, .36, .07, 10).scale(1, 1, .8), '#d9a566', [0, 0, 0], 'palette', palette);
+    for (const [x, z, colour] of [[-.16, -.06, '#e2574c'], [.06, -.14, '#ffd05a'], [.16, .08, '#5b9fd0']]) part(new T.BoxGeometry(.13, .06, .13), colour, [x, .05, z], '', palette, { id: 'detail', flat: true });
+    brush = part(new T.BoxGeometry(.07, .07, .5), '#efb552', [0, 0, 0], 'brush', root, { own: true });
+  }
+  if (pose === 'clean') {
+    reach(-.6, .1, -.8, -.4);
+    broom = group(root);
+    part(new T.CylinderGeometry(.055, .055, 2, 6), '#c79a6a', [0, 1.35, 0], 'stick', broom);
+    part(new T.BoxGeometry(.5, .16, .24), '#e2574c', [0, .5, 0], 'band', broom);
+    part(new T.CylinderGeometry(.24, .44, .46, 6).scale(1, 1, .5), '#efc25e', [0, .23, 0], 'bristle', broom);
+    dust = group(root);
+    for (const [x, y, z, r] of [[0, .12, 0, .16], [.26, .2, .08, .12], [-.22, .22, .1, .1]]) part(new T.IcosahedronGeometry(r, 1), '#e9dcc6', [x, y, z], 'dust', dust, { flat: true });
+  }
+  if (pose === 'game') { // a small console; red and blue ends tell it from a phone
+    reach(-.55, .12, -1.2, -.6);
+    pad = group(held, [0, .52, .84]);
+    part(new T.BoxGeometry(.66, .44, .1), '#3a3644', [0, 0, 0], 'console', pad);
+    part(new T.BoxGeometry(.54, .33, .04), '#a6e3f4', [0, 0, -.06], 'screen', pad, { flat: true });
+    for (const [x, colour] of [[-.43, '#e2574c'], [.43, '#4aa3d8']]) part(new T.BoxGeometry(.22, .46, .13), colour, [x, 0, 0], 'grip' + (x < 0), pad);
+  }
+  if (pose === 'guitar') {
+    reach(-.5, .2, -1, -.5);
+    guitar = group(held, [-.06, .3, .74]);
+    guitar.rotation.set(-.12, 0, .3);
+    const wood = (r, x) => part(new T.CylinderGeometry(r, r, .24 - x * .1, 12).rotateX(Math.PI / 2), '#d98a3d', [x, 0, 0], 'guitar', guitar);
+    wood(.43, -.26); wood(.33, .2);
+    part(new T.CylinderGeometry(.13, .13, .04, 8).rotateX(Math.PI / 2), '#4a2f25', [.02, 0, .15], '', guitar, { id: 'detail', flat: true });
+    part(new T.BoxGeometry(1, .13, .1), '#6a3f28', [.86, 0, .08], 'neck', guitar);
+    part(new T.BoxGeometry(.28, .24, .1), '#4a2f25', [1.44, 0, .06], 'neck', guitar);
+  }
+  if (pose === 'water') {
+    reach(-.6, .15, -.7, -.3);
+    can = group(root);
+    can.rotation.set(0, .9, 0, 'YXZ'); // sideways, or the spout can't be seen
+    part(new T.CylinderGeometry(.3, .36, .52, 9), '#4aa3b8', [0, 0, 0], 'can', can);
+    part(new T.TorusGeometry(.26, .05, 5, 10), '#3a8296', [0, .32, -.08], 'can', can).rotation.y = Math.PI / 2;
+    part(new T.CylinderGeometry(.06, .09, .72, 6), '#4aa3b8', [0, .12, .5], 'can', can).rotation.x = .95;
+    part(new T.CylinderGeometry(.17, .1, .12, 8), '#a5dbe3', [0, .35, .82], 'rose', can).rotation.x = .95;
+    drops = group(root);
+    const pot = group(root, [.72, 0, 1.3]); // a small plant of their own, so nobody turns their back
+    part(new T.CylinderGeometry(.34, .25, .46, 8), '#c97a50', [0, .23, 0], 'pot', pot);
+    part(new T.CylinderGeometry(.05, .05, .5, 5), '#5f9a4c', [0, .6, 0], 'stem', pot).rotation.z = -.2;
+    for (const x of [-1, 1]) part(new T.IcosahedronGeometry(.22, 1).scale(1.1, .4, .7), '#77b058', [.05 + x * .2, .84 + x * .04, 0], 'stem', pot).rotation.z = x * .5;
+    for (let i = 0; i < 6; i++) part(new T.BoxGeometry(.08, .17, .08), '#9fdcf5', [(i % 3 - 1) * .15, -i * .17, (i % 2) * .16], '', drops, { id: 'detail', flat: true });
+  }
+  if (pose === 'bath') { // a wooden tub full of foam: only the head looks out, with a towel on it
+    for (const { upper } of [...arms, ...legs]) upper.visible = false;
+    part(new T.CylinderGeometry(1.2, 1.04, 1.16, 14), '#b9773f', [0, .6, 0], 'tub', root);
+    for (const y of [.3, .92]) part(new T.CylinderGeometry(1.12 + y * .12, 1.1 + y * .12, .13, 14), '#e0b45c', [0, y, 0], 'hoop', root);
+    for (const [x, y, z, r] of [[0, 1.2, .5, .5], [-.62, 1.16, .35, .42], [.62, 1.16, .4, .38], [-.55, 1.16, -.4, .44], [.5, 1.16, -.45, .46], [0, 1.14, -.6, .42]]) part(new T.IcosahedronGeometry(r, 2).scale(1, .72, 1), '#f4fbff', [x, y, z], 'foam', root);
+    const towel = group(head, [0, HEAD + .8, -.05]);
+    towel.rotation.x = -.1;
+    part(brick(.66, .16, .5, .4), '#e2574c', [0, .06, 0], 'towel', towel);
+    part(brick(.6, .14, .44, .4), '#fff6e4', [0, .2, 0], 'towel2', towel);
+    duck = group(root, [.7, 1.42, .82]);
+    part(new T.IcosahedronGeometry(.23, 1).scale(1, .75, 1.15), '#ffd24a', [0, 0, 0], 'duck', duck);
+    part(new T.IcosahedronGeometry(.16, 1), '#ffd24a', [0, .24, .1], 'duck', duck);
+    part(new T.BoxGeometry(.13, .07, .12), '#f0813a', [0, .21, .27], '', duck, { id: 'detail' });
+  }
   if (pose === 'walk' || pose === 'bring' || pose === 'pet') reach(0, .16, -.2, -.1);
   if (pose === 'carry') { reach(-.55, .1, -.9, -.6); bowl(); }
   if (pose === 'warm') reach(-1.15, .1, -.35, -.2);
@@ -354,12 +465,12 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   }
   let love;
   if (gesture === 'heart') {
-    if (['phone', 'drink', 'sip', 'read'].includes(pose)) held.visible = false;
+    if (['phone', 'drink', 'sip', 'read', 'game', 'guitar', 'knit'].includes(pose)) held.visible = false;
     love = group(body, [0, 1.02, .95]);
     ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'].forEach((row, y) => [...row].forEach((c, x) => c === '#' && shape(new T.BoxGeometry(.105, .105, .1), y < 2 && x === 1 ? '#ff9a92' : '#e5484d', [(x - 3) * .1, (2.5 - y) * .1, 0], { to: love, id: 'p' + slot + 'love', flat: true })));
   }
 
-  const low = ['focus', 'phone', 'laptop', 'read'].includes(pose);
+  const low = ['focus', 'phone', 'laptop', 'code', 'read', 'game', 'knit', 'clean', 'water'].includes(pose);
   const eyes = { shut: false, low: low && !mood, mood };
   const joints = [hips, body, head, ...arms.flatMap(a => [a.upper, a.lower]), ...legs.flatMap(l => [l.upper, l.lower])];
   const deskHeld = held.position.toArray(), point = new T.Vector3(), leaned = new T.Matrix4();
@@ -438,10 +549,10 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       pen.rotation.set(.4, 0, -.5);
       eyes.low = think < .5 && !mood;
     }
-    if (pose === 'laptop') { // types, reads what is there with a hand at the chin
-      const reads = hold(now, 3.6, 6, moving), key = reads > .2 ? -1 : tick % 2;
+    if (typing) { // types, reads what is there with a hand at the chin
+      const reads = hold(now, 3.6, pose === 'code' ? 4.6 : 6, moving), key = reads > .2 ? -1 : tick % 2;
       body.rotation.x = .14 - reads * .12;
-      hx = -.2; hz = reads * .1;
+      hx = -.2 + (pose === 'code' && reads < .1 ? Math.floor(tick / 3) % 2 * .06 : 0); hz = reads * .1; // with music on, the head nods along
       handOn(0, [.22, .24 + (key === 1 ? .1 : 0), .54], .7);
       if (reads > .1) hand(1, [-.42 + reads * .2, .44 + reads * .42, .66 - reads * .02], .9); else handOn(1, [-.22, .24 + (key === 0 ? .1 : 0), .54], .7);
     }
@@ -527,6 +638,88 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       hand(0, [1.36, .84 + (lean < 0 ? bent * .42 : 0), .1], .1); hand(1, [-1.36, .84 + (lean > 0 ? bent * .42 : 0), .1], .1);
       hz = lean * -.1; hx = -.14;
       if (bent > .5) shut = true;
+    }
+    if (pose === 'music') { // eyes shut, sways from side to side, taps a foot
+      const sway = hold(s % 6, 0, 2.7, moving, .4) * 2 - 1;
+      body.rotation.z = sway * .08; hz = sway * .14; hx = -.24;
+      hand(0, [.3, .3, .72], .6); hand(1, [-.3, .3, .72], .6);
+      if (!stands) legs[0].lower.rotation.x = (atDesk ? 1.4 : .5) - (tick % 4 < 2 ? .16 : 0);
+      shut = s % 12 < 10; eyes.mood = 'happy';
+      notes.forEach((note, i) => { const t = (s / 3 + i * .5) % 1; note.position.set((i ? 1 : -1) * 1.25 + sway * .1, 2.7 + Math.round(t * 8) * .12, .3); note.visible = t < .85; });
+    }
+    if (pose === 'knit') { // the needles take turns; now and then holds it up to look
+      const shows = hold(s % 18, 13, 16, moving), click = tick % 2;
+      needles.forEach((needle, i) => { needle.position.set((i ? 1 : -1) * .2, .62 + (click === i ? .08 : 0) * (1 - shows), .84); needle.rotation.z = (i ? -1 : 1) * (-.75 + (click === i ? .16 : 0)); });
+      held.position.set(deskHeld[0], deskHeld[1] + shows * .3, deskHeld[2]);
+      hand(0, [.4, .58 + shows * .3 + (click ? .06 : 0) * (1 - shows), .72], .8); hand(1, [-.4, .58 + shows * .3 + (click ? 0 : .06) * (1 - shows), .72], .8);
+      hx = -.16 - shows * .06; hz = shows * .1;
+      if (shows > .5) { eyes.low = false; eyes.mood = 'happy'; }
+    }
+    if (pose === 'nap') { // breathes slowly; two letters float up
+      body.rotation.x = .3; hx = -.1; hz = -.5; hy = .3; shut = true;
+      handOn(0, [.5, .62, .62], .9); handOn(1, [.05, .3, .8], .9);
+      const t = s / 4 % 1;
+      letters.position.set(slot ? 1.05 : -.95, 3 + Math.round(t * 6) * .1, .7); letters.visible = t < .8;
+    }
+    if (pose === 'draw') { // a few strokes, then steps back to look
+      const look = hold(s % 12, 6, 9, moving), paints = 1 - look, x = 1 + (tick % 3 - 1) * .16 * paints - look * .2, y = 1.62 + (tick % 2 ? .1 : -.06) * paints - look * .5;
+      hy = .5 - look * .15; hx = -.16; hz = look * -.12;
+      body.rotation.y = .25;
+      hand(1, [-.44, .34, .62], .7);
+      const at = [x, y, .62 + look * .1];
+      hand(0, inBody([at[0] - .14, at[1] - .04, at[2] - .02]), .5);
+      brush.position.set(at[0], at[1] + .03, at[2] + .02);
+      brush.rotation.set(-.3, -2.5, 0);
+      if (look > .5) eyes.mood = 'happy';
+    }
+    if (pose === 'clean') { // three strokes, then rests on the broom
+      const time = s % 10, rests = hold(time, 6.2, 9.2, moving, .5), way = [[0, 0], [.5, 1], [1.2, 1], [1.7, 0], [2.4, 0], [2.9, 1], [3.6, 1], [4.1, 0], [4.8, 0], [5.3, 1], [6, 1], [6.5, 0]];
+      const swing = (track(time, way, moving) * 2 - 1) * (1 - rests), foot = [swing * .55 - rests * .1, 0, .98 - rests * .15];
+      broom.position.set(...foot);
+      broom.rotation.set(-.34 + rests * .24, 0, swing * .24);
+      const grip = h => { broom.updateMatrix(); return inBody(new T.Vector3(0, h, 0).applyMatrix4(broom.matrix).toArray()); };
+      body.rotation.set(.12 * (1 - rests), swing * -.2, 0);
+      hand(0, grip(1.95), .5); hand(1, grip(1.5), .5);
+      hy = swing * .18; hx = -.12 - rests * .12;
+      dust.visible = swing > .5; dust.position.set(foot[0] + .55, 0, foot[2] + .1);
+      if (rests > .5) { eyes.low = false; eyes.mood = 'happy'; }
+    }
+    if (pose === 'game') { // presses away, leans into a turn, wins now and then
+      const turn = hold(s % 10, 2, 3.4, moving) - hold(s % 10, 4.6, 5.8, moving), wins = hold(s % 20, 15, 17, moving), press = tick % 2 * .05 * (1 - wins);
+      body.rotation.set(.1 - wins * .16, 0, turn * -.12);
+      pad.position.set(0, .52 + wins * .34, .84);
+      pad.rotation.set(.75 - wins * .3, 0, turn * -.3);
+      hand(0, [.46, .46 + wins * .34 + press, .74], .8); hand(1, [-.46, .46 + wins * .34 + .05 - press, .74], .8);
+      hz = turn * -.1; hx = -.2 - wins * .1;
+      if (wins > .5) { eyes.low = false; eyes.mood = 'happy'; }
+    }
+    if (pose === 'guitar') { // strums, sways with the beat, changes the chord
+      const beat = tick % 4, chord = hold(s % 8, 4, 7.6, moving) * .22, sway = hold(s % 4, 0, 1.7, moving, .3) - .5;
+      hand(1, [-.36, .5 - (beat % 2) * .3, .98], 1.1);
+      hand(0, [.62 + chord, .52 + chord * .3, .82], .7);
+      body.rotation.z = sway * .07;
+      hz = sway * .16; hx = -.18; hy = .12;
+      if (s % 16 > 8) { shut = shut || s % 16 < 12; eyes.mood = 'happy'; }
+    }
+    if (pose === 'water') { // tips the can, then straightens up
+      const time = s % 9, pours = hold(time, 1, 6, moving, .5);
+      const at = [0, 1.3 + pours * .16, .78];
+      can.position.set(...at);
+      can.rotation.x = pours * .62;
+      hand(1, inBody([at[0], at[1] + .3, at[2] - .16]), .5);
+      hand(0, inBody([at[0] + .3, at[1] - .06, at[2] - .1]), .6);
+      drops.visible = pours > .9;
+      drops.position.set(at[0] + .72, at[1] - .3 - tick % 3 * .06, at[2] + .54);
+      body.rotation.x = .1 + pours * .08; hx = -.12;
+      if (pours < .5) { eyes.low = false; eyes.mood = 'happy'; }
+    }
+    if (pose === 'bath') { // sinks a little deeper, eyes shut, while the duck bobs
+      hips.position.y = .5 - hold(s % 16, 8, 14, moving, .8) * .12;
+      hx = -.2; hz = hold(s % 16, 3, 7, moving, .6) * .12;
+      if (s % 16 > 8 && s % 16 < 14.8) shut = true;
+      eyes.mood = 'happy';
+      duck.position.y = 1.42 + (Math.floor(s / 1.2) % 2) * PIXEL;
+      duck.rotation.y = .5 + hold(s % 12, 4, 9, moving, .8) * .9;
     }
     if (pose === 'cook') { // stirs round and round, then tastes
       const taste = hold(now, 4.8, 6.4, moving), a = tick * TURN / 5, stirs = 1 - taste;
