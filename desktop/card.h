@@ -30,6 +30,9 @@ static D2D1_COLOR_F colour(UINT32 rgb, float solid = 1) { return D2D1::ColorF(rg
 
 // An emoji drawn small and shown larger, so that it has pixels like the room (as in public/bubbles.js).
 static const int DOTS = 14;
+static ComPtr<IWICBitmap> large; // where each is drawn, with its font: kept while the card shows, as making them is slow
+static ComPtr<ID2D1RenderTarget> largeInk;
+static ComPtr<IDWriteTextFormat> largeFont;
 static const std::vector<DWORD> &dotsOf(const wstring &emoji) {
   static std::map<wstring, std::vector<DWORD>> drawn;
   auto &dots = drawn[emoji];
@@ -41,24 +44,22 @@ static const std::vector<DWORD> &dotsOf(const wstring &emoji) {
   }
   const int FINE = 4, SIDE = DOTS * FINE;
   ComPtr<IWICImagingFactory> factory;
-  ComPtr<IWICBitmap> large;
-  ComPtr<ID2D1RenderTarget> ink;
-  ComPtr<IDWriteTextFormat> format;
   ComPtr<ID2D1SolidColorBrush> brush;
   std::vector<BYTE> from((size_t)SIDE * SIDE * 4);
   dots.assign((size_t)DOTS * DOTS, 0);
-  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))
+  if (!largeFont && (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))
     || FAILED(factory->CreateBitmap(SIDE, SIDE, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &large))
-    || FAILED(paper->CreateWicBitmapRenderTarget(large.Get(), D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &ink))
-    || FAILED(letters->CreateTextFormat(L"Segoe UI Emoji", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 43, L"zh-Hant", &format))) return dots;
-  format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-  format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-  format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    || FAILED(paper->CreateWicBitmapRenderTarget(large.Get(), D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &largeInk))
+    || FAILED(letters->CreateTextFormat(L"Segoe UI Emoji", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 43, L"zh-Hant", &largeFont)))) { largeFont.Reset(); return dots; }
+  ID2D1RenderTarget *ink = largeInk.Get();
+  largeFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+  largeFont->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  largeFont->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
   ink->CreateSolidColorBrush(colour(0x3a2730), &brush);
   ink->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
   ink->BeginDraw();
   ink->Clear(D2D1::ColorF(0, 0, 0, 0));
-  ink->DrawText(emoji.c_str(), (UINT32)emoji.size(), format.Get(), D2D1::RectF(0, 0, (float)SIDE, (float)SIDE), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+  ink->DrawText(emoji.c_str(), (UINT32)emoji.size(), largeFont.Get(), D2D1::RectF(0, 0, (float)SIDE, (float)SIDE), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
   if (FAILED(ink->EndDraw()) || FAILED(large->CopyPixels(nullptr, SIDE * 4, (UINT)from.size(), from.data()))) return dots;
   for (int y = 0; y < DOTS; y++) for (int x = 0; x < DOTS; x++) {
     int sum[4] = {};
@@ -421,7 +422,7 @@ static void showCard(bool on) {
     cardShown = false; under = 0; opened = CLOSED;
     ShowWindow(card, SW_HIDE);
     drawBubble();
-    paper.Reset(); letters.Reset(); // memory that is only needed while it shows
+    largeFont.Reset(); largeInk.Reset(); large.Reset(); paper.Reset(); letters.Reset(); // memory that is only needed while it shows
   }
 }
 static void announce(const wstring &what) { news = what; newsUntil = GetTickCount64() + 6000; if (cardShown) drawCard(); }
