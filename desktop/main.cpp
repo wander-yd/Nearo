@@ -548,6 +548,8 @@ static void watchCard() { // opens after a moment on the room, closes a moment a
   bool show_ = !hidden && !menuOpen && (hovering || telling());
   if (show_ && cardShown && before != hovering) drawCard();
   showCard(show_);
+  static size_t drawnAhead = 0; // their pictures take a moment each: ready before the list is opened
+  if (cardShown && hovering && paper && letters && drawnAhead < std::size(statuses)) dotsOf(statuses[drawnAhead++].emoji);
 }
 // The taskbar is always on top too, and comes to the front when it is used. Stay before it.
 static void stayInPlace() {

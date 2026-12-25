@@ -56,6 +56,8 @@ function Room { $script:h = [Win]::FindWindow('NearoDesk', 'Nearo'); $r = New-Ob
 function Card { $c = New-Object Win+Rect; [void][Win]::GetWindowRect([Win]::FindWindow('NearoCard', ''), [ref]$c); $c }
 function Hover { Room; [void](Under $midX $low); Start-Sleep -Milliseconds 700; $c = Card; [void][Win]::SetCursorPos($midX, $c.B - 28) }
 function On-Card($x, $y, $from) { $c = Card; $to = if ($from -eq 'end') { $c.R - $x } elseif ($from -eq 'start') { $c.L + $x } else { [int](($c.L + $c.R) / 2) + $x }; [void][Win]::SetCursorPos($to, $c.B - $y); Start-Sleep -Milliseconds 250 }
+# Presses where the mouse is and waits until the card is taller: how long that took.
+function Taller { $c = Card; $was = $c.B - $c.T; $watch = [Diagnostics.Stopwatch]::StartNew(); [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0); while ($watch.ElapsedMilliseconds -lt 5000) { $c = Card; if ($c.B - $c.T -gt $was + 50) { break }; Start-Sleep -Milliseconds 10 }; $watch.ElapsedMilliseconds }
 function Bubble { $u = [Win]::FindWindow('NearoCard', 'bubble'); $c = New-Object Win+Rect; [void][Win]::GetWindowRect($u, [ref]$c); $script:u = $c; [Win]::IsWindowVisible($u) }
 function On-Bubble($x, $y) { [void][Win]::SetCursorPos($u.L + $x, $u.T + $y); Start-Sleep -Milliseconds 250 }
 # The panel of the right click, and a place on it.
@@ -74,7 +76,7 @@ Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $hom
 Hover; Start-Sleep 1; Picture 'card'
 
 # ---- choosing on the strip: the status, how long, the focus, and the friend
-On-Card 30 28 start; $c = Card; $was = $c.B - $c.T; $watch = [Diagnostics.Stopwatch]::StartNew(); [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0); while ($watch.ElapsedMilliseconds -lt 5000) { $c = Card; if ($c.B - $c.T -gt $was + 50) { break }; Start-Sleep -Milliseconds 10 }; Write-Host "RESULT the statuses took $($watch.ElapsedMilliseconds) ms"; Start-Sleep -Milliseconds 300; Picture 'statuses'; On-Card 75 177; Click; Start-Sleep 1; Hover
+On-Card 30 28 start; $first = Taller; Start-Sleep 1; Click; $again = Taller; Write-Host "RESULT the statuses took $first ms, the second time $again ms"; Start-Sleep -Milliseconds 300; Picture 'statuses'; On-Card 75 177; Click; Start-Sleep 1; Hover
 Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress)"
 On-Card 103 28 end; Click; Picture 'times'; On-Card 0 121; Click; On-Card -67 81; Click; Start-Sleep 1; Picture 'fortyfive'
 Write-Host "RESULT 50 less 5 minutes: $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^focus=' }))"
