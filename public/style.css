@@ -275,7 +275,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #album-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
 #album-message:not(:empty) { color: #ffb59e; }
 /* What you are doing: two rows show, more can be scrolled. */
-.does { height: 232px; margin: 8px -5px 0; padding: 6px 5px; align-content: start; overflow: hidden auto; }
+.does { height: 252px; grid-auto-rows: max-content; margin: 8px -5px 0; padding: 6px 5px; align-content: start; overflow: hidden auto; }
 .does[hidden] { display: none; }
 .sheet .does button { position: relative; }
 .sheet .does button > .label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
