@@ -13,3 +13,48 @@
 @media (max-width: 379px) { #status-row button > :first-child { width: 52px; height: 52px; } }
 #join .left { margin-left: .6em; }
 @media (orientation: portrait) { #undo:not([hidden]) ~ #notice { bottom: 154px; } }
+
+/* ---- Friends: the code, whoever knocks, and their way in. */
+#stage:not([data-host]) :is(#code, #at-door, #knocks, .plus) { display: none; }
+#code { position: absolute; z-index: 2; left: 50%; top: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 16px; border: 2px solid var(--line); border-radius: 24px; background: var(--panel); color: #f5e8d5; font-weight: 700; font-variant-numeric: tabular-nums; }
+#code .i { width: 22px; height: 22px; color: #ebc28b; }
+.plus { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; display: grid; place-items: center; border: 2px dashed #ebc28b; border-radius: 50%; background: #302821cc; color: #ebc28b; }
+.plus[hidden], #code[hidden], #at-door[hidden] { display: none; }
+:is(#code, .plus) { transition: opacity .2s; }
+#stage:not(.awake) :is(#code, .plus), #stage.sheeted :is(#code, .plus) { opacity: 0; visibility: hidden; }
+#at-door { position: absolute; z-index: 2; right: 12px; top: 12px; width: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #ebc28b; color: #251b15; }
+#knocks { position: absolute; z-index: 5; left: 50%; top: 72px; transform: translateX(-50%); display: grid; gap: 8px; width: max-content; max-width: calc(100% - 24px); }
+.knock { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 6px; border-radius: 18px; background: #fffaf0; color: #3a2730; font-weight: 700; box-shadow: 0 6px 18px #0007; }
+.knock img { width: 48px; height: 48px; border-radius: 12px; background: #e9d9bd; image-rendering: pixelated; }
+.knock b { flex: 1; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knock button { flex: none; width: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #e9d9bd; color: #3a2730; }
+.knock .yes { background: #7a9440; color: #fff; }
+.code-row { display: flex; align-items: center; justify-content: center; gap: 8px; }
+#invite-panel #invite-code { margin: 0; font-size: 2.3rem; }
+#copy { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; }
+#who { margin: 14px 0 0; padding: 0; list-style: none; border-radius: 18px; background: #3a3027; }
+#who li { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 4px 8px 4px 14px; }
+#who li + li { border-top: 1px solid #4b3e32; }
+#who b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sees { display: grid; gap: 8px; margin-top: 14px; }
+.sees div { display: flex; align-items: center; gap: 14px; font-size: .95rem; }
+.sees .i { color: #9fc98a; }
+.sees .no { color: #c9b8a7; }
+.sees .no .i { color: #e8836f; }
+#stage[data-guest] #home .i:first-child, #stage:not([data-guest]) #home .i:nth-child(2) { display: none; }
+#stage[data-outside] :is(.bar, .room-tools, #join, #undo) { display: none; }
+#come { position: absolute; z-index: 4; inset: 0; margin: auto; width: min(360px, calc(100% - 32px)); height: fit-content; max-height: calc(100% - 24px); overflow: auto; display: grid; gap: 14px; padding: 20px; border: 2px solid var(--line); border-radius: 22px; background: var(--panel); }
+#come[hidden], #come [hidden] { display: none; }
+#come h1 { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 1.3rem; letter-spacing: 0; }
+#come h1 .i { color: #ebc28b; }
+.looks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.looks button { padding: 0; min-height: 0; aspect-ratio: 1; overflow: hidden; border: 3px solid transparent; border-radius: 14px; background: #40352b; }
+.looks button[aria-pressed=true] { border-color: #ebc28b; }
+.looks button[aria-pressed=true]:not(:focus-visible) { outline: none; }
+.looks img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+#come input { width: 100%; min-height: 54px; padding: 0 14px; border: 1px solid var(--line); border-radius: 16px; background: #1c1713; color: #f5e8d5; font: inherit; font-size: 1.15rem; text-align: center; }
+#come-code { letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+#come p { margin: 0; text-align: center; }
+#come p:empty { display: none; }
+#come-go { min-height: 54px; border-radius: 18px; }
+#come-home { text-align: center; }
