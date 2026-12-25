@@ -396,3 +396,21 @@ test('the café seats four, whatever they wear, in the same picture code', { tim
   await writeFile(join(output, 'cafe.png'), Buffer.from(seen.at(-1).split(',')[1], 'base64'));
   assert.deepEqual(page.errors, []);
 });
+
+test('both in nearly everything they can wear, doing every thing: the room still has numbers for it', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.route('**/__room', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__room');
+  const kinds = await page.evaluate(async () => {
+    const view = await import('/room/view.js'), { cleanLook, extras } = await import('/looks.js');
+    view.start();
+    for (const hair of ['braids', 'long']) for (const top of ['jacket', 'hoodie']) for (const pose of ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out']) {
+      for (const seat of [0, 1]) view.seat(seat, { look: cleanLook({ hair, top, shirt: 6, hood: false, extras }), pose });
+    }
+    view.breathe(1);
+    view.draw({ angle: Math.PI / 4, near: false, width: 244, height: 236 });
+    return view.report.at(-1);
+  });
+  assert.match(kinds, /^0:1{7}$/);
+  assert.deepEqual(page.errors, []);
+});
