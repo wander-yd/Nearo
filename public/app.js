@@ -11,7 +11,7 @@ import { cleanTurn, noTurn, overAt, quiet, restAfter, rests, stateOf, turnFor } 
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
 import { airChoices, cleanAir } from '/air.js';
 import { createBubbles, pixels } from '/bubbles.js';
-import { cameraFits, createPhotos } from '/photos.js';
+import { cameraFits, createPhotos, forgetDevice } from '/photos.js';
 import { createFilm } from '/film.js';
 import { createAlarm, createSounds, firstStations } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
@@ -476,6 +476,7 @@ async function arrive({ token: next, switched }) {
   if (switched) {
     // It was in someone's own account, which keeps everything; nothing of it stays here.
     for (const key of Object.keys(localStorage)) if (key.startsWith('body-doubling:') && key !== langKey) localStorage.removeItem(key);
+    forgetDevice();
     myName = '';
   } else if (before) {
     keepLooks(before); // first: the account's look replaces this device's as soon as it syncs
@@ -2609,7 +2610,7 @@ function drawPairing() {
   let title, parts;
   if (pair && pairingStep === 'unpair') {
     title = t('unpairAsk', partnerName());
-    parts = [hint(t('unpairHint')), button('unpair', async () => {
+    parts = [hint(t('unpairHint')), button('unpairPhotos', () => showSheet('album')), button('unpair', async () => {
       unpairing = true;
       const response = await api('/api/pairing', { method: 'DELETE' });
       if (!response.ok) { unpairing = false; throw new Error(response.status); }
