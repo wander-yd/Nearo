@@ -217,6 +217,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 /* The same with words alone, beside its name. */
 .part { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 60px; padding: 6px 8px 6px 16px; }
 .part + .part { border-top: 1px solid #4b3e32; }
+.card.parts.lifts { margin-top: 12px; }
 .sheet .part h3 { margin: 0; font-size: 1rem; font-weight: 400; color: inherit; }
 .seg.words::before { inset: 0; }
 .seg.wide { width: auto; margin-top: 12px; }

@@ -223,14 +223,14 @@ function snap(place, unit) {
   spot.position.addScaledVector(right, (Math.round(x) - x) / unit).addScaledVector(up, (Math.round(y) - y) / unit);
 }
 
-// ---- one picture. width and height are the space in room pixels.
+// ---- one picture. lift: see camera() in places.js. width and height are the space in room pixels.
 let level = 0, seenFrom = Math.PI / 4;
-export function draw({ angle, near, around, width, height, rough = false, shadows = true }) {
-  const most = near || around ? [420, 320] : [SHEET.width, SHEET.height]; // no more than the room needs: every pixel costs work and memory
+export function draw({ angle, near, around, lift, width, height, rough = false, shadows = true }) {
+  const most = near || around ? [420, 320] : [SHEET.width, SHEET.height + 36]; // no more than the room needs: every pixel costs work and memory
   const w = Math.max(2, Math.min(most[0], Math.floor(width))), h = Math.max(2, Math.min(most[1], Math.floor(height)));
   pixels.resize(w, h);
   seenFrom = angle;
-  const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around);
+  const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around, lift);
   toward.set(...t); right.set(...r); up.set(...u);
   view3.position.set(...target).addScaledVector(toward, 34.6);
   view3.lookAt(...target);
