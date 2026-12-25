@@ -74,7 +74,7 @@ Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $hom
 Hover; Start-Sleep 1; Picture 'card'
 
 # ---- choosing on the strip: the status, how long, the focus, and the friend
-On-Card 30 28 start; Click; Picture 'statuses'; On-Card 25 177; Click; Start-Sleep 1; Hover
+On-Card 30 28 start; Click; Picture 'statuses'; On-Card 75 177; Click; Start-Sleep 1; Hover
 Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress)"
 On-Card 103 28 end; Click; Picture 'times'; On-Card 0 121; Click; On-Card -67 81; Click; Start-Sleep 1; Picture 'fortyfive'
 Write-Host "RESULT 50 less 5 minutes: $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^focus=' }))"

@@ -245,6 +245,7 @@ static void claim(const wstring &digits) { // answers with SAID_CLAIM: the statu
 struct Status { const wchar_t *kind, *emoji, *name, *said; };
 static const Status statuses[] = { // as in public/status.js and app.js
   { L"here", L"🙂", L"在這裡", L"" },
+  { L"walk", L"🚶", L"走走", L"說要走走" },
   { L"rest", L"🛋️", L"休息", L"說要去休息" },
   { L"nap", L"💤", L"小睡", L"說要小睡" },
   { L"eat", L"🍜", L"吃東西", L"說要去吃東西" },
