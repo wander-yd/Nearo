@@ -41,7 +41,8 @@ function Use {
   @{ mb = [Math]::Round(($list | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB); own = [Math]::Round($script:p.PrivateMemorySize64 / 1MB); cpu = ($list | Measure-Object CPU -Sum).Sum }
 }
 function Try-It($name, $settings, $seconds) {
-  "[nearo]`r`nserver=http://localhost:3998`r`nstay=1`r`nlanguage=hant`r`n$settings" | Out-File -Encoding unicode "$home_\settings.ini"
+  if ($settings -notmatch 'language=') { $settings = "language=hant`r`n$settings" }
+  "[nearo]`r`nserver=http://localhost:3998`r`nstay=1`r`n$settings" | Out-File -Encoding unicode "$home_\settings.ini"
   $script:p = Start-Process $exe -PassThru; Start-Sleep $seconds
   $a = Use; Start-Sleep 5; $script:p.Refresh(); $b = Use
   Write-Host "RESULT $name memory $($b.mb) MB (program itself $($b.own)) cpu $([Math]::Round(($b.cpu - $a.cpu) / 5 * 100)) percent of one core"
@@ -68,6 +69,8 @@ function On-Panel($x, $y) { [void][Win]::SetCursorPos($q.L + $x, $q.T + $y); Sta
 function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(front|breaks|small|every|tilt|look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
 
 # ---- signing in with the 8 digits
+Try-It 'ensignin' "language=en`r`nlook=floor" 10
+[System.Windows.Forms.SendKeys]::SendWait('12345678{ENTER}'); Start-Sleep 4; Picture 'enwrongcode'; Stop-Process $p; Start-Sleep 1
 Try-It 'signin' "look=floor" 14
 [System.Windows.Forms.SendKeys]::SendWait('12345678{ENTER}'); Start-Sleep 4; Picture 'wrongcode'
 [System.Windows.Forms.SendKeys]::SendWait("$((Friend 'code').code){ENTER}"); Start-Sleep 8

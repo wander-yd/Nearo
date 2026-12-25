@@ -32,7 +32,7 @@ static const Word words[] = {
   { L"專注中小停頓", L"专注中小停顿", L"Short pauses in focus" }, { L"每 {} 分鐘", L"每 {} 分钟", L"Every {} min" }, { L"回到右下角", L"回到右下角", L"Back to the corner" }, { L"用量", L"用量", L"Usage" },
   { L"登入", L"登录", L"Sign in" }, { L"登出", L"退出登录", L"Sign out" }, { L"關閉", L"关闭", L"Quit" },
   // signing in
-  { L"登入 Nearo", L"登录 Nearo", L"Sign in to Nearo" }, { L"在 Nearo 按：設定 › 登入方式 › 連接其他裝置\n把那裡的 8 位登入碼打在這裡。", L"在 Nearo 按：设置 › 登录方式 › 连接其他设备\n把那里的 8 位登录码打在这里。", L"In Nearo: Settings › Ways to sign in › Link another device.\nThen type the 8-digit code from there here." },
+  { L"登入 Nearo", L"登录 Nearo", L"Sign in to Nearo" }, { L"在 Nearo 按：設定 › 登入方式 › 連接其他裝置\n把那裡的 8 位登入碼打在這裡。", L"在 Nearo 按：设置 › 登录方式 › 连接其他设备\n把那里的 8 位登录码打在这里。", L"Settings › Ways to sign in › Link another device.\nNearo shows 8 digits there. Type them here." },
   { L"連接", L"连接", L"Connect" }, { L"登入碼是 8 個數字。", L"登录码是 8 个数字。", L"The code has 8 digits." }, { L"正在連接…", L"正在连接…", L"Connecting…" }, { L"登入碼不正確或已過期。", L"登录码不正确或已过期。", L"This code is wrong or has expired." },
   { L"這是配對碼，不是登入碼。", L"这是配对码，不是登录码。", L"This is a pairing code, not a sign-in code." }, { L"試太多次了，請 10 分鐘後再試。", L"试太多次了，请 10 分钟后再试。", L"Too many tries. Try again in 10 minutes." }, { L"暫時連不上 Nearo，請再試一次。", L"暂时连不上 Nearo，请再试一次。", L"Can't reach Nearo right now. Try again." },
   { L"要在這台電腦登出 Nearo 嗎？", L"要在这台电脑退出登录 Nearo 吗？", L"Sign out of Nearo on this computer?" }, { L"要從這台電腦移除 Nearo 嗎？", L"要从这台电脑移除 Nearo 吗？", L"Remove Nearo from this computer?" },
