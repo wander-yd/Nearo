@@ -69,7 +69,7 @@ const sources = Object.entries({
   '/cafe/app.js': ['cafe/app.js', 'text/javascript'],
   '/cafe/picture.js': ['cafe/picture.js', 'text/javascript'],
   '/cafe/style.css': ['cafe/style.css', 'text/css'],
-  ...Object.fromEntries(['night', 'evening', 'day'].map(time => ['/cafe/pictures/' + time + '.webp', ['cafe/pictures/' + time + '.webp', 'image/webp']])),
+  ...Object.fromEntries(['night', 'evening', 'day', 'look-0', 'look-1', 'look-2', 'look-3'].map(name => ['/cafe/pictures/' + name + '.webp', ['cafe/pictures/' + name + '.webp', 'image/webp']])),
   ...Object.fromEntries(['looks', 'pets'].map(name => ['/cafe/' + name + '.js', [name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
@@ -281,6 +281,9 @@ const eightDigits = value => /^\d{8}$/.exec(String(value ?? '').replace(/\D/g, '
 // ones are also counted for everyone together.
 const wrongInvites = ['wrong invites', 300, 60 * 60_000];
 const manyWrongInvites = () => (hits.get(wrongInvites[0])?.count ?? 0) > wrongInvites[1];
+// The same for the code of a café, which opens nothing by itself: someone inside still has to let them in.
+const wrongKnocks = ['wrong knocks', 300, 60 * 60_000];
+const manyWrongKnocks = () => (hits.get(wrongKnocks[0])?.count ?? 0) > wrongKnocks[1];
 async function inviteFrom(code) {
   const from = await db.inviteFrom(code);
   if (!from) overLimit(...wrongInvites);
@@ -445,6 +448,12 @@ async function handleApi(request, response, path) {
     if (method !== 'GET') return reply(response, 405);
     const [profile, pairing] = await Promise.all([db.profile(account), db.pairing(account)]);
     return reply(response, 200, { ...profile, pairing });
+  }
+  if (path === '/api/cafe') { // whether a code opens their own café: then they need not knock
+    if (method !== 'POST') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data !== undefined) reply(response, 200, { own: cafes.isOwn(await db.sharedHome(account), data?.code) });
+    return;
   }
   if (path === '/api/pairing') {
     if (method === 'GET') return reply(response, 200, await db.pairing(account));
@@ -654,6 +663,16 @@ server.on('upgrade', async (request, socket, head) => {
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
   const failed = () => socket.destroy();
   socket.on('error', failed);
+  // A friend comes to the café with its code, or with the pass they got when they were let in.
+  const key = cafe && /^nearo-cafe, *(\d{6}|[a-f0-9]{32})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
+  if (key) {
+    const refused = limited(request, 'knock', 40, 10 * 60_000) || key.length === 6 && manyWrongKnocks();
+    socket.off('error', failed);
+    return sockets.handleUpgrade(request, socket, head, ws => {
+      if (refused) { ws.on('error', () => {}); return ws.close(4012, 'Too many tries'); }
+      if (!cafes.knock(ws, key, phone) && key.length === 6) overLimit(...wrongKnocks);
+    });
+  }
   if (cafe) {
     let account = null, home = null, saved = null;
     try {
