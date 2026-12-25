@@ -23,7 +23,7 @@ import java.util.Set;
  * "rests [[from, to], ...]" plans when the music pauses by itself (Rests.java).
  */
 class Music {
-  private static final Map<String, Integer> KEYS = Map.of(
+  static final Map<String, Integer> KEYS = Map.of(
     "play", KeyEvent.KEYCODE_MEDIA_PLAY,
     "pause", KeyEvent.KEYCODE_MEDIA_PAUSE,
     "next", KeyEvent.KEYCODE_MEDIA_NEXT,

@@ -3,5 +3,6 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
   <application android:label="Player">
     <service android:name=".Player" android:exported="true" android:foregroundServiceType="mediaPlayback" />
+    <activity android:name=".Full" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
   </application>
 </manifest>
