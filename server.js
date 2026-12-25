@@ -6,7 +6,6 @@ import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
-import { cleanJpeg } from './jpeg.js';
 import { cleanBooks } from './books.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
@@ -55,6 +54,7 @@ const sources = Object.entries({
   '/album.js': ['album.js', 'text/javascript'],
   '/bubbles.js': ['bubbles.js', 'text/javascript'],
   '/photos.js': ['photos.js', 'text/javascript'],
+  '/lock.js': ['lock.js', 'text/javascript'],
   '/film.js': ['film.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
@@ -311,9 +311,25 @@ async function inviteFrom(code) {
   return from;
 }
 
-// Photos are deleted a day after the last one came. When the server slept through
+const photoId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/, photoDevice = /^[a-f0-9]{32}$/;
+const photoKey = /^[A-Za-z0-9+/]{167}=$/; // 125 bytes: see public/lock.js
+// A photo as public/lock.js packs it: the length of a JSON head, the head, the locked picture.
+// What is in it cannot be checked here, only its shape.
+function readSealed(body) {
+  if (body.length < 8) return null;
+  const end = 4 + body.readUInt32BE(0);
+  if (end > 120_000 || end + 28 > body.length) return null;
+  let head;
+  try { head = JSON.parse(body.toString('utf8', 4, end)); } catch { return null; }
+  const { small, words, keys } = head ?? {};
+  if (typeof small !== 'string' || typeof words !== 'string' || words.length > 1400 || !keys || typeof keys !== 'object') return null;
+  const given = Object.entries(keys);
+  if (!given.length || given.length > 40 || !given.every(([device, key]) => photoDevice.test(device) && photoKey.test(key))) return null;
+  return { data: body.subarray(end), small: Buffer.from(small, 'base64'), words: Buffer.from(words, 'base64'), keys };
+}
+// Photos nobody kept are deleted a day after the last one came. When the server slept through
 // that, they go at the next start; nothing older than a day is ever handed out.
-const maxPhoto = 1_500_000;
+const maxPhoto = 1_600_000;
 let expiry = 0;
 function expirePhotos() {
   clearTimeout(expiry);
@@ -572,29 +588,53 @@ async function handleApi(request, response, path) {
   }
   if (path === '/api/photos') {
     if (method !== 'GET') return reply(response, 405);
-    return reply(response, 200, { photos: await db.photos(account) });
+    return reply(response, 200, await db.photos(account, new URL(request.url, 'http://localhost').searchParams.get('device') ?? ''));
   }
-  const photo = /^\/api\/photos\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(path)?.[1];
+  if (path === '/api/photo-device') {
+    if (method !== 'PUT') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const key = typeof data?.key === 'string' && /^[A-Za-z0-9+/]{87}=$/.test(data.key) ? Buffer.from(data.key, 'base64') : null;
+    if (key?.length !== 65 || key[0] !== 4) return reply(response, 400);
+    if (overLimit('photo device ' + account, 60, 60 * 60_000)) return reply(response, 429);
+    const id = createHash('sha256').update(key).digest('hex').slice(0, 32);
+    if (await db.addPhotoDevice(account, id, data.key)) tell([account, await db.partnerOf(account)], 'photos');
+    return reply(response, 200, { id });
+  }
+  if (path === '/api/photo-keys') { // a device hands on the keys it has
+    if (method !== 'POST') return reply(response, 405);
+    const data = await readJson(request, response, 32_768);
+    if (data === undefined) return;
+    if (!Array.isArray(data) || data.length > 100 || !data.every(given => photoId.test(given?.photo) && photoDevice.test(given.device) && photoKey.test(given.key))) return reply(response, 400);
+    if (await db.givePhotoKeys(account, data)) tell([account, await db.partnerOf(account)], 'photos');
+    return reply(response, 204);
+  }
+  const [, photo, small] = /^\/api\/photos\/([a-f0-9-]{36})(\/small)?$/.exec(path) ?? [];
+  if (photo && !photoId.test(photo)) return reply(response, 404);
   if (photo) {
     if (method === 'GET') {
-      const data = await db.photo(account, photo);
-      if (!data) return reply(response, 404);
-      response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      return response.end(data);
+      const found = await db.photo(account, photo, small ? 'small' : 'data');
+      if (!found) return reply(response, 404);
+      response.writeHead(200, { 'Content-Type': found.sealed ? 'application/octet-stream' : 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return response.end(found.bytes);
     }
+    if (small) return reply(response, 405);
     if (method === 'PUT') {
       if (overLimit('photo ' + account, 60, 60 * 60_000)) return reply(response, 429);
       const body = await readBytes(request, response, maxPhoto);
       if (body === undefined) return;
-      const data = cleanJpeg(body);
-      if (!data) return reply(response, 400);
-      const result = await db.addPhoto(account, photo, data);
+      const sealed = readSealed(body);
+      if (!sealed) return reply(response, 400);
+      const result = await db.addPhoto(account, photo, sealed);
       if (result !== 'ok') return reply(response, 409, { problem: result });
       expirePhotos();
-    } else if (method === 'POST') { // seen, and maybe a heart or a wave
+    } else if (method === 'POST') { // kept or not by its sender; or seen, and maybe a heart or a wave
       const data = await readJson(request, response);
       if (data === undefined) return;
-      if (!await db.answerPhoto(account, photo, { heart: data?.heart === true, wave: data?.wave === true })) return reply(response, 404);
+      if (typeof data?.kept === 'boolean') {
+        const result = await db.keepPhoto(account, photo, data.kept);
+        if (result !== 'ok') return reply(response, result === 'full' ? 409 : 404);
+      } else if (!await db.answerPhoto(account, photo, { heart: data?.heart === true, wave: data?.wave === true })) return reply(response, 404);
     } else if (method === 'DELETE') await db.removePhoto(account, photo);
     else return reply(response, 405);
     tell([account, await db.partnerOf(account)], 'photos');
