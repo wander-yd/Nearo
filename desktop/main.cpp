@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 7 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 8 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -48,6 +48,7 @@ static bool plain = false; // the window shows a stored picture, without the web
 static wstring folder, settingsFile;
 static wstring look = L"floor";
 static int saver = 0, size = 100, opacity = 100, locked = 0, through = 0, hideFull = 1;
+static int front = 1; // always before other windows; 0: on the desktop, behind them
 static int tilt = 35; // how high the camera looks from: 20, 35 or 50 degrees
 static double angle = 0; // which side of the room is seen, kept for each look
 static int placed = 0, right = 0, bottom = 0; // where they dragged it: its bottom right corner
@@ -74,6 +75,7 @@ static void readSettings() {
   locked = readNumber(L"locked", locked);
   through = readNumber(L"through", through);
   hideFull = readNumber(L"hideFull", hideFull);
+  front = readNumber(L"front", front);
   tilt = readNumber(L"tilt", tilt);
   if (tilt != 20 && tilt != 50) tilt = 35;
   placed = readNumber(L"placed", 0);
@@ -99,6 +101,17 @@ static void paint();
 static void raisePanel();
 static bool menuOpen = false; // the panel is open
 static int sliding = 0;       // the slider on it being dragged
+static HWND deepest;                 // never shown, below every other window: tells when the desktop itself was called up
+static ULONGLONG liftedUntil = 0;    // called while it is behind other windows: for a moment it comes to the front
+// "Show desktop" puts the desktop before the other windows. What stands on the desktop has to come along then.
+static bool desktopCalled() {
+  for (HWND other = GetWindow(deepest, GW_HWNDPREV); other; other = GetWindow(other, GW_HWNDPREV)) {
+    wchar_t kind[40];
+    if (IsWindowVisible(other) && GetClassNameW(other, kind, 40) && (!wcscmp(kind, L"WorkerW") || !wcscmp(kind, L"Progman"))) return true;
+  }
+  return false;
+}
+static HWND depth() { return front || GetTickCount64() < liftedUntil || desktopCalled() ? HWND_TOPMOST : HWND_BOTTOM; }
 static void place() {
   double k = 2.0 * size / 100 * std::max(1.0, std::round(GetDpiForWindow(window) / 96.0 - .01));
   int w = (int)std::lround(roomWidth * k), h = (int)std::lround(roomHeight * k), x, y;
@@ -113,7 +126,7 @@ static void place() {
     x = info.rcWork.right - w - 12;
     y = info.rcWork.bottom - h + emptyBelow(h);
   }
-  SetWindowPos(window, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
+  SetWindowPos(window, depth(), x, y, w, h, SWP_NOACTIVATE);
   if (controller && !painter) controller->put_Bounds({ 0, 0, w, h });
   if (plain) paint();
   raisePanel();
@@ -466,7 +479,7 @@ static void press(int id) {
 
 // ---- the panel, on a right click or from the icon next to the clock
 static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
-enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, HIDE_FULL, CORNER, USE, STARTUP, TILT_LOW, TILT_MIDDLE, TILT_HIGH, REST_BREAKS, REST_SMALL, OPEN_SITE, SIGN, QUIT };
+enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, FRONT, HIDE_FULL, CORNER, USE, STARTUP, TILT_LOW, TILT_MIDDLE, TILT_HIGH, REST_BREAKS, REST_SMALL, OPEN_SITE, SIGN, QUIT };
 static bool hidden = false; // something fills the screen
 static void drawPanel();
 
@@ -483,6 +496,7 @@ static void choose(int id) {
     case SAVER: saver = !saver; keep(L"saver", saver); show(); countAgain(); break;
     case LOCK: locked = !locked; keep(L"locked", locked); break;
     case THROUGH: through = !through; keep(L"through", through); break;
+    case FRONT: front = !front; keep(L"front", front); liftedUntil = 0; place(); break;
     case HIDE_FULL: hideFull = !hideFull; keep(L"hideFull", hideFull); break;
     case CORNER: placed = 0; keep(L"placed", 0); place(); break;
     case USE: showUse(); break;
@@ -534,7 +548,10 @@ static void watchCard() { // opens after a moment on the room, closes a moment a
   showCard(show_);
 }
 // The taskbar is always on top too, and comes to the front when it is used. Stay before it.
-static void stayInFront() {
+static void stayInPlace() {
+  const bool before = GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST, wanted = depth() == HWND_TOPMOST;
+  if (before != wanted) SetWindowPos(window, depth(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  if (!wanted) return;
   RECT mine, bar, both;
   GetWindowRect(window, &mine);
   for (HWND other = GetWindow(window, GW_HWNDPREV); other; other = GetWindow(other, GW_HWNDPREV)) {
@@ -761,10 +778,10 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       return 0;
     }
     case WM_RBUTTONUP: openPanel(false); return 0;
-    case WM_APP + 2: if (!hidden) { place(); announce(L"在這裡 👋"); play(seat, L"wave"); } return 0; // the page asked for it
+    case WM_APP + 2: if (!hidden) { liftedUntil = GetTickCount64() + 8000; place(); announce(L"在這裡 👋"); play(seat, L"wave"); } return 0; // the page asked for it
     case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) openPanel(true); return 0;
     case WM_TIMER:
-      if (w == 1) { static int n = 0; watchMouse(); watchCard(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInFront(); }
+      if (w == 1) { static int n = 0; watchMouse(); watchCard(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInPlace(); }
       if (w == 2) { watchFullScreen(); everySecond(); }
       if (w == 3) { KillTimer(hwnd, 3); sinceTime = usedTime(); since = GetTickCount64(); }
       return 0;
@@ -804,7 +821,7 @@ static void makeWindow(bool forPicture) {
   }
   plain = forPicture;
   hidden = false;
-  window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT | (plain ? 0 : WS_EX_NOREDIRECTIONBITMAP),
+  window = CreateWindowExW((front ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT | (plain ? 0 : WS_EX_NOREDIRECTIONBITMAP),
     L"NearoDesk", L"Nearo", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
   if (old) { swapping = true; DestroyWindow(old); swapping = false; }
   tray.hWnd = window;
@@ -908,6 +925,8 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   sheet_.lpfnWndProc = handlePanel; sheet_.hInstance = self; sheet_.lpszClassName = L"NearoPanel";
   RegisterClassW(&quiet); RegisterClassW(&over); RegisterClassW(&form); RegisterClassW(&sheet_);
   ears = CreateWindowExW(0, L"NearoNews", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, self, nullptr);
+  deepest = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"NearoNews", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, self, nullptr);
+  SetWindowPos(deepest, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   card = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"NearoCard", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
   bubble = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, L"NearoCard", L"bubble", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);
   panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, L"NearoPanel", L"Nearo", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, self, nullptr);

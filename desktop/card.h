@@ -34,6 +34,11 @@ static const std::vector<DWORD> &dotsOf(const wstring &emoji) {
   static std::map<wstring, std::vector<DWORD>> drawn;
   auto &dots = drawn[emoji];
   if (!dots.empty()) return dots;
+  if (emoji == L"💬") { // the font's own is a pale blob on paper
+    const char *rows[] = { "..............", ".############.", "#oooooooooooo#", "#oooooooooooo#", "#oooooooooooo#", "#oo##o##o##oo#", "#oo##o##o##oo#", "#oooooooooooo#", "#oooooooooooo#", ".####ooo#####.", "....#oo#......", "....#o#.......", "....##........", ".............." };
+    for (auto row : rows) for (int x = 0; x < DOTS; x++) dots.push_back(row[x] == '#' ? 0xff4a3240 : row[x] == 'o' ? 0xfffffaf0 : 0);
+    return dots;
+  }
   const int FINE = 4, SIDE = DOTS * FINE;
   ComPtr<IWICImagingFactory> factory;
   ComPtr<IWICBitmap> large;
