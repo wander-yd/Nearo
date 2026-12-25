@@ -54,12 +54,32 @@ function buildWall(side, id, planks, paint, flat) {
   slab(0, RAIL - .08, W, .2, '#7a4c38', inside(.1), .1, { id: 'trim' });
   slab(-.26, H, W + .52, .22, darkWood, side < 3 ? -.26 : W - .1, .36, { id: 'trim' });
 }
+// A closed book: two covers, a back and the pages between them. It lies with its back to the left; long, wide and thick are its size.
+const pages = '#f3ead6';
+function lying(to, [x, h, y], turn, [long, wide, thick], colour, id) {
+  const book = group(to, [x, h, y], turn), own = { to: book, id };
+  for (const up of [.03, thick - .03]) shape(new T.BoxGeometry(long, .06, wide), colour, [0, up, 0], own);
+  shape(new T.BoxGeometry(.07, thick, wide), colour, [.035 - long / 2, thick / 2, 0], own);
+  shape(new T.BoxGeometry(long - .07, thick - .11, wide - .06), pages, [.01, thick / 2, 0], own);
+}
+// The same on a shelf of wall 1, its back to the room. band: the colour of a strip across it; lean: how far it tips over.
+function standing(y, h, [wide, tall], colour, band, id, lean = 0) {
+  const book = group(scene, [.34, h, y]), own = { to: book, id };
+  book.rotation.x = lean;
+  for (const z of [.03, wide - .03]) shape(new T.BoxGeometry(.5, tall, .06), colour, [0, tall / 2, z], own);
+  shape(new T.BoxGeometry(.07, tall, wide), colour, [.22, tall / 2, wide / 2], own);
+  shape(new T.BoxGeometry(.42, tall - .05, wide - .12), pages, [-.03, tall / 2 - .025, wide / 2], own);
+  if (band) shape(new T.BoxGeometry(.03, .1, wide), band, [.265, tall - .2, wide / 2], own);
+}
 onWall(1, () => {
   buildWall(1, 'wall', ['#a9805c', '#9c7452'], paint.wall.long, false);
   // bookshelves
   for (const h of [4.4, 3.0]) box(0, 6.3, h, .62, 2.9, .16, darkWood);
-  for (const [i, [y, w, tall, colour]] of [[8.9, .24, .8, '#c85a4a'], [8.64, .2, .7, '#e0b050'], [8.34, .28, .85, '#4f7f9a'], [8.1, .2, .65, '#7a9a55'], [7.15, .5, .45, '#e8dcc0'], [6.6, .32, .7, '#5f8f6a']].entries()) box(.08, y, 4.56, .42, w, tall, colour, { id: 'book' + i % 3 });
-  for (const [i, [y, w, tall, colour]] of [[8.5, .5, .6, '#6fa0b8'], [7.6, .6, .5, '#c98a4a'], [6.95, .25, .7, '#c85a4a'], [6.68, .25, .75, '#e8dcc0']].entries()) box(.08, y, 3.16, .42, w, tall, colour, { id: 'book' + i % 3 });
+  const red = '#c05548', blue = '#4f7f9a', green = '#5f8f6a', gold = '#e0b050';
+  for (const [i, [y, wide, tall, colour, band, lean]] of [[8.78, .34, .8, red, gold], [8.44, .32, .66, gold], [8.06, .36, .88, blue], [7.5, .32, .8, green, null, .26]].entries()) standing(y, 4.56, [wide, tall], colour, band, 'book' + i % 3, lean);
+  for (const [i, [turn, size, colour]] of [[0, [.84, .5, .27], red], [.12, [.72, .48, .25], blue]].entries()) lying(scene, [.36, 4.56 + i * .27, 6.86], Math.PI / 2 + turn, size, colour, 'book' + i);
+  for (const [i, [turn, size, colour]] of [[0, [.9, .5, .27], green], [-.12, [.76, .48, .25], gold]].entries()) lying(scene, [.36, 3.16 + i * .27, 8.55], Math.PI / 2 + turn, size, colour, 'book' + i);
+  for (const [i, [y, wide, tall, colour, band]] of [[7.2, .36, .72, blue], [6.84, .34, .88, red, gold], [6.5, .34, .78, green]].entries()) standing(y, 3.16, [wide, tall], colour, band, 'book' + i % 3);
   byFire(() => box(0, 1.5, 2.6, 1.1, 2.2, 3.5, '#8c7869')); // chimney
 });
 onWall(2, () => {
@@ -278,11 +298,7 @@ moved([5.1, 5.05], plan.table.at, { size: even(plan.table.size) }, () => {
 });
 
 // ---- a small stack of books on the floor
-for (const [i, colour] of ['#4f7f9a', '#e0b050', '#a8483f'].entries()) {
-  const b = box(-.45, -.32, 0, .9 - i * .08, .64, .17, colour);
-  b.position.set(plan.books[0] + i * .04, .085 + i * .17, plan.books[1] - i * .02);
-  b.rotation.y = .3 - i * .28;
-}
+for (const [i, colour] of ['#4f7f9a', '#c05548'].entries()) lying(scene, [plan.books[0] + i * .04, i * .3, plan.books[1]], .3 - i * .4, [.9 - i * .1, .64, .3], colour, 'floorbook' + i);
 
 // ---- two pairs of shoes under the coats, next to the door
 for (const [i, [middle, colour, trim]] of [[3.94, '#4a4857', '#85839a'], [5.46, '#efe6d6', '#c9a27a']].entries()) for (const s of [-1, 1]) { // short boots: a low toe, a high ankle
@@ -479,12 +495,7 @@ moved([0, 0], plan.desk.at, {}, () => {
     to.rotation.z = lean;
     shape(new T.BoxGeometry(.11, .5, .11), colour, [0, 0, 0], { to, id: 'pencil' + i, flat: true });
   }
-  for (const [i, [x, y, h, colour, turn]] of [[1.86, .2, 1.5, '#a8483f', 0], [1.86, .2, 1.73, '#4f7f9a', .35]].entries()) { // books: two covers, a back and the pages
-    const to = group(holding(), [x, h, y], turn), id = 'book' + i;
-    for (const up of [0, .17]) shape(new T.BoxGeometry(.6, .06, .5), colour, [0, up + .03, 0], { to, id });
-    shape(new T.BoxGeometry(.07, .23, .5), colour, [-.28, .115, 0], { to, id });
-    shape(new T.BoxGeometry(.53, .12, .44), '#f3ead6', [.01, .115, 0], { to, id });
-  }
+  for (const [i, [h, colour, turn]] of [[1.5, '#a8483f', 0], [1.73, '#4f7f9a', .35]].entries()) lying(holding(), [1.86, h, .2], turn, [.6, .5, .23], colour, 'book' + i);
 });
 
 // ---- the two of you, in a frame between the chimney and the shelves
