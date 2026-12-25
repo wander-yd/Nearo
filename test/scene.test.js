@@ -170,6 +170,48 @@ for (const [name, part] of Object.entries(parts)) test(name + ': each draws and 
   assert.deepEqual(page.errors, []);
 });
 
+test('drawing only what moved gives the same picture as drawing everything', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.route('**/__room', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__room');
+  const result = await page.evaluate(async () => {
+    const view = await import('/room/view.js'), { presets } = await import('/looks.js'), wrong = [];
+    if (!view.start(0, true)) return { report: view.report };
+    const whole = { angle: Math.PI / 4, width: 232, height: 226, rough: true, shadows: false };
+    let tested = 0, moved = 0;
+    for (const [time, weather, yard, one, two] of [
+      ['evening', 'clear', false, { look: presets.black, pose: 'sit' }, { look: presets.white, pose: 'rest' }],
+      ['day', 'snow', false, { look: presets.white, pose: 'eat', mood: 'happy' }, { cat: 'cat', asleep: false, plans: '' }],
+      ['night', 'rain', false, { look: presets.black, pose: 'cook', gesture: 'wave' }, { cat: 'capybara', asleep: true, plans: 'sleep' }],
+      ['night', 'clear', true, { look: presets.black, pose: 'phone' }, { look: presets.white, pose: 'drink' }],
+      ['day', 'rain', true, { look: presets.black, pose: 'sit' }, { cat: 'rabbit', asleep: false, plans: '' }],
+    ]) {
+      await view.showYard(yard);
+      view.setLight(time, true); view.setWeather(weather); view.showPot(one.pose === 'cook');
+      view.seat(0, one); view.seat(1, two); view.breathe(0);
+      view.draw({ ...whole, shadows: true });
+      let last = '';
+      for (let beat = 1; beat < 13; beat++) {
+        view.burn(beat);
+        view.moveAll(100 + beat * .7, beat);
+        view.draw({ ...whole, part: true });
+        const part = view.canvas.toDataURL();
+        if (part !== last) moved++;
+        last = part;
+        if (beat % 4) continue; // a few in a row, so a mistake left behind by one of them is seen as well
+        view.draw(whole);
+        tested++;
+        if (view.canvas.toDataURL() !== part) wrong.push([time, weather, yard, beat].join(' '));
+      }
+    }
+    return { wrong, tested, moved };
+  });
+  assert.deepEqual(result.wrong, [], 'the same pixels');
+  assert.equal(result.tested, 15);
+  assert.ok(result.moved > 40, 'something moves in nearly every picture: ' + result.moved);
+  assert.deepEqual(page.errors, []);
+});
+
 test('seen straight on, the room has clean sides', { timeout: 60_000 }, async () => {
   const page = await newUser(withGl);
   await page.route('**/__sides', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));

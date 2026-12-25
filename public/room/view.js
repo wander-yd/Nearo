@@ -5,6 +5,7 @@ import { person, onFeet } from './people.js';
 import { animals } from './animals.js';
 export { setClock } from './clock.js';
 import { Pixels, patch, FACE } from './pixels.js';
+import { Before, boxOf, parts } from './dirty.js';
 import { atDesk, camera, facing as faceOf, overHead, seats, spotFor, spots, tiles, CAT, FULL, SHEET, TAU, TILE } from './places.js';
 
 // Drawn on a canvas off the page and copied to the ordinary one people see, so
@@ -223,14 +224,42 @@ function snap(place, unit) {
   spot.position.addScaledVector(right, (Math.round(x) - x) / unit).addScaledVector(up, (Math.round(y) - y) / unit);
 }
 
+// ---- what changed since the last picture
+const before = new Before();
+let drawnAs = '', stamps = [];
+// The window, where rain and snow fall without anything moving.
+let pane = null;
+function windowBox() {
+  if (pane) return pane;
+  pane = new T.Box3();
+  scene.traverse(({ geometry, matrixWorld }) => {
+    const tags = geometry?.attributes.aTag, at = geometry?.attributes.position;
+    for (let i = 0; i < (tags?.count ?? 0); i++) if (tags.getX(i) >= 246 && tags.getX(i) <= 248) pane.expandByPoint(point.fromBufferAttribute(at, i).applyMatrix4(matrixWorld));
+  });
+  return pane;
+}
+// Eyes, mouths and fringes are drawn on the head without moving it.
+function changedFaces(w, h) {
+  const now = sitting.map((_, i) => {
+    let rows = '';
+    for (let y = 0; y < FACE; y++) rows += String.fromCharCode(...pixels.face.subarray((y * FACE * seats.length + i * FACE) * 4, (y * FACE * seats.length + i * FACE + FACE) * 4));
+    return [paint.uFace.value.slice(i * 4, i * 4 + 4), paint.uOrg.value.slice(i * 2, i * 2 + 2), rows].join();
+  });
+  const changed = sitting.filter(({ who }, i) => who?.marks && now[i] !== stamps[i]);
+  stamps = now;
+  return changed.map(({ who }) => boxOf(around3.setFromObject(who.head), null, view3, w, h));
+}
+
 // ---- one picture. lift: see camera() in places.js. width and height are the space in room pixels.
+// part: true when only people, animals, the fire and the weather went on since the last picture. Then only what
+// differs is drawn again. Anything else, such as light, colours or the season, needs the whole picture.
 let level = 0, seenFrom = Math.PI / 4;
-export function draw({ angle, near, around, lift, width, height, rough = false, shadows = true }) {
+export function draw({ angle, near, around, lift, width, height, rough = false, shadows = true, part = false }) {
   const most = near || around ? [420, 320] : [SHEET.width, SHEET.height + 36]; // no more than the room needs: every pixel costs work and memory
   const w = Math.max(2, Math.min(most[0], Math.floor(width))), h = Math.max(2, Math.min(most[1], Math.floor(height)));
   pixels.resize(w, h);
   seenFrom = angle;
-  const { target, toward: t, right: r, up: u, unit, zoom } = camera(angle, near, around, lift);
+  const from = camera(angle, near, around, lift), { target, toward: t, right: r, up: u, unit, zoom } = from;
   toward.set(...t); right.set(...r); up.set(...u);
   view3.position.set(...target).addScaledVector(toward, 34.6);
   view3.lookAt(...target);
@@ -253,7 +282,12 @@ export function draw({ angle, near, around, lift, width, height, rough = false, 
   paint.uS.value = zoom;
   if (shadows) renderer.shadowMap.needsUpdate = true;
   detail.value = level === 2 || rough ? 2 : 4;
-  pixels.draw(scene, view3, detail.value, level === 2 && plain);
+  const as = JSON.stringify([from, w, h, detail.value, level]), boxes = [...before.since(scene, view3, w, h), ...changedFaces(w, h)];
+  const falls = paint.weather.value > 0, outside = yard?.isOutside();
+  if (falls && !outside) boxes.push(boxOf(windowBox(), null, view3, w, h));
+  // The shadows people cast can reach across the room, and in the yard it rains everywhere.
+  pixels.draw(scene, view3, detail.value, level === 2 && plain, part && !shadows && !(falls && outside) && as === drawnAs && parts(boxes, w, h) || undefined);
+  drawnAs = as;
 }
 
 // One person or animal alone on a clear background, in daylight, for a small picture on a button.
@@ -344,4 +378,5 @@ export function measure(rough = false) {
 }
 
 // Lets go of the memory of the other way of drawing, after someone changed the detail.
-export const forget = () => pixels.forget();
+export const forget = () => { drawnAs = ''; pixels.forget(); };
+canvas.addEventListener('webglcontextrestored', () => { drawnAs = ''; }); // the last picture is lost
