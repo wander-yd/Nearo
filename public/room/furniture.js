@@ -262,11 +262,14 @@ for (const [i, [y, colour, sole]] of [[4.05, '#33323c', '#77758a'], [5, '#efe6d6
   soft(9.35, y + s + .01, .2, .3, .25, .22, colour, .05, own);
 }
 
-// ---- plant, or at Christmas a small fir. Each stays apart, so they can be swapped; they share their object names.
-const plant = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]), fir = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]);
+// ---- where the plant stands, and what comes with a season. Only one season is ever seen, so they share their
+// object names. Each stays apart from the room, so they can be swapped.
+const bySeason = {}; // by the names in ../decor.js: what is seen then. The plant belongs to no season.
+const shows = (season, at) => { const g = group(scene, at); (bySeason[season] ??= []).push(g); return g; };
+const corner = [plan.plant.at[0], 0, plan.plant.at[1]], mantel = plan.fire - 2.6;
 {
-  const to = plant;
-  plant.scale.setScalar(plan.plant.size);
+  const to = shows('none', corner);
+  to.scale.setScalar(plan.plant.size);
   drum(.52, .38, .85, 8, '#b5653f', [0, .42, 0], { to, id: 'plantpot' });
   drum(.6, .6, .2, 8, '#c97a50', [0, .88, 0], { to, id: 'plantrim' });
   for (let k = 0; k < 11; k++) {
@@ -278,49 +281,154 @@ const plant = group(scene, [plan.plant.at[0], 0, plan.plant.at[1]]), fir = group
     mesh.rotation.set(k < 2 ? .12 : .45 + (k % 3) * .16, k * 2.4, 0);
   }
 }
-const bulbs = ['#e85a4a', '#ffd95e', '#6fc0b0'], needles = '#3f7a4a', bulb = { id: 'detail', flat: true };
+const small = { id: 'detail', flat: true };
+// Christmas: a small fir, a garland over the window and along the mantel, and two stockings.
 {
-  const to = fir;
-  drum(.32, .26, .5, 8, wood, [0, .25, 0], { to, id: 'plantpot' });
-  for (const [i, [r, h, tall]] of [[1.05, .45, 1.15], [.82, 1.15, 1.05], [.56, 1.8, .95]].entries()) shape(new T.ConeGeometry(r, tall, 9), i % 2 ? '#4a8a55' : needles, [0, h + tall / 2, 0], { to, id: 'leaf' + i });
-  shape(new T.OctahedronGeometry(.2, 0), '#ffd95e', [0, 2.92, 0], { to, ...bulb });
-  for (let k = 0; k < 13; k++) {
-    const turn = k * 2.4, r = .98 - k * .062;
-    box(Math.cos(turn) * r - .09, Math.sin(turn) * r - .09, .62 + k * .155, .18, .18, .18, bulbs[k % 3], { to, ...bulb });
+  const bulbs = ['#e85a4a', '#ffd95e', '#6fc0b0'], needles = '#3f7a4a';
+  {
+    const to = shows('christmas', corner);
+    drum(.32, .26, .5, 8, wood, [0, .25, 0], { to, id: 'plantpot' });
+    for (const [i, [r, h, tall]] of [[1.05, .45, 1.15], [.82, 1.15, 1.05], [.56, 1.8, .95]].entries()) shape(new T.ConeGeometry(r, tall, 9), i % 2 ? '#4a8a55' : needles, [0, h + tall / 2, 0], { to, id: 'leaf' + i });
+    shape(new T.OctahedronGeometry(.2, 0), '#ffd95e', [0, 2.92, 0], { to, ...small });
+    for (let k = 0; k < 13; k++) {
+      const turn = k * 2.4, r = .98 - k * .062;
+      box(Math.cos(turn) * r - .09, Math.sin(turn) * r - .09, .62 + k * .155, .18, .18, .18, bulbs[k % 3], { to, ...small });
+    }
   }
-}
-// The rest of Christmas: a garland over the window and along the mantel, and two stockings.
-const christmas = group(scene);
-{
-  const to = christmas, green = { to, id: 'garland', flat: true };
+  const to = shows('christmas'), green = { to, id: 'garland', flat: true };
   onWall(2, () => {
     for (let k = 0; k < 12; k++) {
       const x = 5.1 + k * .37, h = 5.95 - Math.sin(k / 11 * Math.PI * 2) ** 2 * .22;
       soft(x, .1, h, .42, .3, .34, needles, .08, green);
-      if (k % 2) box(x + .12, .36, h + .02, .19, .14, .19, bulbs[(k >> 1) % 3], { to, ...bulb });
+      if (k % 2) box(x + .12, .36, h + .02, .19, .14, .19, bulbs[(k >> 1) % 3], { to, ...small });
     }
   });
-  const y0 = plan.fire - 2.6;
   for (let k = 0; k < 9; k++) {
-    const y = y0 + .95 + k * .4;
+    const y = mantel + .95 + k * .4;
     soft(1.62, y, 2.62, .34, .44, .3, needles, .08, green);
-    if (k % 2 === 0) box(1.9, y + .1, 2.66, .14, .19, .19, bulbs[(k >> 1) % 3], { to, ...bulb });
+    if (k % 2 === 0) box(1.9, y + .1, 2.66, .14, .19, .19, bulbs[(k >> 1) % 3], { to, ...small });
   }
-  for (const [y, colour, cuff] of [[y0 + 1.2, '#c8443f', '#f3ece0'], [y0 + 3.7, '#f3ece0', '#c8443f']]) { // white for one of you, red for the other
+  for (const [y, colour, cuff] of [[mantel + 1.2, '#c8443f', '#f3ece0'], [mantel + 3.7, '#f3ece0', '#c8443f']]) { // white for one of you, red for the other
     soft(1.6, y, 1.72, .3, .42, .85, colour, .08, { to, id: 'stocking' });
     soft(1.62, y, 1.62, .62, .42, .32, colour, .08, { to, id: 'stocking' });
     box(1.58, y - .03, 2.42, .36, .48, .2, cuff, { to, id: 'cuff' });
   }
 }
-for (const to of [plant, fir, christmas]) to.traverse(o => { if (o.isMesh) o.userData.own = true; }); // not part of the still room
-fir.visible = christmas.visible = false;
+// Chinese New Year: a kumquat tree with red envelopes, lanterns over the window, 福 on the wall, firecrackers and
+// tangerines by the fire, and couplets around the door.
+{
+  const red = '#d0392f', darkRed = '#a82a28', gold = '#ffd05a', orange = '#f59a2e';
+  {
+    const to = shows('newyear', corner);
+    drum(.56, .4, .75, 8, red, [0, .38, 0], { to, id: 'plantpot' });
+    drum(.62, .62, .16, 8, gold, [0, .8, 0], { to, id: 'plantrim' });
+    drum(.09, .11, .6, 6, darkWood, [0, 1.1, 0], { to, id: 'leaf0' });
+    for (const [i, [r, x, h, y]] of [[.78, 0, 1.75, 0], [.56, .1, 2.42, -.08]].entries()) shape(new T.IcosahedronGeometry(r, 1), i ? '#5a9a52' : '#43814a', [x, h, y], { to, id: 'leaf' + (i + 1) });
+    for (let k = 0; k < 17; k++) {
+      const turn = k * 2.4, up = k < 11, r = up ? .76 : .52, h = up ? -.45 + k * .1 : -.1 + (k - 11) * .1, out = Math.sqrt(r * r - h * h);
+      shape(new T.OctahedronGeometry(.13, 0), orange, [Math.cos(turn) * out, (up ? 1.75 : 2.42) + h, Math.sin(turn) * out], { to, ...small });
+    }
+    for (const turn of [.5, 2.4, 4.2, 5.6]) { // red envelopes
+      const paper = group(to, [Math.cos(turn) * .8, 1.25, Math.sin(turn) * .8], -turn);
+      box(-.04, -.15, 0, .08, .3, .44, red, { to: paper, id: 'cuff', flat: true });
+      box(-.06, -.07, .15, .12, .14, .14, gold, { to: paper, ...small });
+    }
+  }
+  const to = shows('newyear'), flat = { to, flat: true };
+  onWall(2, () => {
+    for (let k = 0; k < 5; k++) {
+      const x = 5.35 + k * .92, h = 5.05 + (k % 2 ? .3 : 0);
+      box(x - .03, .42, h + .3, .06, .06, 5.95 - h, gold, { ...flat, id: 'garland' });
+      const lantern = shape(new T.SphereGeometry(.38, 10, 8), red, [x, h, .46], { to, id: 'stocking' + k % 2, flat: true });
+      lantern.scale.y = .82;
+      for (const up of [-.35, .27]) drum(.17, .17, .1, 8, gold, [x, h + up + .04, .46], { ...flat, id: 'garland' });
+      box(x - .05, .41, h - .62, .1, .1, .3, gold, { to, ...small });
+    }
+    box(5, .42, 6.0, 4.4, .06, .07, gold, { ...flat, id: 'garland' });
+    // 福 on its corner
+    const at = group(to, [3.1, 4.3, .06]), put = { to: at, flat: true };
+    for (const [size, colour, out] of [[2.4, gold, 0], [2.2, red, .03]]) shape(new T.BoxGeometry(size, size, .06), colour, [0, 0, out], { ...put, id: 'cuff' }).rotation.z = Math.PI / 4;
+    const rows = ['.#..#####', '###......', '..#..###.', '.#...#.#.', '###..###.', '.#.......', '.#..#####', '.#..#.#.#', '.#..#####', '.#..#.#.#', '.#..#####'], cell = .16;
+    rows.forEach((row, r) => { for (const { 0: run, index } of row.matchAll(/#+/g)) shape(new T.BoxGeometry(run.length * cell, cell, .04), gold, [(index + run.length / 2 - 4.5) * cell, (5 - r) * cell, .08], { ...put, id: 'cuff' }); });
+  });
+  for (const y of [mantel + 1.3, mantel + 3.9]) { // firecrackers
+    box(1.7, y - .04, 1, .08, .08, 1.7, gold, { to, ...small });
+    for (let k = 0; k < 6; k++) for (const s of [-1, 1]) {
+      const h = 1.0 + k * .26;
+      box(1.62, y + s * .14 - .09, h, .2, .18, .2, k % 2 ? darkRed : red, { to, id: 'stocking' + (k % 2) });
+    }
+    box(1.6, y - .2, 2.52, .26, .4, .16, gold, { to, id: 'cuff', flat: true });
+  }
+  for (const [x, y, h] of [[1.4, 3.75, 3.03], [1.4, 4.1, 3.03], [1.4, 3.92, 3.28]]) {
+    shape(new T.IcosahedronGeometry(.19, 1), orange, [x, h, mantel + y], { to, id: 'cuff', flat: true });
+    box(x - .05, mantel + y - .05, h + .16, .1, .1, .07, '#5a9a52', { to, ...small });
+  }
+  onWall(3, () => {
+    for (const y of [6.0, 9.15]) {
+      box(W - .1, y, 1.2, .08, .46, 3.1, red, { ...flat, id: 'garland' });
+      for (let k = 0; k < 5; k++) box(W - .13, y + .12, 1.42 + k * .57, .04, .22, .3, gold, { to, ...small });
+    }
+    box(W - .1, 6.75, 4.95, .08, 2.1, .5, red, { ...flat, id: 'garland' });
+    for (let k = 0; k < 4; k++) box(W - .13, 6.98 + k * .46, 5.06, .04, .26, .28, gold, { to, ...small });
+  });
+}
+// Valentine's Day: a pot of roses, balloons in the corner, hearts over the window and by the fire, and a wreath.
+{
+  const red = '#d8404f', pink = '#f08aa0', pale = '#fbdfe0', cord = '#fff0e4';
+  const outline = new T.Shape();
+  outline.moveTo(0, -.5);
+  outline.bezierCurveTo(-.2, -.3, -.55, -.05, -.55, .2);
+  outline.bezierCurveTo(-.55, .55, -.1, .6, 0, .28);
+  outline.bezierCurveTo(.1, .6, .55, .55, .55, .2);
+  outline.bezierCurveTo(.55, -.05, .2, -.3, 0, -.5);
+  // A heart that faces along y, or along x once turned.
+  const heart = (size, colour, at, options, turn = 0, thick = .16) => {
+    const g = new T.ExtrudeGeometry(outline, { depth: thick / size, bevelEnabled: false, curveSegments: 5 });
+    g.translate(0, 0, -thick / size / 2);
+    g.scale(size, size, size);
+    const mesh = shape(g, colour, at, options);
+    mesh.rotation.y = turn;
+    return mesh;
+  };
+  {
+    const to = shows('valentine', corner);
+    drum(.54, .4, .8, 8, '#f3e6dc', [0, .4, 0], { to, id: 'plantpot' });
+    drum(.6, .6, .16, 8, pink, [0, .72, 0], { to, id: 'plantrim' });
+    shape(new T.IcosahedronGeometry(.74, 1), '#43814a', [0, 1.35, 0], { to, id: 'leaf1' });
+    for (let k = 0; k < 15; k++) {
+      const turn = k * 2.4, h = -.2 + k * .065, out = Math.sqrt(.74 ** 2 - h * h);
+      shape(new T.IcosahedronGeometry(.23, 0), [red, pink, red, pale][k % 4], [Math.cos(turn) * out, 1.35 + h, Math.sin(turn) * out], { to, id: 'stocking' + k % 2, flat: true });
+    }
+  }
+  const to = shows('valentine'), flat = { to, flat: true };
+  for (const [i, [x, h, y, colour]] of [[.95, 4.95, .8, red], [.7, 4.0, 1.05, pale], [1.45, 4.1, .6, pink]].entries()) { // balloons
+    heart(1.05, colour, [x, h, y], { to, id: 'balloon' + i }, Math.PI / 4, .45);
+    box(x - .025, y - .025, .3, .05, .05, h - .8, '#d3a596', { to, ...small });
+  }
+  box(.75, .55, 0, .6, .6, .34, red, { to, id: 'cuff' });
+  onWall(2, () => {
+    for (let k = 0; k < 7; k++) {
+      const x = 5.3 + k * .62, h = 5.85 - Math.sin(k / 6 * Math.PI) * .45;
+      heart(.52, [red, pale, pink][k % 3], [x, h - .2, .42], { ...flat, id: 'stocking' + k % 2 });
+      if (k) box(x - .62, .36, (h + 5.85 - Math.sin((k - 1) / 6 * Math.PI) * .45) / 2 + .02, .62, .05, .06, cord, { ...flat, id: 'garland' });
+    }
+    for (let k = 0; k < 20; k++) { // a heart of roses
+      const p = outline.getPointAt(k / 20);
+      shape(new T.IcosahedronGeometry(.21, 0), [red, pink, red, pale][k % 4], [3.35 + p.x * 1.75, 4.3 + p.y * 1.75, .16], { ...flat, id: 'stocking' + k % 2 });
+    }
+  });
+  for (let k = 0; k < 7; k++) heart(.44, [pink, red, pale][k % 3], [1.88, 2.55 - (k % 2) * .1, mantel + 1.05 + k * .52], { ...flat, id: 'stocking' + k % 2 }, Math.PI / 2, .1);
+  onWall(3, () => heart(1.2, red, [W - .28, 3.3, 7.8], { ...flat, id: 'cuff' }, Math.PI / 2, .12));
+}
+const seasonal = Object.values(bySeason).flat();
+for (const to of seasonal) to.traverse(o => { if (o.isMesh) o.userData.own = true; }); // not part of the still room
+const dress = season => { for (const name in bySeason) for (const to of bySeason[name]) to.visible = name === season; };
+dress('none');
 
 // decor: { sofa, rug, wall, season } as in ../decor.js
 export function furnish(decor) {
   for (const part in palettes) for (const [name, colour] of Object.entries(palettes[part][decor[part]])) dye(part + ' ' + name, colour);
-  const now = decor.season === 'christmas';
-  fir.visible = christmas.visible = now;
-  plant.visible = !now;
+  dress(decor.season);
 }
 
 // ---- a desk for two, with a stool each
@@ -349,8 +457,8 @@ moved([0, 0], plan.desk.at, {}, () => {
 }
 
 joinStill(scene);
-for (const apart of [...Object.values(radioModels), plant, fir, christmas]) { // each stays apart from the room, so it can be swapped
-  for (const mesh of apart.children) mesh.userData.own = false;
+for (const apart of [...Object.values(radioModels), ...seasonal]) { // each stays apart from the room, so it can be swapped
+  apart.traverse(o => { o.userData.own = false; });
   joinParts(apart);
 }
 

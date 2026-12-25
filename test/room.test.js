@@ -40,6 +40,10 @@ test('the home is furnished for both, and not during a focus', async () => {
   assert.equal(await a.textContent('#decor-value'), '混搭');
   await a.click('[data-set=christmas]');
   await becomes(b, 'christmas purple red sage');
+  for (const [set, colours] of [['newyear', 'cream red sage'], ['valentine', 'purple red rose'], ['christmas', 'purple red sage']]) {
+    await a.click(`[data-set=${set}]`);
+    await becomes(b, set + ' ' + colours);
+  }
 
   await closePanel(b);
   await startFocus(b);

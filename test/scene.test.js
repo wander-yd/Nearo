@@ -110,7 +110,7 @@ const parts = {
     view.showRadio('tapes');
     const { parts, usual, sets } = await import('/decor.js');
     for (const [part, choices] of Object.entries(parts)) for (const choice of choices.slice(1)) { view.showDecor({ ...usual, [part]: choice }); seen[part + ' ' + choice] = shot(); }
-    view.showDecor(sets.blue); seen['everything blue'] = shot();
+    for (const set of ['blue', 'newyear', 'valentine']) { view.showDecor(sets[set]); seen['everything ' + set] = shot(); }
     view.showDecor(usual);
     if (shot() !== seen.empty) seen['the usual decor again'] = seen.empty; // fails below: it should look as at first
     view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
