@@ -436,9 +436,14 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   if (pose === 'tune') { reach(0, .16, -.2, -.1); arms[1].upper.rotation.set(-1.3, 0, -.1); arms[1].lower.rotation.x = -.3; }
   if (pose === 'read') {
     reach(-.55, .12, -1, -.4);
+    // Leans back towards the face: the pages are for whoever reads, others see the cover.
+    const book = group(held, [0, .6, .94]);
+    book.rotation.x = -1.15;
     for (const s of [-1, 1]) {
-      prop(new T.BoxGeometry(.44, .07, .6), '#4f7f9a', [s * .21, .56, .76], 'cover').rotation.set(.6, 0, s * .22);
-      prop(new T.BoxGeometry(.38, .07, .52), '#fff6e4', [s * .2, .62, .77], 'page' + s).rotation.set(.6, 0, s * .22);
+      const half = group(book);
+      half.rotation.z = s * .3;
+      shape(new T.BoxGeometry(.5, .06, .7), '#d9573f', [s * .24, 0, 0], { to: half, id: 'p' + slot + 'cover' + s });
+      shape(new T.BoxGeometry(.44, .12, .66), '#fff6e4', [s * .22, .09, -.06], { to: half, id: 'p' + slot + 'page' + s });
     }
   }
   const drinking = pose === 'drink' || pose === 'sip';
