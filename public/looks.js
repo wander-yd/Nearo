@@ -29,6 +29,14 @@ export const presets = {
   wander: { hair: 'messy', hairColour: 3, fringe: 'low', face: 'low', top: 'jacket', shirt: 6, hood: false, extras: ['headphones', 'ribbons', 'charm'] },
 };
 
+// What a friend without an account can pick at the café.
+export const guestLooks = [
+  { hair: 'short', hairColour: 4, top: 'hoodie', shirt: 3, hood: false, extras: [] },
+  { hair: 'long', hairColour: 2, top: 'hoodie', shirt: 1, hood: false, extras: [] },
+  { hair: 'messy', hairColour: 0, top: 'jacket', shirt: 6, hood: false, extras: ['headphones'] },
+  { hair: 'long', hairColour: 5, top: 'hoodie', shirt: 2, hood: false, extras: [] },
+];
+
 const place = (value, list, otherwise) => (Number.isInteger(value) && value >= 0 && value < list.length ? value : otherwise);
 
 // A checked copy, or null when nothing usable was picked. Looks saved by the first
