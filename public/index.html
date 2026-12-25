@@ -93,6 +93,7 @@
       <section id="scene" class="scene-wrap" aria-label="双人房间" data-i18n-label="roomAria">
         <canvas width="1" height="1" aria-hidden="true"></canvas>
         <button id="hearth" data-object="fire" aria-label="烤火" data-i18n-label="warm" hidden></button>
+        <button id="bookshelf" data-object="books" data-open="books" data-i18n-label="books" aria-controls="books-panel" aria-expanded="false" hidden></button>
         <button id="radio" data-object="radio" data-open="sound" aria-label="收音机" data-i18n-label="airRadio" aria-controls="sound-panel" aria-expanded="false" hidden></button>
         <button class="round" data-object="clock" data-open="day" aria-label="今天的时间" data-i18n-label="day" hidden></button>
         <button id="album-first" data-object="album" data-open="album" aria-label="相册" data-i18n-label="album" aria-controls="album-panel" aria-expanded="false" hidden></button>
@@ -262,6 +263,11 @@
         <p id="friends-none" class="muted" data-i18n="friendsNone" hidden></p>
         <div id="friends-barred" hidden><h3 data-i18n="friendsBlocked"></h3><ul id="friends-blocked" class="keys"></ul></div>
         <p id="friends-status" role="status"></p>
+      </section>
+      <section id="books-panel" class="sheet" tabindex="-1" data-i18n-label="books" hidden>
+        <div class="sheet-head"><h2 data-i18n="books"></h2><button class="round" data-close data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>
+        <div id="books-shelves"></div>
+        <p id="books-status" role="status"></p>
       </section>
       <section id="reading-panel" class="sheet sub" tabindex="-1" data-i18n-label="reading" hidden>
         <div class="sheet-head"><button class="round" data-open="settings" data-i18n-label="signInBack"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><h2 data-i18n="reading"></h2><button class="round" data-close data-i18n-label="close"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></div>

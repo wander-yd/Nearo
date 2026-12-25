@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { cleanBooks, maxSent } from '../books.js';
+import { inOrder } from '../public/books-panel.js';
 import { launch, newUser, openPanel, output, panelStill, roomPath, roomReady, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
@@ -176,5 +177,52 @@ test('a key is made, copied and cancelled in the settings', { skip }, async () =
   await page.click('#reading-keys button');
   await page.waitForSelector('#reading-make:visible');
   assert.equal((await send(key)).status, 401);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a friend\'s books: those in the middle first, furthest first', () => {
+  const list = [{ title: 'a', percent: 100, finished: true }, { title: 'b', percent: 8, finished: false }, { title: 'c', percent: 56, finished: false }];
+  assert.deepEqual(inOrder(list).map(({ title }) => title), ['c', 'b', 'a']);
+});
+
+test('the bookshelf shows the books of both', { skip }, async () => {
+  ip = '10.8.0.7';
+  const a = await person('Andrew'), b = await person('Ebby');
+  await pair(a, b);
+  const titles = ['Project Hail Mary', 'Atomic Habits', '解憂雜貨店', 'The Hobbit', '<b>小王子</b>', 'A very long title that goes on and on, far past the edge of any cover that was ever printed for it'];
+  await send(await a.key(), ...titles.map((title, i) => book({ title, percent: [42.9, 78, 15, 99, 60, 0][i], finished: i === 3, lastRead: `2026-12-24T1${9 - i}:00:00.000Z` })));
+  await send(await b.key(), book({ title: 'Little Women', percent: 100, finished: true }), book({ title: '傲慢與偏見', percent: 31 }), book({ title: "Howl's Moving Castle", percent: 56 }));
+  for (const [size, viewport] of Object.entries({ phone: { width: 390, height: 844 }, small: { width: 320, height: 568 }, laptop: { width: 1366, height: 768 }, low: { width: 740, height: 360 } })) {
+    const page = await newUser(browser, { viewport });
+    await page.addInitScript(token => localStorage.setItem('body-doubling:token', token), a.token);
+    await page.goto(server.url + roomPath());
+    await roomReady(page);
+    await until(page, 'the shelf', () => !document.getElementById('bookshelf').hidden, undefined, 20_000);
+    await page.click('#bookshelf');
+    await until(page, 'all books', () => document.querySelectorAll('#books-shelves li').length === 9);
+    await panelStill(page);
+    assert.deepEqual(await page.locator('.covers >> nth=0').locator('b').allTextContents(), titles);
+    assert.deepEqual(await page.locator('.covers >> nth=0').locator('.far + span').allTextContents(), ['42%', '78%', '15%', '✓', '60%', '0%']);
+    assert.deepEqual(await page.locator('.covers >> nth=1').locator('b').allTextContents(), ["Howl's Moving Castle", '傲慢與偏見', 'Little Women']);
+    const { wide, high } = await page.evaluate(() => { const panel = document.getElementById('books-panel'); return { wide: panel.scrollWidth - panel.clientWidth, high: panel.getBoundingClientRect().top }; });
+    assert.equal(wide, 0, size + ': only the shelves slide sideways');
+    assert.ok(high >= 0);
+    await page.screenshot({ path: join(output, `books-${size}.png`) });
+    await page.keyboard.press('Escape');
+    assert.equal(await page.isVisible('#books-panel'), false);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  }
+});
+
+test('without books the shelf leads to the reading app key', { skip }, async () => {
+  const page = await newUser(browser, { viewport: { width: 390, height: 844 } });
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  await until(page, 'the shelf', () => !document.getElementById('bookshelf').hidden, undefined, 20_000);
+  await page.click('#bookshelf');
+  await page.click('#books-shelves button');
+  await page.waitForSelector('#reading-make:visible');
+  assert.equal(await page.isVisible('#books-panel'), false);
   assert.deepEqual(page.errors, []);
 });
