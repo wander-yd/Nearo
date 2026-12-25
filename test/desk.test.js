@@ -121,6 +121,32 @@ test('the length of the break and counting up reach the other device, and stay w
   assert.deepEqual(turn(await page.wait('eating', m => m.type === 'set' && m.status === 'eat')), long);
 });
 
+test('the weather and the time of day are the same on all of someone\'s devices, and the newest choice counts', async () => {
+  const path = roomPath(), me = hex32(), now = Date.now(), rain = { weather: 'rain', time: 'night', at: now - 1000 };
+  const friend = await enter(path, hex32()), page = await enter(path, me), desk = await enter(path, me, true);
+  page.say(state('here'));
+  page.say({ air: rain });
+  assert.deepEqual((await desk.wait('rain', m => m.air)).air, rain);
+  page.say({ air: { weather: 'clear', time: 'auto', at: now - 2000 } });
+  page.say({ air: { weather: 'hail', time: 'auto', at: now } });
+  page.say({ air: { weather: 'snow', time: 'auto', at: now + 1e9 } });
+  const { air } = await desk.wait('snow', m => m.air?.weather === 'snow');
+  assert.ok(air.at < now + 60_000, 'not from the future');
+  assert.ok(!desk.heard.some(m => ['clear', 'hail'].includes(m.air?.weather)));
+  assert.ok(friend.heard.every(m => !m.air), 'the other one has their own');
+});
+
+test('the page shows the weather chosen on another device', async () => {
+  const path = roomPath(), user = await newUser(browser);
+  await user.goto(server.url + path);
+  await roomReady(user);
+  const id = await user.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path);
+  const desk = await enter(path, id, true);
+  desk.say({ air: { weather: 'snow', time: 'day', at: Date.now() } });
+  await until(user, 'snow by day', () => document.getElementById('stage').dataset.weather === 'snow' && document.getElementById('stage').dataset.time === 'day');
+  assert.deepEqual(user.errors, []);
+});
+
 test('a phone that locks during a focus still counts as away', async () => {
   const path = roomPath(), me = hex32();
   const friend = await enter(path, hex32()), desk = await enter(path, me, true), phone = await enter(path, me, false, true);

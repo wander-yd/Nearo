@@ -5,8 +5,14 @@ on:
     branches: [main]
   pull_request:
 
+# A newer commit on a pull request makes the run for the one before pointless. On main every run finishes.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  # Everything except the 3D room.
+  pages:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -31,10 +37,45 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - run: npm run test:pages
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-output
+          name: test-output-pages
           path: test-output
           if-no-files-found: ignore
+
+  # The 3D room, shared out over several computers. For another number, change the list and the 4 in SCENE_SHARE.
+  room:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+    env:
+      SCENE_SHARE: ${{ matrix.share }}/4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:room
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-output-room-${{ matrix.share }}
+          path: test-output
+          if-no-files-found: ignore
+
+  # One answer for all of them.
+  test:
+    needs: [pages, room]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '[ "${{ needs.pages.result }}" = success ] && [ "${{ needs.room.result }}" = success ]'

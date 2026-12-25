@@ -10,10 +10,13 @@ export const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', ma
 export const shell = command => adb('shell', command);
 export const shot = name => writeFileSync(join(output, 'android-' + name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8, timeout: 30_000 }));
 export const say = text => console.log('ok - ' + text);
-// The rest still runs when one part fails, so one run shows every problem.
 export const failures = [];
+function lately() { // what the phone said, before a later part empties its log
+  try { return shell('logcat -d').split('\n').filter(line => /NearoFloat|ActivityTaskManager|Input ?Dispatcher|uiautomator|nearo/i.test(line) && !/AppsFilter|location\/camera/.test(line)).slice(-40).map(line => line.slice(0, 260)).join('\n'); } catch { return ''; }
+}
+// The rest still runs when one part fails, so one run shows every problem.
 export async function part(name, check) {
-  try { await check(); say(name); } catch (error) { failures.push(name); try { shot('failed-' + failures.length); } catch {} console.log('not ok - ' + name + '\n' + error.stack); }
+  try { await check(); say(name); } catch (error) { failures.push(name); try { shot('failed-' + failures.length); } catch {} console.log('not ok - ' + name + '\n' + error.stack + '\n' + lately()); }
 }
 export async function until(label, check, timeout = 60_000) {
   for (const stop = Date.now() + timeout; Date.now() < stop; await sleep(500)) {
@@ -36,9 +39,11 @@ export async function measureTop(page) {
 
 // Talks to the page inside the app through its debugging socket.
 export async function connect() {
-  const pid = await until('the app to run', () => shell('pidof app.nearo').trim());
-  adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + pid);
-  const target = await until('the page', async () => (await (await fetch('http://localhost:9333/json', { signal: AbortSignal.timeout(5000) })).json()).find(item => item.type === 'page'));
+  // Looks up the app each time: after an update the one that is running may be just about to end.
+  const target = await until('the page', async () => {
+    adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + shell('pidof app.nearo').trim());
+    return (await (await fetch('http://localhost:9333/json', { signal: AbortSignal.timeout(5000) })).json()).find(item => item.type === 'page');
+  }, 90_000);
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.on('open', resolve); socket.on('error', reject); });
   let id = 0;
@@ -66,6 +71,19 @@ export async function connect() {
     await sleep(700);
   };
   return { run, tap, close: () => socket.close() };
+}
+
+/** The page once this is true in it. The app starts with an empty page, and a connection to that one never sees the next. */
+export async function connectAt(expression) {
+  let page = await connect();
+  await until(expression, async () => {
+    try { return await page.run(expression); } catch (error) {
+      console.log('connects again:', error.message);
+      page.close();
+      page = await connect();
+    }
+  }, 120_000);
+  return page;
 }
 
 /** The size of the phone, and no browser. */

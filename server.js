@@ -17,6 +17,7 @@ import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
 import { cleanHanded } from './public/sounds.js';
 import { buildPage } from './desktop/build-page.mjs';
+import { cleanAir } from './public/air.js';
 
 const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
@@ -44,6 +45,7 @@ const sources = Object.entries({
   '/reading-key.js': ['reading-key.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
   '/decor.js': ['decor.js', 'text/javascript'],
+  '/air.js': ['air.js', 'text/javascript'],
   '/pets.js': ['pets.js', 'text/javascript'],
   '/turns.js': ['turns.js', 'text/javascript'],
   '/focus-panel.js': ['focus-panel.js', 'text/javascript'],
@@ -783,6 +785,7 @@ function broadcast(room) {
       friend: friend
         ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), umbrella: friend.umbrella !== false, share: friend.share ?? null, ...filmOf(friend), ...statusOf(friend) }
         : null,
+      air: person.air ?? null, // your own weather and time of day, the same on all your devices
       mine: person.share ?? null, // your own shared song, with the title that was looked up
       left: friend || cafe?.friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
     };
@@ -1003,6 +1006,12 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
         }).catch(() => {}); // it can still be opened without its name
       }
       return;
+    }
+    if ('air' in message) {
+      const air = cleanAir(message.air, Date.now());
+      if (!air || air.at <= (person.air?.at ?? 0)) return; // the newest choice counts
+      person.air = air;
+      return broadcast(room);
     }
     if ('decor' in message) return refurnish(code, room, cleanDecor(message.decor));
     // Both go out to the yard or back in together, and not while one of them focuses. Only in memory.
