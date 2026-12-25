@@ -65,11 +65,8 @@ if (desk.look !== 'cabin') {
 joinStill(scene);
 `]);
   change('clock.js', ['const face = group(scene, objects.clock.at), hands = [];', "const face = group(scene, objects.clock.at), hands = [];\nface.visible = desk.look === 'cabin';"]);
-  change('view.js', ['[SHEET.width, SHEET.height]', '[SHEET.width, SHEET.height + 36]']); // room for looking from high up
   change('places.js',
-    ['  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5),', '  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), high = desk.tilt ? Math.sin(desk.tilt * TAU / 360) : Math.SQRT1_2 / l, flat = desk.tilt ? Math.cos(desk.tilt * TAU / 360) : 1 / l,'],
-    ['toward: [c / l, Math.SQRT1_2 / l, s / l],', 'toward: [c * flat, high, s * flat],'],
-    ['up: [-c * Math.SQRT1_2 / l, 1 / l, -s * Math.SQRT1_2 / l],', 'up: [-c * high, flat, -s * high],'],
+    ['around, lift = 0)', 'around, lift = (desk.tilt || 35) - 35)'],
     ['goes[index][who?.pose] ?? goes[index].sit;', "(desk.look === 'duo' && desk.spot?.(index, who)) || (goes[index][who?.pose] ?? goes[index].sit);"],
     ['  fireLeft: { at: [2.8, 0, 1.2]', '  deskCat: { at: [6.05, .8, 7.9], turn: 0, forward: .35, top: .92 },\n  fireLeft: { at: [2.8, 0, 1.2]'],
     ['target: at ?', "target: desk.look === 'duo' ? [5, 1.75, 5] : at ?"],

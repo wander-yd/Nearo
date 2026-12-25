@@ -83,18 +83,22 @@ export const seats = [{ look: presets.black }, { look: presets.white }];
 // Pixels per unit of length, before the picture is enlarged.
 const UNIT = 12.4 * Math.sqrt(1.5);
 export const FULL = { width: 232, height: 226 }; // the whole room at any angle fits in this
+export const LIFTS = [-15, 0, 15]; // looking from lower, as usual or higher, in degrees; the outer two are the limits
+const USUAL = Math.asin(1 / Math.sqrt(3)); // about 35 degrees above the floor
+export const fullHeight = lift => FULL.height + Math.max(0, lift) * 2.4; // from higher up the floor reaches further up and down
 export const SHEET = { width: 244, height: 236, across: 8, angles: 40 }; // one stored picture
 
 // near: closer to the two people. around: closer, with this spot or this [x, height, y] in the middle.
-export function camera(angle, near, around) {
-  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), at = Array.isArray(around) ? around : around && spots[around].at;
+// lift: how many degrees higher than usual, see LIFTS.
+export function camera(angle, near, around, lift = 0) {
+  const c = Math.cos(angle), s = Math.sin(angle), high = Math.sin(USUAL + lift * TAU / 360), flat = Math.cos(USUAL + lift * TAU / 360), at = Array.isArray(around) ? around : around && spots[around].at;
   return {
     target: at ? [at[0], Array.isArray(around) ? at[1] : 2.05, at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
     zoom: near || around ? 1.6 : 1,
     unit: UNIT * (near || around ? 1.6 : 1),
-    toward: [c / l, Math.SQRT1_2 / l, s / l],
+    toward: [c * flat, high, s * flat],
     right: [s, 0, -c],
-    up: [-c * Math.SQRT1_2 / l, 1 / l, -s * Math.SQRT1_2 / l],
+    up: [-c * high, flat, -s * high],
   };
 }
 

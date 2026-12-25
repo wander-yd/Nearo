@@ -2,7 +2,7 @@
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
 import { createWalker, strollAt, DRINK, PET, TOAST } from './walks.js';
 import { start3d } from './start3d.js';
-import { camera, facing, objectBox, objects, overHead, project, radios, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
+import { camera, facing, fullHeight, objectBox, objects, overHead, project, radios, spotFor, spots, tiles, DIAGONAL, FULL, LIFTS, SHEET, STEP, TAU, TILE } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 125; // how often people are looked at: pictures follow this only while someone moves quickly
@@ -22,12 +22,14 @@ export const graphicPresets = {
   fine: { detail: 'fine', motion: 'many', fire: 'on' },
 };
 
-// settings: { mode, near, detail, motion, fire, dressing }, see `modes` and `graphics`. fire is the weather in the window too.
+// settings: { mode, near, lift, detail, motion, fire, dressing }, see `modes` and `graphics`. fire is the weather in the window too.
+// lift: how many degrees higher than usual we look from; without it the height stays as it is and cannot be dragged.
 // With motion and fire off a picture is drawn only when something changes.
 // dressing: the seat of the person choosing clothes, or of the animal being picked, shown large in the middle; null for the whole room.
+// lifted(lift): someone dragged the room to look from higher or lower.
 // name and clock: the room's own name and the time on the server, so both people see the same strolls.
 // doing(index, what, before): someone in the 3D room started something else: 'walk', or the pose they are in.
-export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {}, drew = () => {} } = {}) {
+export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {}, lifted = () => {}, drew = () => {} } = {}) {
   for (const part in graphicPresets.balanced) settings[part] ??= graphicPresets.balanced[part];
   const walkers = [0, 1].map(createWalker);
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
@@ -36,6 +38,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let live = null, pictures = false; // neither: still loading
   let now = null; // what app.js last told us: { time, lampOn, seats }
+  let lift = settings.lift, shownLift; // lift follows the finger, settings.lift is where it rests
   let angle = DIAGONAL, spin = 0, ease = null, drag = null, dragged = false;
   const feelings = [{ until: 0 }, { until: 0 }]; // { gesture, mood, until }
   let walking = false, strolled = 0;
@@ -50,6 +53,8 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const around = () => (pictures || inMini() || settings.dressing == null || !now ? null : spotFor(settings.dressing, now.seats[settings.dressing]));
   const stepped = () => settings.mode === 'step' || pictures;
   const stop = () => stepped() ? Math.round((angle - DIAGONAL) / STEP) * STEP + DIAGONAL : angle;
+  const lifts = () => settings.lift !== undefined && !pictures && !around(); // stored pictures have one height, and clothes are seen from the usual one
+  const height = () => (!lifts() ? undefined : settings.mode === 'step' && !ease ? Math.round(lift / 5) * 5 : lift);
   const moving = () => Boolean(drag || ease) || Math.abs(spin) > .0004;
   const idles = () => live && !pictures && settings.motion !== 'off' && !still.matches; // people move
   const burns = () => live && !pictures && settings.fire === 'on' && !still.matches;
@@ -117,13 +122,13 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     picture.style.height = h * enlarge / dpr + 'px';
     ink.imageSmoothingEnabled = false;
   }
-  function draw(a, shadows) {
+  function draw(a, up, shadows) {
     const dpr = view().devicePixelRatio || 1, W = wrap.clientWidth * dpr, H = wrap.clientHeight * dpr;
-    let enlarge = Math.max(.5, Math.min(W / FULL.width, H / FULL.height));
+    let enlarge = Math.max(.5, Math.min(W / FULL.width, H / (up === undefined ? FULL.height : fullHeight(up))));
     if (around()) enlarge *= Math.min(2.2, H / 95 / enlarge); // about 95 pixels hold one person
     if (enlarge > 1 && enlarge % 1 < .12) enlarge = Math.floor(enlarge);
     if (pictures) { if (!drawPictures(a, enlarge)) return false; } else {
-      live.draw({ angle: a, near: near(), around: around(), width: W / enlarge, height: H / enlarge, rough: rough || plain(), shadows });
+      live.draw({ angle: a, near: near(), around: around(), lift: up, width: W / enlarge, height: H / enlarge, rough: rough || plain(), shadows });
       fit(live.canvas.width, live.canvas.height, enlarge);
       ink.clearRect(0, 0, picture.width, picture.height);
       ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);
@@ -134,7 +139,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       ink.fillRect(0, 0, picture.width, picture.height);
       ink.globalCompositeOperation = 'source-over';
     }
-    const size = enlarge / dpr, looking = camera(a, near(), around());
+    const size = enlarge / dpr, looking = camera(a, near(), around(), up);
     tops.forEach((top, i) => {
       const [x, y] = project(looking, overHead(pictures || now.seats[i].cat ? spots[spotFor(i)] : walkers[i].now(Date.now()).where, now.seats[i])); // stored pictures only show the usual spot
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
@@ -191,13 +196,14 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     if (ease) {
       const k = Math.min(1, (t - ease.start) / 480);
       angle = ease.from + (ease.to - ease.from) * (1 - (1 - k) ** 3);
+      if (lifts()) lift = ease.low + (settings.lift - ease.low) * (1 - (1 - k) ** 3);
       if (k === 1) ease = null;
     } else if (!drag && spin) {
       angle += spin * passed;
       spin *= Math.exp(-passed / 160);
       if (Math.abs(spin) <= .0004) spin = 0;
     }
-    const turning = moving(), a = stop();
+    const turning = moving(), a = stop(), up = height();
     if (changed) nextBeat = 0;
     const beats = pulse(t) || due;
     due = false;
@@ -206,9 +212,9 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       turnTimes = [...turnTimes.slice(-39), t - last];
       if (turnTimes.length > 24 && turnTimes.reduce((x, y) => x + y) / turnTimes.length > 46) slow = true;
     }
-    if (beats || changed || a !== shownAngle || (rough && !turning)) {
+    if (beats || changed || a !== shownAngle || up !== shownLift || (rough && !turning)) {
       rough = turning && slow; // a rough picture is drawn again in full once the turning stops
-      if (draw(a, changed || walking || quick === 2)) { changed = false; shownAngle = a; }
+      if (draw(a, up, changed || walking || quick === 2)) { changed = false; shownAngle = a; shownLift = up; }
     }
     last = turning ? t : 0;
     if (turning) wake();
@@ -216,37 +222,53 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   }
 
   // ---- turning
+  function glide(to) { ease = { from: angle, to, low: lift, start: view().performance.now() }; }
   function quarter(direction) {
     const from = ease ? ease.to : angle, corner = Math.round((from - DIAGONAL) / QUARTER) * QUARTER + DIAGONAL;
     let to = corner + direction * QUARTER;
     if (Math.abs(from - corner) > .1) to = (direction > 0 ? Math.ceil : Math.floor)((from - DIAGONAL) / QUARTER) * QUARTER + DIAGONAL;
     spin = 0;
-    ease = { from: angle, to, start: view().performance.now() };
+    glide(to);
     wake();
   }
   wrap.addEventListener('pointerdown', event => {
     if (event.button || event.target.closest('.room-tools')) return;
-    drag = { x: event.clientX, start: event.clientX, t: event.timeStamp, id: event.pointerId };
+    drag = { x: event.clientX, start: event.clientX, y: event.clientY, top: event.clientY, low: lift, t: event.timeStamp, id: event.pointerId };
     dragged = false; spin = 0; ease = null;
   });
   wrap.addEventListener('pointermove', event => {
     if (event.pointerId !== drag?.id) return;
     // A tap that slips a little is still a tap on the person under it.
-    if (!dragged && Math.abs(event.clientX - drag.start) < 6) return;
-    if (!dragged) { dragged = true; wrap.setPointerCapture(event.pointerId); }
+    const across = Math.abs(event.clientX - drag.start), along = lifts() ? Math.abs(event.clientY - drag.top) : 0;
+    if (!dragged && Math.max(across, along) < 6) return;
+    if (!dragged) {
+      dragged = true;
+      drag.lifts = along > across; // one or the other, so turning does not also tip the room
+      wrap.setPointerCapture(event.pointerId);
+    }
     const dx = event.clientX - drag.x, dt = Math.max(1, event.timeStamp - drag.t);
-    drag.x = event.clientX; drag.t = event.timeStamp;
+    drag.x = event.clientX; drag.y = event.clientY; drag.t = event.timeStamp;
     if (settings.mode === 'four') return;
+    if (drag.lifts) { // pulling the room down shows it from higher up
+      lift = Math.max(LIFTS[0], Math.min(LIFTS.at(-1), drag.low + (drag.y - drag.top) * .2));
+      return wake();
+    }
     angle += dx * .0085;
     spin = spin * .6 + dx * .0085 / dt * .4;
     wake();
   });
   const drop = event => {
     if (event.pointerId !== drag?.id) return;
-    const moved = drag.x - drag.start;
+    const lifting = drag.lifts, low = settings.lift, moved = lifting ? drag.y - drag.top : drag.x - drag.start;
     if (event.timeStamp - drag.t > 80) spin = 0;
     drag = null;
-    if (settings.mode === 'four' && Math.abs(moved) > 30) quarter(Math.sign(moved));
+    if (settings.mode === 'four' && Math.abs(moved) > 30) {
+      if (lifting) lifted((moved > 0 ? LIFTS.find(one => one > low) : LIFTS.findLast(one => one < low)) ?? low);
+      else quarter(Math.sign(moved));
+    } else if (lifting && settings.mode !== 'four') {
+      lift = height();
+      lifted(lift);
+    } else if (lifts() && lift !== low) glide(angle); // a touch on the way there does not stop it halfway
     wake();
   };
   wrap.addEventListener('pointerup', drop);
@@ -416,10 +438,11 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
         const spot = around();
         const to = spot ? facing(spot) : DIAGONAL;
         spin = 0;
-        ease = { from: angle, to: to + Math.round((angle - to) / TAU) * TAU, start: view().performance.now() };
+        glide(to + Math.round((angle - to) / TAU) * TAU);
       }
       if (next.mode) { turnTimes = []; slow = false; }
-      if (settings.mode === 'four') ease = { from: angle, to: Math.round((angle - DIAGONAL) / QUARTER) * QUARTER + DIAGONAL, start: view().performance.now() };
+      if (settings.mode === 'four') glide(Math.round((angle - DIAGONAL) / QUARTER) * QUARTER + DIAGONAL);
+      else if (next.lift !== undefined && next.lift !== lift) { spin = 0; glide(ease ? ease.to : angle); }
       nextBeat = 0;
       refresh();
     },
