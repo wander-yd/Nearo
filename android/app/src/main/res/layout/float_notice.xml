@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
   <TextView android:id="@+id/who" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-    android:maxLines="1" android:ellipsize="end" android:textAppearance="@android:style/TextAppearance.DeviceDefault.Notification.Title" />
+    android:maxLines="1" android:ellipsize="end" android:textColor="@color/float_notice" android:textSize="15sp" />
   <ImageView android:id="@+id/play" android:layout_width="44dp" android:layout_height="40dp" android:scaleType="center"
     android:src="@drawable/float_play" android:tint="@color/float_notice" android:contentDescription="@string/float_play" android:background="?android:attr/selectableItemBackgroundBorderless" />
   <TextView android:id="@+id/wave" android:layout_width="44dp" android:layout_height="40dp" android:gravity="center"
