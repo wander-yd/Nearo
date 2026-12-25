@@ -67,17 +67,20 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       }
     }
     walking = false;
+    // whoever walks about keeps away from the floor by the door while the other one stands there
+    now.seats.forEach((s, i) => walkers[i].roam(!moves || settings.dressing === i || s.cat ? '' : now.seats[1 - i].cat || now.seats[1 - i].pose === 'walk' || !/^(fit|out)/.test(walkers[1 - i].where()) ? 'round' : 'short', t));
     now.seats.forEach((s, i) => {
       if (s.cat) did[i] = null;
       if (s.cat) return void live.seat(i, { cat: s.cat, asleep: s.asleep, plans: s.plans, style: s.style });
       if (!moves || settings.dressing === i) walkers[i].settle();
-      const { pose, where, walks } = walkers[i].now(t);
+      const { pose, where, walks, about } = walkers[i].now(t);
       if (walks && moves) walking = true;
-      const does = pose === 'carry' || pose === 'bring' ? 'walk' : pose, before = did[i];
+      const does = about ? 'stand' : pose === 'carry' || pose === 'bring' ? 'walk' : pose, // no footsteps all the time while walking about
+        before = did[i];
       did[i] = does;
       if (before && does !== before && moves && !hidden()) doing(i, does, before);
       const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: s.mood && pose === 'sit' ? s.mood : pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
-      live.seat(i, { look: s.look, pose, stands: (pose === 'read' || pose === 'toast') && !where.standing ? false : undefined, mood, gesture: walks || ['drink', 'sip', 'pet', 'toast'].includes(pose) ? undefined : gesture }, where, moves); // hands full on the way
+      live.seat(i, { look: s.look, pose, stands: (pose === 'read' || pose === 'toast') && !where.standing ? false : undefined, mood, gesture: walks && !about || ['drink', 'sip', 'pet', 'toast'].includes(pose) ? undefined : gesture }, where, moves); // hands full on the way
     });
     now.seats.forEach((s, i) => live.showOutdoor(i, s.plans !== 'out' && s.pose !== 'out')); // out in their own coat and shoes
     live.showPot(now.seats.some(s => s.pose === 'cook'));

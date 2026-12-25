@@ -60,8 +60,8 @@ export const CAT = .35; // the cat curls up further back
 // Where each seat's person goes for each pose, so two people never share a spot.
 // On the free floor by the door the first person stays in front and the second behind, whatever each does.
 const goes = [
-  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft', out: 'outRight', gym: 'fitLeft', yoga: 'fitLeft', draw: 'fitLeft', clean: 'fitLeft', water: 'fitLeft', bath: 'fitLeft', code: 'deskLeft', nap: 'deskLeft' },
-  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight', out: 'outLeft', gym: 'fitRight', yoga: 'fitRight', draw: 'fitRight', clean: 'fitRight', water: 'fitRight', bath: 'fitRight', code: 'deskRight', nap: 'deskRight' },
+  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft', out: 'outRight', walk: 'fitLeft', gym: 'fitLeft', yoga: 'fitLeft', draw: 'fitLeft', clean: 'fitLeft', water: 'fitLeft', bath: 'fitLeft', code: 'deskLeft', nap: 'deskLeft' },
+  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight', out: 'outLeft', walk: 'fitRight', gym: 'fitRight', yoga: 'fitRight', draw: 'fitRight', clean: 'fitRight', water: 'fitRight', bath: 'fitRight', code: 'deskRight', nap: 'deskRight' },
 ];
 export const spotFor = (index, who) => goes[index][who?.pose] ?? goes[index].sit; // cats and empty seats: the usual spot
 export const atDesk = spot => spot.startsWith('desk');
@@ -77,6 +77,7 @@ export const tiles = {
   draw: { pose: 'draw', middle: [.35, 1.6, -.2], from: DIAGONAL }, game: { pose: 'game', middle: [.4, 1.55, 0] }, guitar: { pose: 'guitar', middle: [.4, 1.55, 0] },
   clean: { pose: 'clean', middle: [.1, 1.15, .1] }, water: { pose: 'water', middle: [.3, 1.35, .3] }, bath: { pose: 'bath', middle: [0, 1.55, 0] },
   code: { pose: 'code', middle: [0, 1.5, .4] }, music: { pose: 'music', middle: [.2, 1.8, 0] }, knit: { pose: 'knit', middle: [.4, 1.55, 0] }, nap: { pose: 'nap', middle: [0, 1.4, .5] },
+  walk: { pose: 'walk', middle: [0, 1.7, 0] },
 };
 // The angle that shows the face of whoever is on this spot.
 export const facing = spot => TAU / 4 - spots[spot].turn + (spots[spot].turn ? 2 : -2) * STEP;

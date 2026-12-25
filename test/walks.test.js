@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createWalker, strollAt, visits } from '../public/room/walks.js';
 import { spots, spotFor } from '../public/room/places.js';
 
-const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out', 'gym', 'yoga'];
+const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out', 'gym', 'yoga', 'walk'];
 // What stands on the floor: [left, top, right, bottom].
 const furniture = {
   chair: [.35, 4.8, 2.5, 7.35], table: [4.5, 3.55, 6.9, 5.15], sofa: [3.95, .2, 8.45, 2.3], fire: [0, .8, 1.8, 4.4],
@@ -102,5 +102,55 @@ test('a tap sends someone there from anywhere, and a second tap calls them back'
     assert.ok(home < 70_000, name);
     follow(walker, 61_500, name + ' and back');
     assert.equal(walker.now(home + 1).pose, from);
+  }
+});
+
+test('walking about goes on for ever, clear of the furniture and of the other one', () => {
+  const lasts = 120_000;
+  for (const [a, b] of [['walk', 'walk'], ['walk', 'gym'], ['cook', 'walk'], ['yoga', 'walk'], ['out', 'walk'], ['walk', 'sit']]) {
+    const walkers = [0, 1].map(createWalker), name = a + ' and ' + b, far = [0, 1].map(() => new Set());
+    [a, b].forEach((pose, i) => {
+      const other = [a, b][1 - i];
+      walkers[i].want(pose, 0, false);
+      walkers[i].roam(other !== 'walk' && /^(fit|out)/.test(spotFor(1 - i, { pose: other })) ? 'short' : 'round', 0);
+    });
+    let last = null;
+    for (let t = 0; t < lasts; t += 40) {
+      const at = walkers.map(walker => walker.now(t).where.at);
+      assert.ok(Math.hypot(at[0][0] - at[1][0], at[0][2] - at[1][2]) > 1.1, `${name} meet at ${at.join(' ')}`);
+      at.forEach(([x, , y], i) => {
+        if (last) assert.ok(Math.hypot(x - last[i][0], y - last[i][2]) < .2, name + ' jumps');
+        if ([a, b][i] !== 'walk') return;
+        far[i].add(Math.round(x) + ',' + Math.round(y));
+        for (const [thing, [x0, y0, x1, y1]] of Object.entries(furniture)) assert.ok(x < x0 - .3 || x > x1 + .3 || y < y0 - .3 || y > y1 + .3, `${name} walks into the ${thing}`);
+      });
+      last = at;
+    }
+    [a, b].forEach((pose, i) => pose === 'walk' && assert.ok(far[i].size > 9, name + ' goes far'));
+  }
+});
+
+test('from anything to walking about and back is on foot, without a jump', () => {
+  for (const seat of [0, 1]) for (const pose of poses) for (let from = 1000; from < 40_000; from += 3700) {
+    const walker = createWalker(seat), name = `seat ${seat} ${pose} at ${from}`;
+    walker.want(pose, 0, false);
+    walker.roam('round', 0);
+    const jumps = (start, end) => {
+      let last = walker.now(start - 1).where.at;
+      for (let t = start; t < end; t += 40) {
+        const { at } = walker.now(t).where;
+        assert.ok(Math.hypot(at[0] - last[0], at[2] - last[2]) < .3, name + ' jumps at ' + (t - start));
+        last = at;
+      }
+    };
+    walker.want('walk', from, true);
+    jumps(from, from + 30_000);
+    walker.roam('short', from + 30_000);
+    jumps(from + 30_000, from + 60_000);
+    walker.go('fireLeft', 0, 'warm', 3000, from + 60_000);
+    jumps(from + 60_000, from + 90_000);
+    walker.want(pose, from + 90_000, true);
+    follow(walker, from + 90_000, name + ' and back');
+    if (pose !== 'walk') assert.deepEqual(walker.now(from + 100_000).where.at, spots[spotFor(seat, { pose })].at);
   }
 });

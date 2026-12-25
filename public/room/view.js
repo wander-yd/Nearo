@@ -266,7 +266,7 @@ export function tile(look, name) {
   seat(1, null);
   showOutdoor(0, pose !== 'out');
   seat(0, { look, pose, mood, gesture, stands: spots[spot].standing ?? false });
-  sitting[0].who?.move({ s: { eat: 1, gym: 1.1, clean: 8 }[pose] ?? 0 }); // open eyes, not halfway through a blink; noodles and dumbbells up
+  sitting[0].who?.move({ s: { eat: 1, gym: 1.1, clean: 8 }[pose] ?? 0, phase: .25 }); // open eyes, not halfway through a blink; noodles and dumbbells up
   draw({ angle: from ?? faceOf(spot), around: [spots[spot].at[0] + x, height, spots[spot].at[2] + y], ...TILE });
   plant.visible = leaves;
   const copy = Object.assign(document.createElement('canvas'), { width: TILE.width * 4, height: TILE.height * 4 }), ink = copy.getContext('2d');

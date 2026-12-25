@@ -16,7 +16,7 @@ import { createMySongs } from '/my-songs.js';
 import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
 import { createPhoneMusic } from '/phone-music.js';
-import { cleanAct, cleanCustom, cleanStatus, emojiFor, fitsFocus, groups, ownDoes, poseOf, statuses } from '/status.js';
+import { cleanAct, cleanCustom, cleanStatus, emojiFor, fromWords, fitsFocus, groups, ownDoes, poseOf, statuses } from '/status.js';
 import { ahead, askApp, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
@@ -1479,7 +1479,7 @@ function updateSeat(index, { name, state, status, meanwhile, time = '', later = 
   const doing = state === 'focus' ? actText(meanwhile) : { emoji: bubbleFor[state], words: '' };
   const drinking = Date.now() < drinksUntil[index];
   bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: doing.emoji, words: doing.words, label: t(state), later }
-    : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.text, later }); // just being here needs no bubble
+    : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.kind === 'custom' ? '' : status.text, later }); // just being here needs no bubble
   const text = (idle ? status.text : t(state) + (doing.words && ' · ' + doing.words)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
   setText(statusEl, text);
@@ -2081,8 +2081,8 @@ byId('own-remove').addEventListener('click', () => {
 });
 ownForm.addEventListener('submit', event => {
   event.preventDefault();
-  if (!ownWords.value.trim()) return ownWords.focus();
-  const custom = cleanCustom({ emoji: chosenEmoji, words: ownWords.value });
+  if (!ownWords.value.trim() && chosenEmoji === '💬') return ownWords.focus(); // an emoji alone will do, but this one says nothing
+  const custom = fromWords(ownWords.value, chosenEmoji);
   if (!custom) return ownWords.focus();
   const at = editing ? own.findIndex(one => same(one, editing)) : -1, others = own.filter(one => !same(one, editing) && !same(one, custom));
   others.splice(Math.max(0, at), 0, custom);
@@ -2166,13 +2166,13 @@ function noteDay() {
   day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
-const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', gym: '#b8483a', yoga: '#2fa3b5', sleep: '#5560c4', out: '#7a9440', write: '#1f8a78', read: '#a8713a', drink: '#b08a52', draw: '#c74fa8', game: '#6d4fd0', guitar: '#c9632f', clean: '#5f9ab0', water: '#4f9a3c', bath: '#4fb3d9', code: '#d9502e', knit: '#d0588a', nap: '#7688c9', music: '#b58a1e', here: '#8a7868' };
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', gym: '#b8483a', yoga: '#2fa3b5', sleep: '#5560c4', out: '#7a9440', write: '#1f8a78', read: '#a8713a', drink: '#b08a52', draw: '#c74fa8', game: '#6d4fd0', guitar: '#c9632f', clean: '#5f9ab0', water: '#4f9a3c', bath: '#4fb3d9', code: '#d9502e', knit: '#d0588a', nap: '#7688c9', music: '#b58a1e', here: '#8a7868', walk: '#8fae3c' };
 function describeDay(kind) {
   if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
   let custom = null;
   if (kind.startsWith(ownDay)) try { custom = JSON.parse(kind.slice(ownDay.length)); } catch {}
   const { kind: known, emoji, words, text } = statusText({ status: custom ? 'custom' : kind, custom });
-  return { label: known === 'custom' ? words : text, emoji, colour: dayColours[known], order: Object.keys(dayColours).indexOf(known) };
+  return { label: text, emoji, colour: dayColours[known], order: Object.keys(dayColours).indexOf(known) };
 }
 const dayPanel = byId('day-panel');
 function showFocused() {
