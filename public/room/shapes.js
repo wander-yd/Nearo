@@ -24,19 +24,22 @@ const ids = {
   detail: 236, // small things that must survive the pixel step
   sky: 246, hill: 247, moon: 248, flame1: 249, flame2: 250, candle: 251, shade: 252, // give light themselves
 };
-const fixed = new Set(Object.keys(ids)), free = [];
+const fixed = new Set(Object.keys(ids)), taken = new Set(Object.values(ids)), free = [], shared = new Set();
+const LAST = 245; // the numbers after it give light
 let next = 1;
 function numberFor(name) {
   if (name in ids) return ids[name];
   if (free.length) return (ids[name] = free.pop());
-  if (next === 200) next = 215;
-  if (next >= (heads[2] ?? 233)) return ids.detail; // all taken: this one only goes without its outline
-  return (ids[name] = next++);
+  while (taken.has(next)) next++;
+  if (next <= LAST) return (ids[name] = next++);
+  // None left, when both wear nearly everything: shares one with a thing of the room. Only the line between the two is missing.
+  shared.add(name);
+  return (ids[name] = 1 + shared.size % 100);
 }
 export const objectCount = () => next - free.length;
 // Someone who gets up gives their numbers back, so trying on every piece of clothing never runs out.
 export function giveBack(start) {
-  for (const name of Object.keys(ids)) if (name.startsWith(start) && !fixed.has(name)) { free.push(ids[name]); delete ids[name]; }
+  for (const name of Object.keys(ids)) if (name.startsWith(start) && !fixed.has(name)) { if (!shared.delete(name)) free.push(ids[name]); delete ids[name]; }
 }
 
 // Which wall new shapes hang on (1 to 4), so they dissolve together with it. 0 is no wall.
@@ -49,6 +52,7 @@ export function onWall(number, build) {
 
 // Moves everything built inside so that the point `from` lands on `to`, then turns and scales it around there.
 let holder = null;
+export const holding = () => holder; // for a group inside moved()
 export function moved(from, to, { turn = 0, size = [1, 1, 1] } = {}, build) {
   const outer = group(scene, [to[0], 0, to[1]], turn);
   holder = group(outer, [-from[0] * size[0], 0, -from[1] * size[2]]);
