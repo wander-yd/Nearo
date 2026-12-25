@@ -1308,7 +1308,7 @@ function hearTime(state, now) {
   else nextRound();
 }
 
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => { bubbles.place(); seeKind(); } });
 // The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
 let floating = false;
 if (window.nearoFloat) {
@@ -1439,7 +1439,17 @@ function showDecor(focusing) {
   for (const button of decorPanel.querySelectorAll('[data-set], .paint')) button.disabled = focusing;
   const note = focusing ? 'decorFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
   decorNote.hidden = !note;
-  if (note) setText(decorNote, t(note));
+  const { why } = byId('scene').dataset; // short, so a picture of the screen tells what went wrong
+  if (note) setText(decorNote, t(note) + (note === 'decorStored' && why ? ` (${why})` : ''));
+  byId('decor-3d').hidden = note !== 'decorStored';
+}
+byId('decor-3d').addEventListener('click', () => room.again());
+let shownKind = '';
+function seeKind() { // 3D came or went while the panel is open
+  const { kind, why } = byId('scene').dataset, now = kind + why;
+  if (now === shownKind) return;
+  shownKind = now;
+  render();
 }
 decorPanel.addEventListener('click', event => {
   const { set, ...one } = event.target.closest('[data-set], .paint')?.dataset ?? {}, [part] = Object.keys(one);

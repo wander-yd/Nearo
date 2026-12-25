@@ -12,7 +12,7 @@ export function createPicture(wrap, settings, { clock = Date.now, drew = () => {
   const tops = [...wrap.querySelectorAll('.person')], still = matchMedia('(prefers-reduced-motion: reduce)');
   const empty = [...wrap.querySelectorAll('[data-at]')]; // what floats over a free stool
   const feelings = tops.map(() => ({ until: 0 })), stored = {};
-  let live = null, kind = '', now = null, key = '', changed = true, posture = '', shownAngle = null;
+  let live = null, coarse = false, kind = '', now = null, key = '', changed = true, posture = '', shownAngle = null;
   let angle = DIAGONAL, drag = null, dragged = false, ease = null, frame = 0, timer = 0, last = 0, beat = 0, cost = 0;
 
   const moves = () => live && settings.motion !== 'off' && !still.matches;
@@ -34,7 +34,7 @@ export function createPicture(wrap, settings, { clock = Date.now, drew = () => {
     if (enlarge > 1 && enlarge % 1 < .12) enlarge = Math.floor(enlarge);
     if (live) {
       const began = performance.now();
-      live.draw({ angle: a, width: W / enlarge, height: H / enlarge, rough: settings.detail === 'standard' });
+      live.draw({ angle: a, width: W / enlarge, height: H / enlarge, rough: coarse || settings.detail === 'standard' });
       fit(live.canvas.width, live.canvas.height, enlarge, dpr);
       ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);
       cost = performance.now() - began;
@@ -147,8 +147,9 @@ export function createPicture(wrap, settings, { clock = Date.now, drew = () => {
       load: again => (again ? import(`./room/view.js${again}`) : import('./room/view.js')),
       prepare: view => view.setLight(now.time, true),
       rough: () => settings.detail === 'standard',
-      limit: () => TOO_SLOW[settings.detail],
-      use,
+      limit: rough => TOO_SLOW[rough ? 'standard' : 'fine'],
+      use(view, slower) { coarse = slower; use(view); },
+      why: reason => { wrap.dataset.why = reason; },
     });
   }
   new ResizeObserver(refresh).observe(wrap);
