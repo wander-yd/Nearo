@@ -45,7 +45,7 @@ export function buildPage() {
   change('furniture.js', ['joinStill(scene);\n', `
 export const pieces = {};
 if (desk.look !== 'cabin') {
-  const areas = { sofa: [3.6, 8.9, -.1, 2.7], desk: [2.7, 7.3, 7.3, 9.99] }, floor = desk.look === 'floor', gone = [];
+  const areas = { sofa: [3.6, 8.9, -.1, 2.7], desk: [2.7, 7.3, 7.3, 9.99], chair: [.3, 2.8, 4.9, 7.25] }, floor = desk.look === 'floor', gone = [];
   scene.updateMatrixWorld(true);
   for (const name in areas) pieces[name] = group(scene);
   scene.traverse(o => {
