@@ -726,13 +726,15 @@ a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
 #photo-new { position: absolute; left: 0; bottom: 5px; transform: translateX(-50%); width: 52px; height: 52px; min-height: 0; padding: 0; overflow: hidden; border: 3px solid #ebc28b; border-radius: 14px; background: #4a3c30; box-shadow: 0 3px 10px #0007; pointer-events: auto; z-index: 1; }
 #photo-new[hidden], .dressing #photo-new { display: none; }
 #photo-new.sent { border-color: #fffaf0; }
-#photo-new img, #photos img { display: block; width: 100%; height: 100%; object-fit: cover; }
-:is(#photo-new, #photos button) img:not([src]) { visibility: hidden; }
+:is(#photo-new, #photos, #photos-kept) img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:is(#photo-new, #photos button, #photos-kept button) img:not([src]) { visibility: hidden; }
 #photo-out { display: flex; align-items: center; justify-content: center; gap: 8px; }
 #photos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 262px; overflow: auto; padding: 3px; margin: -3px -3px 9px; }
-#photos > * { aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 14px; }
-#photos button { overflow: hidden; border: 1px solid #8d7a68; }
-#photos button.new { box-shadow: 0 0 0 3px #ebc28b; }
+#photos > *, #photos-kept > * { aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 14px; }
+#photos-kept { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 262px; overflow: auto; padding: 3px; margin: -3px -3px 12px; }
+#photos-kept-title { margin: 14px 0 10px; font-size: .95rem; font-weight: 600; }
+:is(#photos, #photos-kept) button { position: relative; overflow: hidden; border: 1px solid #8d7a68; }
+:is(#photos, #photos-kept) button.new { box-shadow: 0 0 0 3px #ebc28b; }
 .photo-add { position: relative; display: grid; place-items: center; border: 1px dashed #8d7a68; color: #ebc28b; cursor: pointer; }
 .photo-add input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .photo-add:has(:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
@@ -748,7 +750,7 @@ a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
 #photo-back, #photo-next { position: absolute; top: 80px; bottom: 100px; min-height: 0; padding: 0; border-radius: 0; background: none; }
 #photo-back { left: 0; width: 30%; }
 #photo-next { right: 0; width: 70%; }
-[data-mode=check] :is(#photo-back, #photo-next, #photo-remove, #photo-heart, #photo-wave, #photo-answers), [data-mode=look] :is(#photo-again, #photo-send) { display: none; }
+[data-mode=check] :is(#photo-back, #photo-next, #photo-words, #photo-keep, #photo-save, #photo-remove, #photo-heart, #photo-wave, #photo-answers), [data-mode=look] :is(#photo-say, #photo-again, #photo-send) { display: none; }
 .photo-top { position: absolute; left: 0; right: 0; top: 0; padding: calc(10px + env(safe-area-inset-top)) 12px 28px 16px; display: grid; grid-template-columns: auto 1fr 48px; align-items: center; gap: 4px 10px; background: linear-gradient(#000a, #0000); pointer-events: none; }
 #photo-steps { grid-column: 1 / -1; display: flex; gap: 4px; min-height: 3px; }
 #photo-steps i { flex: 1; height: 3px; border-radius: 2px; background: #fff5; }
@@ -762,7 +764,22 @@ a[data-object]:not([href]), [data-object]:has(+ a[href]) { display: none; }
 .photo-round[aria-pressed=true] { background: #ebc28b; color: #251b15; opacity: 1; }
 #photo-heart[aria-pressed=true] .i { fill: currentColor; }
 #photo-answers { flex: 1; font-size: .95rem; }
-.looking #notice { z-index: 7; bottom: 110px; top: auto; }
+/* Kept ones carry a small ribbon, those this device cannot open yet a lock. */
+:is(#photos, #photos-kept) button:is(.kept, .locked)::after { content: ''; position: absolute; background: #ebc28b; -webkit-mask: var(--sign) center / contain no-repeat; mask: var(--sign) center / contain no-repeat; }
+#photos button.kept::after { right: 6px; top: 0; width: 14px; height: 20px; --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 20'%3E%3Cpath d='M0 0h14v20l-7-5-7 5z'/%3E%3C/svg%3E"); }
+:is(#photos, #photos-kept) button.locked::after { inset: calc(50% - 13px); width: 26px; height: 26px; --sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 10V8a6 6 0 0 1 12 0v2h1v11H5V10zm3 0h6V8a3 3 0 0 0-6 0z'/%3E%3C/svg%3E"); }
+#photos-kept button.kept:not(.locked)::after { display: none; }
+.photo-under { flex-wrap: wrap; row-gap: 14px; bottom: var(--keyboard, 0px); }
+#photo-words { flex: 0 0 100%; margin: 0; text-align: center; font-size: 1.05rem; line-height: 1.4; overflow-wrap: anywhere; text-shadow: 0 1px 4px #000; }
+#photo-words:empty { display: none; }
+#photo-say { flex: 0 1 420px; width: 100%; min-height: 48px; padding: 8px 16px; border: 1px solid #fff6; border-radius: 24px; background: #302821d9; color: inherit; font-size: 1rem; text-align: center; pointer-events: auto; }
+[data-mode=check] .photo-under::before { content: ''; order: 1; flex: 0 0 100%; }
+[data-mode=check] .photo-round { order: 2; }
+#photo-keep { width: auto; padding: 0 18px 0 14px; display: flex; align-items: center; gap: 6px; border-radius: 28px; font-weight: 700; }
+#photo-keep[aria-pressed=true] .i { fill: currentColor; }
+#photo-view.locked::after { display: none; }
+.looking #notice { z-index: 7; bottom: 190px; top: auto; }
+.looking #notice:not(.shown) { transition: none; }
 
 /* ---- Live pictures (film.js). Your own camera's button stays in sight for as long as it is on. */
 #cam { position: absolute; z-index: 3; right: 12px; top: 12px; min-width: 48px; min-height: 48px; padding: 0 11px; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: 24px; background: color-mix(in srgb, var(--panel) 82%, transparent); color: #f5e8d5; font-size: .85rem; transition: opacity .2s; }
