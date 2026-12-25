@@ -36,6 +36,7 @@ test('a status reaches the friend and the room list, without how long it has las
   const seat = await mySeat(a);
 
   for (const [kind, label, emoji, pose] of [
+    ['gym', '健身', '💪', 'idle'], ['yoga', '瑜伽', '🧘', 'idle'],
     ['rest', '休息', '🛋️', 'idle'], ['eat', '吃东西', '🍜', 'idle'], ['cook', '煮饭', '🍲', 'idle'], ['phone', '玩手机', '📱', 'phone'], ['laptop', '用电脑', '💻', 'idle'],
   ]) {
     await pick(a, kind);
@@ -134,8 +135,8 @@ test('own statuses are cleaned: 20 characters, one emoji, nothing else', () => {
 });
 
 test('your own words find their emoji and what you are seen doing', () => {
-  for (const [words, emoji] of [['shower', '🛁'], ['洗澡', '🛁'], ['reading a book', '📚'], ['看書', '📚'], ['Coffee', '☕'], ['喝茶', '☕'], ['party', '💬'], ['', '💬']]) assert.equal(emojiFor(words), emoji, words);
-  assert.deepEqual(['📚', '☕', '🛁'].map(ownPose), ['read', 'drink', 'sit']);
+  for (const [words, emoji] of [['shower', '🛁'], ['洗澡', '🛁'], ['reading a book', '📚'], ['看書', '📚'], ['Coffee', '☕'], ['喝茶', '☕'], ['健身', '💪'], ['yoga', '🧘'], ['跑步', '🏃'], ['party', '💬'], ['', '💬']]) assert.equal(emojiFor(words), emoji, words);
+  assert.deepEqual(['📚', '☕', '🧘', '🛁'].map(ownPose), ['read', 'drink', 'yoga', 'sit']);
 });
 
 test('statuses you wrote are all kept, and can be changed and removed', async () => {

@@ -17,6 +17,7 @@ import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
 import { createPhoneMusic } from '/phone-music.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
+import { setupReadingKey } from '/reading-key.js';
 import { ahead, askApp, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
@@ -644,6 +645,8 @@ async function showInvite() {
   open();
 }
 
+const dayName = time => new Date(time).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
+
 // The panel in the room's menu with the ways to get back to this account.
 function setupSignIns() {
   const say = key => { const status = byId('account-status'); status.dataset.i18n = key; status.textContent = t(key); };
@@ -674,9 +677,8 @@ function setupSignIns() {
       item.append(name, remove);
       return item;
     };
-    const day = added => new Date(added).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
     list.replaceChildren(
-      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', day(added)))),
+      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', dayName(added)))),
       ...(ways?.google ?? []).map(({ id, email }) => row('google', id, t('googleOn', email))));
   };
   const load = async () => {
@@ -842,7 +844,7 @@ if (location.pathname === '/pair' || location.pathname === '/google') {
 await syncAccount();
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', gym: 'statusGym', yoga: 'statusYoga', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
 function statusText({ status, custom }) {
   const kind = cleanStatus(status, custom), own = kind === 'custom' && cleanCustom(custom);
@@ -1223,7 +1225,12 @@ function setShare(share) {
     else sessionStorage.removeItem(shareKey);
   } catch {}
   tellShare();
+  hearSame();
   soundPanel?.draw();
+}
+const sameSong = (one, other) => Boolean(one?.song) && one.song === other?.song && Math.abs(one.at - other.at) < 1000;
+function hearSame() {
+  if (settled) sounds.both(sameSong(myShare, friend?.share));
 }
 // The server has looked up what your song is called.
 function nameShare(named) {
@@ -1301,7 +1308,7 @@ function hearTime(state, now) {
   else nextRound();
 }
 
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => bubbles.place() });
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => { bubbles.place(); seeKind(); } });
 // The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
 let floating = false;
 if (window.nearoFloat) {
@@ -1432,7 +1439,17 @@ function showDecor(focusing) {
   for (const button of decorPanel.querySelectorAll('[data-set], .paint')) button.disabled = focusing;
   const note = focusing ? 'decorFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
   decorNote.hidden = !note;
-  if (note) setText(decorNote, t(note));
+  const { why } = byId('scene').dataset; // short, so a picture of the screen tells what went wrong
+  if (note) setText(decorNote, t(note) + (note === 'decorStored' && why ? ` (${why})` : ''));
+  byId('decor-3d').hidden = note !== 'decorStored';
+}
+byId('decor-3d').addEventListener('click', () => room.again());
+let shownKind = '';
+function seeKind() { // 3D came or went while the panel is open
+  const { kind, why } = byId('scene').dataset, now = kind + why;
+  if (now === shownKind) return;
+  shownKind = now;
+  render();
 }
 decorPanel.addEventListener('click', event => {
   const { set, ...one } = event.target.closest('[data-set], .paint')?.dataset ?? {}, [part] = Object.keys(one);
@@ -1452,7 +1469,7 @@ function showYard(focusing) {
   yardGo.disabled = focusing;
   umbrellaGo.hidden = !yard;
   umbrellaGo.setAttribute('aria-checked', String(umbrella));
-  const note = focusing ? 'yardFocus' : byId('scene').dataset.kind === 'pictures' ? 'yardStored' : '';
+  const note = focusing ? 'yardFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
   yardNote.hidden = !note;
   if (note) setText(yardNote, t(note));
 }
@@ -1478,7 +1495,7 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
+const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', gym: 'saidGym', yoga: 'saidYoga', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 let cafe = null; // the café of this home while it is open: { count, friend }, friend when the other one is there
 const shown = [null, null]; // per seat, for the room
@@ -2105,7 +2122,7 @@ function noteDay() {
   day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
-const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', gym: '#b8483a', yoga: '#2fa3b5', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
 function describeDay(kind) {
   if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
   let custom = null;
@@ -2233,6 +2250,7 @@ function connect() {
       deskOpen = message.desk === true;
       friend = message.friend;
       if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
+      hearSame();
       radio.classList.toggle('shared', Boolean(friend?.share));
       soundPanel.draw();
       if (message.decor) decor = cleanDecor(message.decor);
@@ -2488,6 +2506,8 @@ if (accountsOn) {
 }
 
 setupSignIns();
+setupReadingKey({ byId, api, t, ensureAccount, dayName });
+configReady.then(() => { byId('reading-row').hidden = !accountsOn; });
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
 // Short messages over the room. These stay until something else is said; the rest fade.

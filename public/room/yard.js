@@ -63,7 +63,7 @@ another(() => {
   };
   onWall(1, () => { fir(.95, .9, 1.2, 'a'); fir(.8, 4.45, .85, 'b'); });
   // hidden in the first view, where a shadow of nothing would look like a hole
-  onWall(3, () => fir(9.1, 4.3, 1.15, 'c', true));
+  onWall(3, () => fir(9.25, 2.85, .8, 'c', true));
   onWall(4, () => fir(2.6, 9.3, .9, 'd', true));
 
   // ---- the camp fire, with an iron stand for the pot

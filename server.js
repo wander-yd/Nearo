@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
+import { cleanBooks } from './books.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
@@ -39,6 +40,7 @@ const sources = Object.entries({
   '/app.js': ['app.js', 'text/javascript'],
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
+  '/reading-key.js': ['reading-key.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
   '/decor.js': ['decor.js', 'text/javascript'],
   '/pets.js': ['pets.js', 'text/javascript'],
@@ -441,9 +443,39 @@ async function handleApi(request, response, path) {
     return reply(response, 200, await db.signIn(account, joining(request, data)));
   }
 
+  // A reading app sends books with its own key, which opens nothing but this.
+  if (path === '/api/reading' && method === 'PUT') {
+    if (limited(request, 'reading', 300, 10 * 60_000)) return reply(response, 429);
+    const reader = await db.readerFor(tokenOf(request));
+    if (!reader) return reply(response, 401, { problem: 'key' });
+    const data = await readJson(request, response, 512 * 1024);
+    if (data === undefined) return;
+    const { books, ...wrong } = cleanBooks(data, Date.now());
+    if (!books) return reply(response, 400, wrong);
+    const saved = await db.saveBooks(reader, books);
+    if (saved === null) return reply(response, 409, { problem: 'full' });
+    return reply(response, 200, { saved, ignored: data.books.length - saved });
+  }
+
   const account = await signedIn(request, response);
   if (!account) return;
 
+  if (path === '/api/reading') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, await db.books(account));
+  }
+  if (path === '/api/me/reading-keys') {
+    if (method === 'GET') return reply(response, 200, { keys: await db.readingKeys(account) });
+    if (method !== 'POST') return reply(response, 405);
+    if (overLimit('reading key ' + account, 20, 60 * 60_000)) return reply(response, 429);
+    return reply(response, 200, { key: await db.createReadingKey(account) });
+  }
+  const cancelling = /^\/api\/me\/reading-keys\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(path);
+  if (cancelling) {
+    if (method !== 'DELETE') return reply(response, 405);
+    await db.removeReadingKey(account, cancelling[1]);
+    return reply(response, 204);
+  }
   if (path === '/api/me') {
     if (method !== 'GET') return reply(response, 405);
     const [profile, pairing] = await Promise.all([db.profile(account), db.pairing(account)]);

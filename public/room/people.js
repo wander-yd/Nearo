@@ -41,8 +41,8 @@ const INNER = '#ddd2cb', UNDER = '#7b6698';
 const faded = index => (index === 0 ? '#5a5260' : '#' + new T.Color(hairColours[index][0]).lerp(new T.Color(SKIN), .28).getHexString());
 
 // slot is the seat (0 or 1). look: see looks.js.
-// pose: sit, stretch, focus, rest, eat, phone, laptop, sleep or drink. On their feet: walk, carry (a bowl), bring (a mug), warm, cook, sip, read, tune, out, pet or toast; toast also works in a seat.
-export const onFeet = pose => ['walk', 'carry', 'bring', 'warm', 'cook', 'sip', 'read', 'tune', 'out', 'pet', 'toast'].includes(pose);
+// pose: sit, stretch, focus, rest, eat, phone, laptop, sleep or drink. On their feet: walk, carry (a bowl), bring (a mug), warm, cook, sip, read, tune, out, gym (dumbbells), yoga, pet or toast; toast also works in a seat.
+export const onFeet = pose => ['walk', 'carry', 'bring', 'warm', 'cook', 'sip', 'read', 'tune', 'out', 'pet', 'toast', 'gym', 'yoga'].includes(pose);
 // gesture: wave or heart, on top of any pose. mood: happy, surprised or sleepy; none is the usual face.
 export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose), gesture = '', mood = '' } = {}) {
   if (pose === 'sleep') look = { ...look, hood: false, extras: look.extras.filter(extra => !['headphones', 'ribbons', 'scarf', 'glasses', ...onHead].includes(extra)) }; // under the nightcap and the blanket
@@ -310,6 +310,15 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     part(new T.BoxGeometry(.5, .09, .09), '#4b4458', [0, 1.7, 0], 'grip', bag);
   }
 
+  if (pose === 'gym' || pose === 'yoga') { // a sweatband, round the hood if that is up
+    if (!hat) part(new T.TorusGeometry(hood ? 1.05 : 1.03, .1, 5, 18).rotateX(Math.PI / 2).scale(1, 1.3, hood ? 1.02 : .98), '#e2574c', [0, HEAD + (hood ? .5 : .42), hood ? -.06 : -.02], '', head, { id: 'detail' }).rotation.x = -.18;
+    reach(0, .16, -.2, -.1);
+  }
+  if (pose === 'gym') for (const { lower } of arms) { // dumbbells
+    part(new T.CylinderGeometry(.08, .08, .8, 6).rotateZ(Math.PI / 2), '#cfd6de', [0, -.56, .06], 'bar', lower);
+    for (const x of [-.38, .38]) part(new T.CylinderGeometry(.3, .3, .22, 8).rotateZ(Math.PI / 2), '#f0b545', [x, -.56, .06], 'weight', lower);
+  }
+  if (pose === 'yoga') part(new T.BoxGeometry(3, .07, 1.35), '#4fa39a', [0, .04, 0], 'mat', root);
   if (pose === 'walk' || pose === 'bring' || pose === 'pet') reach(0, .16, -.2, -.1);
   if (pose === 'carry') { reach(-.55, .1, -.9, -.6); bowl(); }
   if (pose === 'warm') reach(-1.15, .1, -.35, -.2);
@@ -500,6 +509,24 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       if (time > .9 && time < 2.2 || time > 3.7) eyes.mood = 'happy';
       if (lift > .7) shut = true;
       if (spark) { spark.visible = time > 1.05 && time < 1.55; spark.position.set(...to); spark.scale.setScalar(time < 1.3 ? .8 : 1.25); }
+    }
+    if (pose === 'gym') { // two slow lifts, up and out, then a breath
+      const time = s % 12, lift = Math.max(hold(time, .5, 2, moving, .45), hold(time, 3.6, 5.1, moving, .45)), curl = Math.max(hold(time, .1, 2.6, moving, .4), hold(time, 3.2, 5.7, moving, .4));
+      const x = .66 + curl * .16 + lift * .42, y = -.02 + curl * .72 + lift * .66, z = .16 + curl * .34 - lift * .34;
+      hand(0, [x, y, z], .15); hand(1, [-x, y, z], .15);
+      legs.forEach((l, i) => { l.upper.rotation.z = (i ? -1 : 1) * .16; });
+      hips.position.y = .9 - (curl - lift) * .05;
+      hx = -.2 - lift * .08;
+      if (lift > .5) eyes.mood = 'happy';
+    }
+    if (pose === 'yoga') { // feet wide, arms out, bends to one side and then the other
+      const time = s % 14, left = hold(time, 1, 5, moving, .8), right = hold(time, 8, 12, moving, .8), lean = left - right, bent = Math.abs(lean);
+      legs.forEach((l, i) => { l.upper.rotation.z = (i ? -1 : 1) * .5; });
+      hips.position.y = .84;
+      hips.rotation.z = lean * -.1; body.rotation.z = lean * -.42;
+      hand(0, [1.36, .84 + (lean < 0 ? bent * .42 : 0), .1], .1); hand(1, [-1.36, .84 + (lean > 0 ? bent * .42 : 0), .1], .1);
+      hz = lean * -.1; hx = -.14;
+      if (bent > .5) shut = true;
     }
     if (pose === 'cook') { // stirs round and round, then tastes
       const taste = hold(now, 4.8, 6.4, moving), a = tick * TURN / 5, stirs = 1 - taste;

@@ -17,10 +17,10 @@ const points = {
   hearth: [3.6, 2.9], middle: [3.6, 5.6], corner: [3.3, 6.65], byChair: [3.1, 6.1], passage: [3, 7.7],
   sofaLeft: [5.15, 2.9], sofaRight: [7.25, 2.9], side: [7.6, 4.4], sideFront: [7.4, 6.2],
   doorLeft: [9.1, 7.35], doorRight: [9.1, 8.1], yardLeft: [2.95, .55], yardRight: [3.6, .55], // the way out, and where it leads
-  deskLeft: [3.95, 6.75], deskRight: [6.05, 6.75], outLeft: [7.6, 5.9], outRight: [7.6, 7.6],
+  deskLeft: [3.95, 6.75], deskRight: [6.05, 6.75], outLeft: [7.6, 5.9], outRight: [7.6, 7.6], fitLeft: [7.65, 7.25], fitRight: [8.3, 4.35],
 };
 const ways = `fireLeft-hearth fireRight-hearth fireRight-middle hearth-table table-middle hearth-middle hearth-sofaLeft sofaLeft-sofaRight
-  sofaRight-side side-outLeft outLeft-sideFront sideFront-outRight sideFront-deskRight deskRight-deskLeft deskLeft-corner corner-middle corner-byChair byChair-middle
+  sofaRight-side side-outLeft outLeft-sideFront sideFront-outRight sideFront-fitLeft side-fitRight sideFront-deskRight deskRight-deskLeft deskLeft-corner corner-middle corner-byChair byChair-middle
   outRight-doorLeft outRight-doorRight yardLeft-hearth yardRight-hearth byChair-passage passage-shelf sofaLeft-bySofa bySofa-sofaRight sofaLeft-byPetSofa byPetSofa-sofaRight middle-byChairSide middle-byPetChair`.split(/\s+/).map(way => way.split('-'));
 const front = { chair: 'byChair' }; // the point in front of a seat; the others have the seat's own name
 
