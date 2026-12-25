@@ -191,6 +191,8 @@ try {
   await part('the notification has the same buttons', async () => {
     shell('cmd statusbar expand-notifications');
     await sleep(1500);
+    shell('input swipe 270 900 270 150 400'); // past what the emulator's own apps complain about
+    await sleep(1500);
     shot('4-notification');
     await press('Pause');
     await until('quiet', () => (shell('logcat -d -s Player').match(/: pause$/gm) ?? []).length === 2, 10_000);
@@ -198,12 +200,13 @@ try {
     await until('no room', () => !room()?.shown, 10_000);
     await sleep(1000);
     shot('4-put-away');
-    await press('Bring back');
+    await press('The room is put away');
     await until('the room', () => room()?.shown, 10_000);
     shell('cmd statusbar collapse');
     await until('its connection', () => log().lastIndexOf('connected') > log().lastIndexOf('asleep'), 20_000);
     await sleep(1000);
   });
+  shell('cmd statusbar collapse');
   await part('in a game that fills the screen they sit on its edge', async () => {
     const before = room();
     shell('am start -W -n test.player/.Full');
