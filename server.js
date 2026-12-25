@@ -44,6 +44,7 @@ const sources = Object.entries({
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
   '/reading-key.js': ['reading-key.js', 'text/javascript'],
+  '/books-panel.js': ['books-panel.js', 'text/javascript'],
   '/friends.js': ['friends.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
   '/decor.js': ['decor.js', 'text/javascript'],

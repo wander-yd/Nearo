@@ -35,6 +35,7 @@ export const objects = {
   fire: { wall: 1, at: [1.5, .95, plan.fire], size: [1.7, 1.5] },
   clock: { inside: true, wall: 1, at: [1.18, 4.75, plan.fire], size: [1.8, 1.8] },
   album: { inside: true, wall: 1, at: [.13, 4.1, 4.88], size: [2.24, 1.74], seen: [-1, 1.15] }, // the two of you, between the chimney and the shelves
+  books: { inside: true, wall: 1, at: [.3, 4.25, 7.75], size: [2.95, 2.4, .6] }, // both shelves
   radio: { at: [.72, 2.2, plan.radio.at[1]], size: [2.05, 1.7, .85] }, // holds every one of `radios`, on its cabinet
 };
 

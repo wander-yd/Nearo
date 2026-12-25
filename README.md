@@ -87,7 +87,8 @@ npm start
 - `PUT /api/reading`，带上 `Authorization: Bearer <钥匙>`，内容是 `{ "books": [{ "id", "title", "author", "percent", "lastRead", "finished" }] }`。`lastRead` 是 UTC 时间（例如 `2026-12-25T03:10:24.123Z`）。同一个 `id` 会更新那本书，`lastRead` 比较旧的不算。别的栏位不会保存。
 - 回应：200 `{ saved, ignored }`；401 钥匙不对或取消了；400 `{ problem, index }` 说出哪一本的哪一栏不对，整份都不保存；409 书太多（每人 2000 本）；413 太大；429 太频繁。
 - `GET /api/reading` 用账号读：自己的书，和配对的人的书名、进度、读完没有。对方看不到作者、时间和别的，解除配对后什么都看不到。
-- 取消钥匙不会删掉已经送来的书。检查在 `books.js`，书存在 `books` 表。小屋里还没有显示。
+- 取消钥匙不会删掉已经送来的书。检查在 `books.js`，书存在 `books` 表。
+- 点小屋墙上的书架会打开两层书（`public/books-panel.js`），一人一层，每本有书名和进度。封面是按书名配色画的，阅读 App 不送图片。自己的书按最近读的排；对方的按进度排，因为看不到时间。
 
 ### 咖啡厅
 
