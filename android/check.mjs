@@ -209,7 +209,7 @@ try {
   shell('am start-foreground-service -n test.player/.Player');
   const heard = () => (shell('logcat -d -s Player').match(/Player\s*: (\w+)/g) ?? []).map(line => line.split(': ')[1]).join(' ');
   await until('the music', () => heard() === 'playing', 10_000);
-  await page.run(`window.music = []; nearoMusic.onmessage = event => music.push(event.data); nearoMusic.postMessage('ask')`);
+  await page.run(`window.music = []; window.own = nearoMusic.onmessage; nearoMusic.onmessage = event => music.push(event.data); nearoMusic.postMessage('ask')`);
   const said = () => page.run(`music.join(' ')`);
   await until('the page to hear of it', async () => await said() === 'playing', 10_000);
   await page.run(`nearoMusic.postMessage('pause')`);
@@ -241,7 +241,7 @@ try {
   await part('its own music goes on behind other apps and with the screen off, and the phone\'s buttons reach it', async () => {
   const plays = () => new RegExp(`AudioPlaybackConfiguration.*u/pid:${uid}/.*state:started`).test(shell('dumpsys audio'));
   const uid = /uid:(\d+)/.exec(shell('pm list packages -U app.nearo'))[1];
-  await page.run(`document.querySelector('[data-part=music] [data-do=pause]').click()`);
+  await page.run(`nearoMusic.onmessage = window.own; document.querySelector('[data-part=music] [data-do=pause]').click()`); // the page listens again
   await until('music', plays, 20_000);
   shell('input keyevent 3');
   await sleep(20_000); // Android freezes other apps after ten
