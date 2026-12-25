@@ -1,6 +1,6 @@
 // Signing in with a passkey (fingerprint, face or a phone) or with Google.
 // This file checks who someone is; db.js knows which account that means.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import {
   generateAuthenticationOptions, generateRegistrationOptions,
   verifyAuthenticationResponse, verifyRegistrationResponse,
@@ -131,13 +131,56 @@ export async function finishGoogle(code, state) {
     return null;
   }
   // The token comes straight from Google over HTTPS, so its signature needs no check.
+  let token;
+  try { token = (await response.json()).id_token; } catch { return null; }
+  const person = personIn(token, started.nonce);
+  return person && { person, account: started.account };
+}
+
+// Who a token from Google is about, or null when it is not for this sign-in.
+function personIn(token, nonce) {
   let claims;
-  try { claims = JSON.parse(Buffer.from((await response.json()).id_token.split('.')[1], 'base64url')); } catch { return null; }
+  try { claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); } catch { return null; }
   const right = ['https://accounts.google.com', 'accounts.google.com'].includes(claims.iss)
-    && claims.aud === clientId && claims.exp * 1000 > Date.now() && claims.nonce === started.nonce
+    && claims.aud === clientId && claims.exp * 1000 > Date.now() && claims.nonce === nonce
     && typeof claims.sub === 'string' && claims.sub;
-  if (!right) return null;
-  return { person: { sub: claims.sub, email: typeof claims.email === 'string' ? claims.email : '' }, account: started.account };
+  return right ? { sub: claims.sub, email: typeof claims.email === 'string' ? claims.email : '' } : null;
+}
+
+// ---- Google in the Android app: the phone's own list of accounts gives the app a token
+// (android/…/SignIn.java). It comes through the app, so here the signature does need a check.
+const googleKeys = process.env.GOOGLE_KEYS_URL || 'https://www.googleapis.com/oauth2/v3/certs';
+let keys = [], keysAt = 0;
+async function googleKey(id) {
+  const find = () => keys.find(key => key.kid === id);
+  // Google changes its keys now and then; a made-up id asks at most once a minute.
+  if ((!find() || Date.now() - keysAt > 6 * 60 * 60_000) && Date.now() - keysAt > 60_000) {
+    const response = await fetch(googleKeys, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error('Google keys: ' + response.status);
+    keys = (await response.json()).keys;
+    keysAt = Date.now();
+  }
+  return find();
+}
+
+export function startGoogleInApp(account) {
+  const state = secret(), nonce = secret();
+  remember(state, { kind: 'google app', account, nonce }, googleLife);
+  return { client: clientId, nonce, state };
+}
+
+// { person: { sub, email }, account } or null.
+export async function finishGoogleInApp(token, state) {
+  const started = take(state, 'google app');
+  if (!started) return null;
+  const [head, body, signature] = token.split('.');
+  let kind;
+  try { kind = JSON.parse(Buffer.from(head, 'base64url')); } catch { return null; }
+  if (kind?.alg !== 'RS256' || !signature) return null;
+  const key = await googleKey(kind.kid);
+  if (!key || !verify('RSA-SHA256', Buffer.from(head + '.' + body), createPublicKey({ key, format: 'jwk' }), Buffer.from(signature, 'base64url'))) return null;
+  const person = personIn(token, started.nonce);
+  return person && { person, account: started.account };
 }
 
 // A Google account nobody uses yet: the page asks what to do and brings the ticket back.
