@@ -54,6 +54,7 @@ export function setup() {
     -- even with IF NOT EXISTS, ALTER TABLE locks out every query, and a server already running on this
     -- database can then deadlock with the one that starts.
     -- merged_into: set when the last device of an account moved to another one. The row stays, so nothing is lost.
+    -- music: liked and unwanted songs, stations and the last song, see public/taste.js.
     -- home: the room a person has to themselves while not paired.
     DO $$
     DECLARE added text[];
@@ -61,6 +62,7 @@ export function setup() {
       FOREACH added SLICE 1 IN ARRAY ARRAY[
         ['accounts', 'self_id', 'text'],
         ['accounts', 'look', 'jsonb'],
+        ['accounts', 'music', 'jsonb'],
         ['accounts', 'merged_into', 'uuid'],
         ['accounts', 'home', 'text'],
         ['account_rooms', 'auto', 'boolean']
@@ -529,13 +531,14 @@ export async function accountFor(token) {
 
 export async function profile(accountId) {
   const [account, rooms] = await Promise.all([
-    query('SELECT name, self_id, look FROM accounts WHERE id = $1', [accountId]),
+    query('SELECT name, self_id, look, music FROM accounts WHERE id = $1', [accountId]),
     query('SELECT code, name, last, person_id, auto FROM account_rooms WHERE account_id = $1 ORDER BY last DESC', [accountId]),
   ]);
   return {
     name: account.rows[0]?.name ?? '',
     self: account.rows[0]?.self_id ?? null,
     look: account.rows[0]?.look ?? null,
+    music: account.rows[0]?.music ?? null,
     rooms: rooms.rows.map(row => ({ code: row.code, name: row.name, last: Number(row.last), id: row.person_id, auto: row.auto })),
   };
 }
@@ -547,6 +550,28 @@ export async function lookOf(accountId) {
 // look is already checked by the server, see cleanSaved in public/looks.js.
 export async function setLook(accountId, look) {
   await query('UPDATE accounts SET look = $2 WHERE id = $1', [accountId, JSON.stringify(look)]);
+}
+
+export async function musicOf(accountId) {
+  return (await query('SELECT music FROM accounts WHERE id = $1', [accountId])).rows[0]?.music ?? null;
+}
+// change(music) gives the new one. The row is locked meanwhile, so two devices cannot undo each other.
+export async function changeMusic(accountId, change) {
+  await setup();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query('SELECT music FROM accounts WHERE id = $1 FOR UPDATE', [accountId]);
+    const music = change(rows[0]?.music ?? null);
+    await client.query('UPDATE accounts SET music = $2 WHERE id = $1', [accountId, JSON.stringify(music)]);
+    await client.query('COMMIT');
+    return music;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function setName(accountId, name) {
