@@ -255,6 +255,11 @@ test('the server hands it only to the other one at home, and only what a camera 
   assert.equal(a.code, 1009, 'other messages stay short');
   assert.equal(b.news.friend, null);
 
+  const cafe = await join(people[1].token, '/cafe');
+  cafe.say({ film: { n: 1, side: 'cam', sdp } });
+  await sleep(300);
+  assert.equal(cafe.code, 1009, 'the café has no cameras');
+
   // An open room with a link is nobody's home.
   const path = '/r/' + hex32().slice(0, 24), [c, d] = [await join(null, path), await join(null, path)];
   c.say({ cam: 'on', watch: null });

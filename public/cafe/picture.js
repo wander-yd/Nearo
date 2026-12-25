@@ -1,5 +1,6 @@
 // The café on the page: four stools, drawn in live 3D like the home (see ../room/room.js), or
 // one stored picture where a device cannot. Nobody walks here, so it is much simpler.
+import { start3d } from '../room/start3d.js';
 import { camera, overHead, project, spots, DIAGONAL, FULL, SHEET, STEP, TAU } from './room/places.js';
 
 const BEAT = 125, FRAME = 1000 / 30, QUARTER = TAU / 4, FEELING = 3000;
@@ -9,8 +10,9 @@ const TOO_SLOW = { standard: 120, fine: 300 }; // milliseconds for one picture
 export function createPicture(wrap, settings, { clock = Date.now, drew = () => {} } = {}) {
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [...wrap.querySelectorAll('.person')], still = matchMedia('(prefers-reduced-motion: reduce)');
+  const empty = [...wrap.querySelectorAll('[data-at]')]; // what floats over a free stool
   const feelings = tops.map(() => ({ until: 0 })), stored = {};
-  let live = null, kind = '', now = null, key = '', changed = true, posture = '', shownAngle = null;
+  let live = null, coarse = false, kind = '', now = null, key = '', changed = true, posture = '', shownAngle = null;
   let angle = DIAGONAL, drag = null, dragged = false, ease = null, frame = 0, timer = 0, last = 0, beat = 0, cost = 0;
 
   const moves = () => live && settings.motion !== 'off' && !still.matches;
@@ -32,7 +34,7 @@ export function createPicture(wrap, settings, { clock = Date.now, drew = () => {
     if (enlarge > 1 && enlarge % 1 < .12) enlarge = Math.floor(enlarge);
     if (live) {
       const began = performance.now();
-      live.draw({ angle: a, width: W / enlarge, height: H / enlarge, rough: settings.detail === 'standard' });
+      live.draw({ angle: a, width: W / enlarge, height: H / enlarge, rough: coarse || settings.detail === 'standard' });
       fit(live.canvas.width, live.canvas.height, enlarge, dpr);
       ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);
       cost = performance.now() - began;
@@ -54,6 +56,10 @@ export function createPicture(wrap, settings, { clock = Date.now, drew = () => {
       top.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
       top.style.setProperty('--pixel', size * looking.zoom + 'px');
     });
+    for (const el of empty) {
+      const at = overHead(spots['seat' + el.dataset.at], {}), [x, y] = project(looking, [at[0], at[1] - 2.1, at[2]]);
+      el.style.transform = `translate(${(wrap.clientWidth / 2 + x * size).toFixed(1)}px, ${(wrap.clientHeight / 2 - y * size).toFixed(1)}px)`;
+    }
     wrap.dataset.drawn = Number(wrap.dataset.drawn || 0) + 1;
     drew(kind);
     return true;
@@ -136,19 +142,15 @@ export function createPicture(wrap, settings, { clock = Date.now, drew = () => {
     live.setWeather(now.weather);
     live.setClock(now.clock);
   }
-  async function begin() {
-    try {
-      if (window.roomForce === 'pictures') return use(null); // for tests
-      const view = await import('./room/view.js'), rough = settings.detail === 'standard';
-      view.setLight(now.time, true);
-      if (!view.start(0, rough) || window.roomForce !== 'live' && view.measure(rough) > TOO_SLOW[settings.detail]) return use(null);
-      view.canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); use(null); });
-      view.canvas.addEventListener('webglcontextrestored', () => setTimeout(() => use(view)));
-      use(view);
-    } catch (error) {
-      console.warn('Showing the stored picture of the café:', error.message);
-      use(null);
-    }
+  function begin() {
+    start3d({
+      load: again => (again ? import(`./room/view.js${again}`) : import('./room/view.js')),
+      prepare: view => view.setLight(now.time, true),
+      rough: () => settings.detail === 'standard',
+      limit: rough => TOO_SLOW[rough ? 'standard' : 'fine'],
+      use(view, slower) { coarse = slower; use(view); },
+      why: reason => { wrap.dataset.why = reason; },
+    });
   }
   new ResizeObserver(refresh).observe(wrap);
   document.addEventListener('visibilitychange', refresh);

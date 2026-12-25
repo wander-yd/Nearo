@@ -63,7 +63,7 @@ const awayFromClock = async () => {
 const parts = {
   'every status, and every way of moving': async add => {
     const { presets } = await import('/looks.js'), { visits } = await import('/room/walks.js');
-    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out']) add(name + ' ' + pose, { look, pose });
+    for (const [name, look] of Object.entries(presets)) for (const pose of ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out', 'gym', 'yoga']) add(name + ' ' + pose, { look, pose });
     for (const pose of ['walk', 'carry', 'drink', ...Object.keys(visits)]) add(pose, { look: presets.white, pose }, { at: [5, 0, 6.4], turn: .8, phase: .2 });
   },
   'every look': async add => {
@@ -110,7 +110,7 @@ const parts = {
     view.showRadio('tapes');
     const { parts, usual, sets } = await import('/decor.js');
     for (const [part, choices] of Object.entries(parts)) for (const choice of choices.slice(1)) { view.showDecor({ ...usual, [part]: choice }); seen[part + ' ' + choice] = shot(); }
-    view.showDecor(sets.blue); seen['everything blue'] = shot();
+    for (const set of ['blue', 'newyear', 'valentine']) { view.showDecor(sets[set]); seen['everything ' + set] = shot(); }
     view.showDecor(usual);
     if (shot() !== seen.empty) seen['the usual decor again'] = seen.empty; // fails below: it should look as at first
     view.showOutdoor(1, false); seen['someone is out'] = shot(); view.showOutdoor(1, true);
@@ -175,7 +175,7 @@ test('seen straight on, the room has clean sides', { timeout: 60_000 }, async ()
 });
 
 test('two people never share a spot', () => {
-  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out'];
+  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out', 'gym', 'yoga'];
   for (const a of poses) for (const b of poses) assert.notEqual(spotFor(0, { pose: a }), spotFor(1, { pose: b }), a + ' and ' + b);
 });
 
@@ -350,6 +350,74 @@ test('a device where 3D fails falls back to pictures by itself', async () => {
   assert.ok(await colours(page) > 30);
 });
 
+test('3D that fails while the page opens comes back by itself, with the small pictures of an open panel', { timeout: 90_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.addInitScript(() => {
+    window.roomForce = 'live';
+    window.chipBusy = true;
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) && window.chipBusy ? null : original.call(this, kind, ...rest); };
+  });
+  await page.goto(server.url + roomPath());
+  await until(page, 'pictures', () => document.querySelector('#scene[data-kind=pictures]'), null, 20_000);
+  await openPanel(page, 'look');
+  await page.click('[data-tab=hair]');
+  await until(page, 'only names', () => document.querySelector('#look-choices .bare'));
+  await page.evaluate(() => { window.chipBusy = false; });
+  await until(page, 'the 3D room', () => document.querySelector('#scene[data-kind=live]'), null, 60_000);
+  await until(page, 'the small pictures', () => !document.querySelector('#look-choices .bare') && [...document.querySelectorAll('#look-choices .tiles .tile-picture')].every(picture => picture.firstChild), null, 30_000);
+});
+
+test('a slow start does not decide against 3D: it measures again, takes the lighter detail, and does it when asked', async () => {
+  const page = await newUser(plain);
+  await page.route('**/__start', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__start');
+  const seen = await page.evaluate(async () => {
+    window.roomForce = 'auto';
+    const { start3d } = await import('/room/start3d.js'), wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    // took: what each measured picture costs; the last one goes on for ever.
+    const run = async (fine, light = [999], waits = [20, 20]) => {
+      const used = [], reasons = [], view = { canvas: document.createElement('canvas'), measured: 0, start: () => true, measure(rough) { this.measured++; const list = rough ? light : fine; return list.length > 1 ? list.shift() : list[0]; } };
+      const starter = start3d({ load: async () => view, prepare() {}, rough: () => false, limit: rough => (rough ? 80 : 250), use: (next, slower) => used.push(!next ? 'pictures' : slower ? 'light' : 'fine'), why: reason => reasons.push(reason), waits });
+      await wait(1500);
+      return { used, reasons, starter, view };
+    };
+    const [quick, cold, lighter, later, never, lost] = await Promise.all([run([90]), run([3000, 90]), run([400], [60]), run([400, 400, 400, 90]), run([3000], [2000], [20, 20, 20, 20]), run([90])]);
+    const { measured } = never.view, before = [...never.used];
+    never.starter.again();
+    lost.view.canvas.dispatchEvent(new Event('webglcontextlost'));
+    await wait(20);
+    lost.view.canvas.dispatchEvent(new Event('webglcontextrestored'));
+    await wait(50);
+    return { quick: quick.used, cold: cold.used, lighter: lighter.used, later: later.used, never: before, measured, why: never.reasons[0], asked: never.used, lost: lost.used, reasons: lost.reasons };
+  });
+  assert.deepEqual(seen, {
+    quick: ['fine'], cold: ['fine'], lighter: ['light'], later: ['pictures', 'fine'],
+    never: ['pictures'], measured: 12, why: '3000 ms / 2000 ms', asked: ['pictures', 'fine'],
+    lost: ['fine', 'pictures', 'fine'], reasons: ['', 'lost', ''],
+  });
+});
+
+test('the decor panel says that 3D is off and why, and a button brings it back', { timeout: 60_000 }, async () => {
+  const page = await newUser(withGl, { viewport: { width: 420, height: 800 } });
+  await page.addInitScript(() => {
+    window.roomForce = 'auto';
+    window.chipBusy = true;
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) && window.chipBusy ? null : original.call(this, kind, ...rest); };
+  });
+  await page.goto(server.url + roomPath());
+  await until(page, 'pictures', () => document.querySelector('#scene[data-kind=pictures]'), null, 20_000);
+  await openPanel(page, 'view');
+  await page.click('[data-open=decor]');
+  assert.match(await page.textContent('#decor-note'), /^3D 没有打开 \(.*WebGL/);
+  await page.screenshot({ path: join(output, 'decor-3d-off.png') });
+  await page.evaluate(() => { window.chipBusy = false; });
+  await page.click('#decor-3d');
+  await until(page, 'the 3D room', () => document.querySelector('#scene[data-kind=live]'), null, 40_000);
+  await until(page, 'nothing left to say', () => document.getElementById('decor-note').hidden && document.getElementById('decor-3d').hidden);
+});
+
 test('the look panel shows you and your pet wearing each choice', { timeout: 120_000 }, async () => {
   const page = await newUser(withGl);
   await page.addInitScript(() => { window.roomForce = 'live'; });
@@ -394,5 +462,23 @@ test('the café seats four, whatever they wear, in the same picture code', { tim
   });
   assert.equal(new Set(seen).size, seen.length, 'each person who sits down changes the picture');
   await writeFile(join(output, 'cafe.png'), Buffer.from(seen.at(-1).split(',')[1], 'base64'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('both in nearly everything they can wear, doing every thing: the room still has numbers for it', { timeout: 120_000 }, async () => {
+  const page = await newUser(withGl);
+  await page.route('**/__room', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__room');
+  const kinds = await page.evaluate(async () => {
+    const view = await import('/room/view.js'), { cleanLook, extras } = await import('/looks.js');
+    view.start();
+    for (const hair of ['braids', 'long']) for (const top of ['jacket', 'hoodie']) for (const pose of ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out']) {
+      for (const seat of [0, 1]) view.seat(seat, { look: cleanLook({ hair, top, shirt: 6, hood: false, extras }), pose });
+    }
+    view.breathe(1);
+    view.draw({ angle: Math.PI / 4, near: false, width: 244, height: 236 });
+    return view.report.at(-1);
+  });
+  assert.match(kinds, /^0:1{7}$/);
   assert.deepEqual(page.errors, []);
 });

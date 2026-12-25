@@ -202,6 +202,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .paint[aria-pressed=true] span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .paint[aria-pressed=true]:not(:focus-visible) { outline: none; }
 #decor-note { margin: 14px 0 0; color: #c9b8a7; font-size: .9rem; }
+#decor-3d { margin-top: 10px; }
 #decor-panel :disabled { opacity: .45; }
 [data-sofa=purple] { --one: #8a5a9a; --two: #56748c; }
 [data-sofa=green] { --one: #4f7f72; --two: #56748c; }
@@ -259,15 +260,15 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .thirds { display: flex; gap: 6px; }
 .thirds button { flex: 1; padding: 6px 4px; }
 .sheet input { font: inherit; color: #f5e8d5; background: #1c1713; border: 1px solid var(--line); border-radius: 10px; min-height: 46px; padding: 0 10px; width: 100%; min-width: 0; }
-#signin-list { list-style: none; margin: 10px 0 0; padding: 0; }
-#signin-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
-#signin-list button { flex: none; }
+.keys { list-style: none; margin: 10px 0 0; padding: 0; }
+.keys li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; }
+.keys button { flex: none; }
 #signin-other:not([hidden]) { display: block; padding: 12px 0; color: #f5e8d5; }
 .field { display: grid; grid-template-columns: 6em 1fr; align-items: center; gap: 8px; margin-top: 10px; }
 .field span { font-size: .95rem; color: #c9b8a7; }
 .field + .grid { margin-top: 12px; }
 .card:not(:has(> :not([hidden]))) { display: none; }
-#link, #invite-link { margin-top: 10px; }
+#link, #invite-link, #reading-key { margin-top: 10px; }
 #invite-code { margin: 14px 0 4px; font-size: 2rem; letter-spacing: .12em; text-align: center; font-variant-numeric: tabular-nums; }
 .sheet .bad { background: #6b2f26; }
 #pairing-body .ask + .ask { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -275,7 +276,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #album-form label { display: block; margin-bottom: 6px; font-size: .95rem; }
 #album-message:not(:empty) { color: #ffb59e; }
 /* What you are doing: two rows show, more can be scrolled. */
-.does { height: 232px; margin: 8px -5px 0; padding: 6px 5px; align-content: start; overflow: hidden auto; }
+.does { height: 252px; grid-auto-rows: max-content; margin: 8px -5px 0; padding: 6px 5px; align-content: start; overflow: hidden auto; }
 .does[hidden] { display: none; }
 .sheet .does button { position: relative; }
 .sheet .does button > .label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
@@ -423,7 +424,9 @@ div.pal > svg { opacity: .5; }
 .sheet .song-list [aria-pressed=true] { color: #ebc28b; font-weight: 700; }
 .song-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sounds .song-list div:not(.song-tools) svg { width: 20px; height: 20px; }
-.song-list .song-tools { position: sticky; bottom: 0; background: #3a3027; }
+.song-list .song-tools { position: sticky; top: 0; z-index: 1; background: #3a3027; border-bottom: 1px solid #4b3e32; }
+.song-list .song-tools + div { border-top: 0; }
+#sounds .song-tools [aria-pressed=true] { background: #ebc28b; color: #251b15; }
 .sheet .song-tools button { flex: 1; justify-content: center; color: #ebc28b; }
 .sheet .sound-round { padding: 0; border-radius: 50%; display: grid; place-items: center; }
 .sheet:has(> #sounds) { padding-bottom: 0; }

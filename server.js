@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
 import { cleanJpeg } from './jpeg.js';
+import { cleanBooks } from './books.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanCustom, cleanStatus } from './public/status.js';
@@ -32,13 +33,14 @@ if (roomSecret === defaultSecret) {
 const { publicCode } = db;
 const pairRoom = (a, b) => createHmac('sha256', roomSecret).update([a, b].sort().join(':')).digest('hex').slice(0, 24);
 const rooms = new Map();
-const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'room'];
+const roomFiles = ['shapes', 'places', 'furniture', 'clock', 'motion', 'pets', 'people', 'animals', 'wardrobe', 'pixels', 'view', 'walks', 'start3d', 'room'];
 const sources = Object.entries({
   '/': ['index.html', 'text/html'],
   '/style.css': ['style.css', 'text/css'],
   '/app.js': ['app.js', 'text/javascript'],
   '/strings.js': ['strings.js', 'text/javascript'],
   '/signin.js': ['signin.js', 'text/javascript'],
+  '/reading-key.js': ['reading-key.js', 'text/javascript'],
   '/looks.js': ['looks.js', 'text/javascript'],
   '/decor.js': ['decor.js', 'text/javascript'],
   '/pets.js': ['pets.js', 'text/javascript'],
@@ -70,7 +72,7 @@ const sources = Object.entries({
   '/cafe/app.js': ['cafe/app.js', 'text/javascript'],
   '/cafe/picture.js': ['cafe/picture.js', 'text/javascript'],
   '/cafe/style.css': ['cafe/style.css', 'text/css'],
-  ...Object.fromEntries(['night', 'evening', 'day'].map(time => ['/cafe/pictures/' + time + '.webp', ['cafe/pictures/' + time + '.webp', 'image/webp']])),
+  ...Object.fromEntries(['night', 'evening', 'day', 'look-0', 'look-1', 'look-2', 'look-3'].map(name => ['/cafe/pictures/' + name + '.webp', ['cafe/pictures/' + name + '.webp', 'image/webp']])),
   ...Object.fromEntries(['looks', 'pets'].map(name => ['/cafe/' + name + '.js', [name + '.js', 'text/javascript']])),
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
@@ -293,6 +295,9 @@ const eightDigits = value => /^\d{8}$/.exec(String(value ?? '').replace(/\D/g, '
 // ones are also counted for everyone together.
 const wrongInvites = ['wrong invites', 300, 60 * 60_000];
 const manyWrongInvites = () => (hits.get(wrongInvites[0])?.count ?? 0) > wrongInvites[1];
+// The same for the code of a café, which opens nothing by itself: someone inside still has to let them in.
+const wrongKnocks = ['wrong knocks', 300, 60 * 60_000];
+const manyWrongKnocks = () => (hits.get(wrongKnocks[0])?.count ?? 0) > wrongKnocks[1];
 async function inviteFrom(code) {
   const from = await db.inviteFrom(code);
   if (!from) overLimit(...wrongInvites);
@@ -432,15 +437,16 @@ async function handleApi(request, response, path) {
     if (data === undefined) return;
     const account = data?.add === true ? await signedIn(request, response) : null;
     if (data?.add === true && !account) return;
-    return reply(response, 200, signin.startGoogle(signin.siteOf(request), account));
+    return reply(response, 200, data?.app === true ? signin.startGoogleInApp(account) : signin.startGoogle(signin.siteOf(request), account));
   }
   if (signin.googleEnabled && path === '/api/google/finish') {
     if (method !== 'POST') return reply(response, 405);
     if (limited(request, 'google finish', 30, 10 * 60_000)) return reply(response, 429);
     const data = await readJson(request, response, 16_384);
     if (data === undefined) return;
-    if (typeof data?.code !== 'string' || typeof data.state !== 'string') return reply(response, 400);
-    const found = await signin.finishGoogle(data.code, data.state);
+    const inApp = typeof data?.token === 'string'; // from the Android app
+    if (typeof data?.state !== 'string' || !(inApp || typeof data.code === 'string')) return reply(response, 400);
+    const found = await (inApp ? signin.finishGoogleInApp(data.token, data.state) : signin.finishGoogle(data.code, data.state));
     if (!found) return reply(response, 400);
     if (found.account) return reply(response, await db.addGoogle(found.account, found.person) ? 204 : 409);
     const account = await db.googleAccount(found.person.sub);
@@ -449,13 +455,49 @@ async function handleApi(request, response, path) {
     return reply(response, 200, await db.signIn(account, joining(request, data)));
   }
 
+  // A reading app sends books with its own key, which opens nothing but this.
+  if (path === '/api/reading' && method === 'PUT') {
+    if (limited(request, 'reading', 300, 10 * 60_000)) return reply(response, 429);
+    const reader = await db.readerFor(tokenOf(request));
+    if (!reader) return reply(response, 401, { problem: 'key' });
+    const data = await readJson(request, response, 512 * 1024);
+    if (data === undefined) return;
+    const { books, ...wrong } = cleanBooks(data, Date.now());
+    if (!books) return reply(response, 400, wrong);
+    const saved = await db.saveBooks(reader, books);
+    if (saved === null) return reply(response, 409, { problem: 'full' });
+    return reply(response, 200, { saved, ignored: data.books.length - saved });
+  }
+
   const account = await signedIn(request, response);
   if (!account) return;
 
+  if (path === '/api/reading') {
+    if (method !== 'GET') return reply(response, 405);
+    return reply(response, 200, await db.books(account));
+  }
+  if (path === '/api/me/reading-keys') {
+    if (method === 'GET') return reply(response, 200, { keys: await db.readingKeys(account) });
+    if (method !== 'POST') return reply(response, 405);
+    if (overLimit('reading key ' + account, 20, 60 * 60_000)) return reply(response, 429);
+    return reply(response, 200, { key: await db.createReadingKey(account) });
+  }
+  const cancelling = /^\/api\/me\/reading-keys\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(path);
+  if (cancelling) {
+    if (method !== 'DELETE') return reply(response, 405);
+    await db.removeReadingKey(account, cancelling[1]);
+    return reply(response, 204);
+  }
   if (path === '/api/me') {
     if (method !== 'GET') return reply(response, 405);
     const [profile, pairing] = await Promise.all([db.profile(account), db.pairing(account)]);
     return reply(response, 200, { ...profile, pairing });
+  }
+  if (path === '/api/cafe') { // whether a code opens their own café: then they need not knock
+    if (method !== 'POST') return reply(response, 405);
+    const data = await readJson(request, response);
+    if (data !== undefined) reply(response, 200, { own: cafes.isOwn(await db.sharedHome(account), data?.code) });
+    return;
   }
   if (path === '/api/pairing') {
     if (method === 'GET') return reply(response, 200, await db.pairing(account));
@@ -665,6 +707,16 @@ server.on('upgrade', async (request, socket, head) => {
   const token = /^nearo, *([\w-]{20,100})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
   const failed = () => socket.destroy();
   socket.on('error', failed);
+  // A friend comes to the café with its code, or with the pass they got when they were let in.
+  const key = cafe && /^nearo-cafe, *(\d{6}|[a-f0-9]{32})$/.exec(request.headers['sec-websocket-protocol'] ?? '')?.[1];
+  if (key) {
+    const refused = limited(request, 'knock', 40, 10 * 60_000) || key.length === 6 && manyWrongKnocks();
+    socket.off('error', failed);
+    return sockets.handleUpgrade(request, socket, head, ws => {
+      if (refused) { ws.on('error', () => {}); return ws.close(4012, 'Too many tries'); }
+      if (!cafes.knock(ws, key, phone) && key.length === 6) overLimit(...wrongKnocks);
+    });
+  }
   if (cafe) {
     let account = null, home = null, saved = null;
     try {

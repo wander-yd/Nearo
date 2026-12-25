@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { createWalker, strollAt, visits } from '../public/room/walks.js';
 import { spots, spotFor } from '../public/room/places.js';
 
-const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out'];
+const poses = ['sit', 'focus', 'rest', 'eat', 'phone', 'laptop', 'cook', 'sleep', 'out', 'gym', 'yoga'];
 // What stands on the floor: [left, top, right, bottom].
 const furniture = {
   chair: [.35, 4.8, 2.5, 7.35], table: [4.5, 3.55, 6.9, 5.15], sofa: [3.95, .2, 8.45, 2.3], fire: [0, .8, 1.8, 4.4],
-  desk: [2.8, 8.6, 7.2, 9.9], stools: [3.45, 7.4, 6.55, 8.4], cabinet: [0, 7.5, 1.4, 9.95], shoes: [8.9, 4, 9.75, 5.7],
+  desk: [2.8, 8.6, 7.2, 9.9], stools: [3.45, 7.4, 6.55, 8.4], cabinet: [0, 7.5, 1.4, 9.95], shoes: [8.85, 3.45, 9.75, 5.95],
 };
 // Follows a walk and returns how long it takes. Fails if they jump or go through something.
 function follow(walker, from, name) {
