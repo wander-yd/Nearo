@@ -200,6 +200,56 @@ test('from the cabin to the café and back', { skip }, async () => {
   for (const page of [one, two]) assert.deepEqual(page.errors, []);
 });
 
+test('what you do goes with you to the café and back', { skip }, async () => {
+  const { a, home } = await couple();
+  const page = await newUser(browser, { viewport: { width: 390, height: 844 } });
+  await page.goto(server.url + '/pair');
+  await page.evaluate(([token]) => { localStorage.setItem('body-doubling:token', token); localStorage.setItem('body-doubling:name', '小安'); }, [a.token]);
+  await page.goto(server.url + '/');
+  await page.waitForURL(/\/r\//);
+  await roomReady(page);
+  const small = await visit('/r/' + home, a.token, '?desk=1&id=' + hex32()); // the desktop program stays open all the time
+  const status = () => page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:status')).kind);
+  const pick = async kind => {
+    await page.evaluate(kind => document.querySelector(`#status-row [data-status=${kind}]`).click(), kind);
+    await until(page, kind, kind => document.querySelector(`#status-row [data-status=${kind}]`).getAttribute('aria-pressed') === 'true', kind);
+  };
+  const go = async () => {
+    await page.evaluate(() => document.getElementById('cafe').click());
+    await page.waitForURL(server.url + '/cafe');
+    await page.waitForSelector('.person[data-seat="0"] .hit:visible', { timeout: 8000 });
+  };
+  const back = async () => {
+    await page.evaluate(() => document.getElementById('home').click());
+    await page.waitForURL(url => url.pathname === '/r/' + home);
+    await roomReady(page);
+    await sleep(300); // time for the desktop program's answer
+  };
+  const pressed = () => page.evaluate(() => document.querySelector('#status-row [aria-pressed=true]')?.dataset.status);
+
+  await pick('laptop');
+  await go();
+  assert.equal(await pressed(), 'laptop', 'the café starts with it');
+  await back();
+  assert.equal(await pressed(), 'laptop', 'and it is still there at home');
+  await go();
+  await pick('eat');
+  await back();
+  assert.equal(await pressed(), 'eat', 'chosen at the café');
+  await when(() => small.news.me.status === 'eat');
+  await go();
+  await pick('drink');
+  await back();
+  assert.equal(await status(), 'eat', 'a drink is only for the café');
+  await pick('rest');
+  await go();
+  assert.equal(await pressed(), 'here', 'no sofa at the café');
+  await back();
+  assert.equal(await pressed(), 'rest');
+  small.ws.close();
+  assert.deepEqual(page.errors, []);
+});
+
 // ---- Friends, who have no account.
 let guests = 0;
 function knock(key, { name = '阿哲', look = 0 } = {}, ip = '10.8.0.' + ++guests) {
