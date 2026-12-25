@@ -52,6 +52,7 @@ export function onWall(number, build) {
 
 // Moves everything built inside so that the point `from` lands on `to`, then turns and scales it around there.
 let holder = null;
+export const holding = () => holder; // for a group inside moved()
 export function moved(from, to, { turn = 0, size = [1, 1, 1] } = {}, build) {
   const outer = group(scene, [to[0], 0, to[1]], turn);
   holder = group(outer, [-from[0] * size[0], 0, -from[1] * size[2]]);
