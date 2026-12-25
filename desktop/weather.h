@@ -48,6 +48,24 @@ static std::vector<DWORD> drawWeather(int beat) {
     fill(left + at * times, row * times, times, times, one == 'e' ? 0x59627a : one == 's' ? 0xb4bfd2 : 0xe6ebf4);
   return dots;
 }
+// Just in front of the room, so that whatever covers the room covers the weather too.
+static void keepCloudClose() {
+  static int waits = 0;
+  HWND next = GetWindow(window, GW_HWNDPREV);
+  while (next && next != cloud && !IsWindowVisible(next)) next = GetWindow(next, GW_HWNDPREV);
+  const bool top = GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST;
+  if (next == cloud && top == bool(GetWindowLongPtrW(cloud, GWL_EXSTYLE) & WS_EX_TOPMOST)) { waits = 0; return; }
+  if (waits++ % 8) return; // not again and again, should something always come between
+  const UINT only = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+  if (top) {
+    SetWindowPos(cloud, HWND_TOPMOST, 0, 0, 0, 0, only);
+    for (next = GetWindow(window, GW_HWNDPREV); next == cloud;) next = GetWindow(next, GW_HWNDPREV);
+    if (next) SetWindowPos(cloud, next, 0, 0, 0, 0, only);
+  } else {
+    SetWindowPos(cloud, HWND_BOTTOM, 0, 0, 0, 0, only);
+    SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, only);
+  }
+}
 static void showWeather() { // every 60 ms
   static int beat = 0, ticks = 0;
   static wstring shown;
@@ -61,6 +79,7 @@ static void showWeather() { // every 60 ms
     shown.clear();
     if (!cloud) return;
   }
+  if (IsWindowVisible(cloud)) keepCloudClose();
   if (!saver && ++ticks % 3 == 0) beat++; // in power saving it stands still, like everything else
   RECT r;
   GetWindowRect(window, &r);
@@ -87,5 +106,5 @@ static void showWeather() { // every 60 ms
   }
   DeleteDC(memory);
   ReleaseDC(nullptr, screen);
-  if (!IsWindowVisible(cloud)) ShowWindow(cloud, SW_SHOWNOACTIVATE);
+  if (!IsWindowVisible(cloud)) { keepCloudClose(); ShowWindow(cloud, SW_SHOWNOACTIVATE); }
 }

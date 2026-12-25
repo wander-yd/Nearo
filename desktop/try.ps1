@@ -13,6 +13,7 @@ public static class Win {
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint w);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool p);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 }
@@ -162,7 +163,7 @@ Start-Process notepad; Start-Sleep 3
 [void](Friend 'air?weather=snow&time=night'); Try-It 'behind' "look=floor`r`nsaver=1`r`nfront=0" 12
 Room; $pad = (Get-Process notepad* | Where-Object MainWindowHandle | Select-Object -First 1).MainWindowHandle
 [void][Win]::MoveWindow($pad, $r.L - 40, $r.T - 40, 560, 560, $true); [void][Win]::SetForegroundWindow($pad); Start-Sleep 1
-Write-Host "RESULT behind the other window: $(-not (Under $midX $low))"; Picture 'behindpad'
+Write-Host "RESULT behind the other window: $(-not (Under $midX $low))"; Picture 'behindpad'; $seen = [Win]::FindWindow('NearoNews', 'weather'); $over = [Win]::GetWindow($pad, 3); while ($over -ne [IntPtr]::Zero -and $over -ne $seen) { $over = [Win]::GetWindow($over, 3) }; Write-Host "RESULT the snow is behind it too: $($seen -ne [IntPtr]::Zero -and $over -ne $seen)"
 $shell = New-Object -ComObject Shell.Application; $shell.ToggleDesktop(); Start-Sleep 2; Write-Host "RESULT the desktop was called, it is there: $(Under $midX $low)"; Picture 'behinddesktop'
 $shell.ToggleDesktop(); Start-Sleep 2; Write-Host "RESULT the windows are back, it is behind: $(-not (Under $midX $low))"
 Start-Process $exe 'nearo:show'; Start-Sleep 2; $lifted = Under $midX $low; Start-Sleep 9; Write-Host "RESULT called from the page: in front $lifted, then behind $(-not (Under $midX $low))"
