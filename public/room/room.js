@@ -170,7 +170,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     if (around()) enlarge *= Math.min(2.2, H / 95 / enlarge); // about 95 pixels hold one person
     if (enlarge > 1 && enlarge % 1 < .12) enlarge = Math.floor(enlarge);
     if (pictures) { if (!drawPictures(a, enlarge)) return false; } else {
-      live.draw({ angle: a, near: near(), around: around(), lift: up, width: W / enlarge, height: H / enlarge, rough: rough || plain(), shadows });
+      live.draw({ angle: a, near: near(), around: around(), lift: up, width: W / enlarge, height: H / enlarge, rough: rough || plain(), shadows, part: !changed });
       fit(live.canvas.width, live.canvas.height, enlarge);
       ink.clearRect(0, 0, picture.width, picture.height);
       ink.drawImage(live.canvas, 0, 0, picture.width, picture.height);

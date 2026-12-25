@@ -177,28 +177,33 @@ export class Pixels {
   }
   forget() { Object.values(this.targets).forEach(t => t.dispose()); this.targets = {}; }
   pass(material, target) { this.quad.material = material; this.r.setRenderTarget(target); this.r.render(this.scene, this.cam); }
-  draw(scene, camera, K, plain) {
-    const r = this.r; let col, info;
+  // parts: the only places that changed, as [left, bottom, right, top]; without it the whole picture.
+  draw(scene, camera, K, plain, parts = [[0, 0, this.w, this.h]]) {
+    for (const part of parts) this.#part(scene, camera, K, plain, part);
+    this.show.uniforms.tPix.value = this.pix.texture; this.pass(this.show, null); // always whole: a browser may have emptied the canvas
+  }
+  #part(scene, camera, K, plain, [left, bottom, right, top]) {
+    const r = this.r, only = (target, k = 1) => { target.scissor.set(left * k, bottom * k, (right - left) * k, (top - bottom) * k); target.scissorTest = true; return target; };
+    let col, info;
     if (plain) { // two simple passes in place of one that writes two pictures
       const A = this.targets['A' + K] ??= this.target(this.w * K, this.h * K, 1, true), B = this.targets['B' + K] ??= this.target(this.w * K, this.h * K, 1, true);
       this.cellA ??= this.target(this.w, this.h, 1, false); this.cellB ??= this.target(this.w, this.h, 1, false);
-      scene.overrideMaterial = plain.colour; r.setRenderTarget(A); r.render(scene, camera);
+      scene.overrideMaterial = plain.colour; r.setRenderTarget(only(A, K)); r.render(scene, camera);
       this.calls = r.info.render.calls;
-      scene.overrideMaterial = plain.info; r.setRenderTarget(B); r.render(scene, camera); scene.overrideMaterial = null;
-      this.pick.uniforms.K.value = K; this.pick.uniforms.tIn.value = A.texture; this.pass(this.pick, this.cellA);
-      this.pick.uniforms.tIn.value = B.texture; this.pass(this.pick, this.cellB);
+      scene.overrideMaterial = plain.info; r.setRenderTarget(only(B, K)); r.render(scene, camera); scene.overrideMaterial = null;
+      this.pick.uniforms.K.value = K; this.pick.uniforms.tIn.value = A.texture; this.pass(this.pick, only(this.cellA));
+      this.pick.uniforms.tIn.value = B.texture; this.pass(this.pick, only(this.cellB));
       this.stages = [[A, 0], [B, 0], [this.cellA, 0], [this.cellB, 0], [this.pix, 0]]; this.big = K;
       col = this.cellA.texture; info = this.cellB.texture;
     } else {
       const big = this.targets[K] ??= this.target(this.w * K, this.h * K, 2, true);
-      r.setRenderTarget(big); r.render(scene, camera);
+      r.setRenderTarget(only(big, K)); r.render(scene, camera);
       this.calls = r.info.render.calls;
-      this.vote.uniforms.K.value = K; [this.vote.uniforms.tCol.value, this.vote.uniforms.tInfo.value] = big.textures; this.pass(this.vote, this.cells);
+      this.vote.uniforms.K.value = K; [this.vote.uniforms.tCol.value, this.vote.uniforms.tInfo.value] = big.textures; this.pass(this.vote, only(this.cells));
       this.stages = [[big, 0], [big, 1], [this.cells, 0], [this.cells, 1], [this.pix, 0]]; this.big = K;
       [col, info] = this.cells.textures;
     }
-    this.paint.uniforms.tCol.value = col; this.paint.uniforms.tInfo.value = info; this.pass(this.paint, this.pix);
-    this.show.uniforms.tPix.value = this.pix.texture; this.pass(this.show, null);
+    this.paint.uniforms.tCol.value = col; this.paint.uniforms.tInfo.value = info; this.pass(this.paint, only(this.pix));
   }
   // Looks at the middle of every step's picture, where the room always is. '1' has a picture, '0' is empty.
   // Call right after draw(), before the browser clears the canvas.
