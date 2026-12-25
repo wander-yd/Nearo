@@ -182,21 +182,16 @@ export function mountSoundPanel(box, sounds, mine, tunes, pals, t, failed, phone
     if (!shown) return;
     const joined = Boolean(friend.share?.song) && now.together?.song === friend.share.song && Math.abs(now.together.at - friend.share.at) < 1000;
     if (isTune(friend.share?.song)) tunes.load(styleOf(friend.share.song)).catch(() => {}); // for its name
-    const playing = isTune(now.song) && now.playing.music ? now.song : null, first = find('[data-together^=jam]');
-    if (first?.dataset.together !== playing) {
-      first?.remove();
-      if (playing) find('.pal-form div').prepend(make('button', { type: 'button', 'data-together': playing }, icon(parts.music[1]), make('span', {}, songText(playing))));
-    }
-    redraw('.pals', [me, friend, app, asking, joined, songOf(me.share), songOf(friend.share)], () => {
+    redraw('.pals', [me, friend, app, asking, joined, songOf(me.share), songOf(friend.share), now.canShare && now.song, now.canShare && songText(now.song)], () => {
       const side = (who, on, tag, attributes, sign, song) => {
         const box = document.createElement('span');
         box.innerHTML = catTape(who.colour, Boolean(who.share), who === me && !who.share ? '<path d="M65 37v24M53 49h24" stroke="#ebc28b" stroke-width="4" stroke-linecap="round"/>' : '');
         const name = make('span', { class: 'pal-song' }, song || '\u00a0');
         return make(tag, { class: 'pal' + (on ? ' on' : ''), ...attributes }, box.firstChild, ...sign ? [make('span', { class: 'pal-sign' }, icon(sign))] : [], name);
       };
-      const mineOn = Boolean(me.share?.song), theirs = songOf(friend.share), ours = songOf(me.share);
+      const mineOn = Boolean(me.share?.song), theirs = songOf(friend.share), ours = me.share ? songOf(me.share) : now.canShare ? songText(now.song) : '';
       return [
-        side(me, mineOn, 'button', { 'data-pal': me.share ? 'stop' : 'song', 'aria-label': me.share ? t('soundShareStop', ours) : t('soundShare') }, me.share ? signs.cross : '', ours),
+        side(me, mineOn, 'button', { 'data-pal': me.share ? 'stop' : now.canShare ? 'this' : 'song', 'aria-label': me.share ? t('soundShareStop', ours) : t('soundShare') + (ours && ': ' + ours) }, me.share ? signs.cross : '', ours),
         !friend.share ? side(friend, false, 'div', { 'aria-label': friend.name, role: 'img' }, '', '')
           : friend.share.song ? side(friend, true, 'button', { 'data-pal': 'join', 'aria-label': t('soundTogether', friend.name, theirs), 'aria-pressed': joined }, joined ? parts.music[1] : '<path d="M8 5l11 7-11 7z"/>', theirs)
           : app ? side(friend, false, 'a', { href: linkFor(friend.share, app), target: '_blank', rel: 'noopener noreferrer', 'aria-label': t('soundOpenIn', theirs, musicApps[app]) }, out, theirs)
@@ -248,22 +243,26 @@ export function mountSoundPanel(box, sounds, mine, tunes, pals, t, failed, phone
       button.classList.toggle('on', now.playing.music && now.song !== null && tapeOf(now.song) === name);
       press(button, shown === name);
     }
-    redraw('.song-list', [shown, style, tunes.came(style), isTune(now.song) && [now.song, now.liked.includes(numberOf(now.song))], list, folder, now.order], () => [
+    // In front of the songs: what can be added, their order, and singing or none.
+    const tools = [
+      ...jam && !/^(like|find)-/.test(style) && !mixed.has(plain(style)) ? [[{ 'data-do': 'sung' }, t('soundSung'), '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/>', { 'aria-pressed': style.endsWith('-sung') }]] : [],
+      ...shown === 'mine' ? [[{ 'data-add': 'Files' }, t('soundAddFiles'), '<path d="M8 18V6l7-1.500"/><circle cx="5.500" cy="18" r="2.500"/><path d="M17 11v8M13 15h8"/>']] : [],
+      ...shown === (remembers ? 'folder' : 'mine') && canPickFolder ? [[{ 'data-add': 'Folder' }, t('soundAddFolder'), folderIcon + '<path d="M12 10.500v6M9 13.500h6"/>']] : [],
+      // Two who hear the same get the songs one after another, or they would not stay together.
+      ...['jam', 'mine', 'folder'].includes(shown) && list.length > 1 && !(jam && now.two) ? [[{ 'data-do': 'order' }, t('soundOrder' + capital(now.order)), signs[now.order]]] : [],
+      ...shown === 'folder' && folder !== null ? [[{ 'data-away': 'folder/' }, t('soundRemove', folder), signs.cross]] : [],
+      ...jam && wordsOf(style) && now.stations.includes(style) ? [[{ 'data-drop': style }, t('soundRemove', wordsOf(style)), signs.cross]] : [],
+    ];
+    redraw('.song-list', [shown, style, tunes.came(style), isTune(now.song) && [now.song, now.liked.includes(numberOf(now.song))], list, folder, now.order, now.two], () => [
+      ...tools.length ? [make('div', { class: 'song-tools' }, ...tools.map(([data, label, sign, attributes = {}]) => make('button', { ...data, ...attributes, 'aria-label': label }, icon(sign), ...jam && !data['data-drop'] ? [make('span', {}, label)] : [])))] : [],
       ...list.map(({ song, name, away, drop, artist, page }) => make('div', {}, make('button', { 'data-pick': song }, icon(parts.music[1]), make('span', {}, name, ...artist ? [make('small', {}, artist)] : [])),
         ...song === now.song && isTune(song) ? ['like', 'never'].map(what => make('button', { 'data-do': what, 'aria-label': t(what === 'like' ? 'soundLike' : 'soundNever', name), ...what === 'like' && { 'aria-pressed': now.liked.includes(numberOf(song)) } }, icon(what === 'like' ? signs.up : signs.down))) : [],
         ...page ? [make('a', { href: page, target: '_blank', rel: 'noopener noreferrer', 'aria-label': name + ', Jamendo' }, icon(out))] : [],
         ...drop ? [make('button', { 'data-station': drop, 'aria-label': t('soundRemove', name) }, icon(signs.cross))] : [],
         ...away ? [make('button', { 'data-away': away, 'aria-label': t('soundRemove', name) }, icon(signs.cross))] : [])),
       ...jam && !list.length && tunes.came(style) ? [make('p', {}, t('soundNone'))] : [],
-      ...jam && !/^(like|find)-/.test(style) && !mixed.has(plain(style)) ? [make('div', { class: 'song-tools' }, make('button', { 'data-do': 'sung', 'aria-label': t('soundSung'), 'aria-pressed': style.endsWith('-sung') }, icon('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/>')))] : [],
-      ...jam && wordsOf(style) && now.stations.includes(style) ? [make('div', { class: 'song-tools' }, make('button', { 'data-drop': style, 'aria-label': t('soundRemove', wordsOf(style)) }, icon(signs.cross)))] : [],
       // The music goes on in its own app; from here it is opened, stopped and skipped.
       ...shown === 'phone' ? Object.entries(phoneApps).map(([app, href]) => make('div', {}, make('a', { class: 'phone-app', href, target: '_blank', rel: 'noopener noreferrer' }, icon(parts.music[1]), make('span', {}, musicApps[app]), icon(out)))) : [],
-      ...['nearo', 'jam', 'phone', 'radio'].includes(shown) ? [] : [make('div', { class: 'song-tools' },
-        ...shown === 'mine' ? [make('button', { 'data-add': 'Files', 'aria-label': t('soundAddFiles') }, icon('<path d="M8 18V6l7-1.500"/><circle cx="5.500" cy="18" r="2.500"/><path d="M17 11v8M13 15h8"/>'))] : [],
-        ...shown === (remembers ? 'folder' : 'mine') && canPickFolder ? [make('button', { 'data-add': 'Folder', 'aria-label': t('soundAddFolder') }, icon(folderIcon + '<path d="M12 10.500v6M9 13.500h6"/>'))] : [],
-        ...list.length > 1 ? [make('button', { 'data-do': 'order', 'aria-label': t('soundOrder' + capital(now.order)) }, icon(signs[now.order]))] : [],
-        ...shown === 'folder' && folder !== null ? [make('button', { 'data-away': 'folder/', 'aria-label': t('soundRemove', folder) }, icon(signs.cross))] : [])],
     ]);
     for (const button of all('[data-pick]')) press(button, now.playing.music && now.song === button.dataset.pick);
   }
@@ -339,6 +338,7 @@ export function mountSoundPanel(box, sounds, mine, tunes, pals, t, failed, phone
     if (!button) return;
     const { kind, off, place: to, tape: turned, style: tuned, drop, station, pal, together: song, pick, mix, away, add: more, allow, less, more: longer, do: what } = button.dataset;
     if (pal === 'stop') pals.share(null);
+    else if (pal === 'this') pals.share({ song: sounds.state().song }); // what plays now, in one tap
     else if (pal === 'join') {
       const { friend } = pals.state();
       if (button.getAttribute('aria-pressed') === 'true') sounds.pause('music');
