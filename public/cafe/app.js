@@ -75,7 +75,15 @@ function notify(text, ms = 4500) {
 // ---- What you do: the same turn of focus as at home, and a status only for here.
 const roomKey = guest ? 'cafe-turn' : home, myName = stored('name') ?? '';
 let turn = cleanTurn(storedJson(roomKey), Date.now()) ?? noTurn, again = storedJson(roomKey)?.again === true;
-let status = cleanCafeStatus(sessionStorage.getItem('nearo:cafe-status'));
+let status = cleanCafeStatus(sessionStorage.getItem('nearo:cafe-status') ?? (guest ? null : storedJson('status')?.kind));
+// What the two from the home choose here goes home with them: the status (a drink is only for here), and
+// when it was, so that the desktop program or the floating room does not take it back.
+function chose(kind) {
+  if (guest) return;
+  const kept = storedJson('status');
+  store('status', { ...kept, kind: kind ?? kept?.kind ?? 'here', since: Date.now() });
+  try { sessionStorage.setItem('nearo:cafe-chose', Date.now()); } catch {}
+}
 let ws = null, retry = 1000, clockOff = 0, me = '', people = [];
 const others = () => people.filter(person => person.id !== me);
 const away = () => isPhone && document.hidden && turn.end > Date.now();
@@ -305,6 +313,7 @@ let undone = null, undoTimer = 0, leader = null;
 function setTurn(next, goOn = false) {
   noteDay();
   turn = next;
+  chose();
   again = goOn;
   undone = null;
   byId('undo').hidden = true;
@@ -349,6 +358,7 @@ byId('status-row').append(...Object.entries(cafeStatuses).map(([kind, emoji]) =>
   button.addEventListener('click', () => {
     noteDay();
     status = kind;
+    chose(kind === 'drink' ? undefined : kind);
     try { sessionStorage.setItem('nearo:cafe-status', kind); } catch {}
     publish();
     closeSheet(true);
