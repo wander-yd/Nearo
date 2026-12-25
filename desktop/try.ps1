@@ -74,7 +74,7 @@ Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $hom
 Hover; Start-Sleep 1; Picture 'card'
 
 # ---- choosing on the strip: the status, how long, the focus, and the friend
-On-Card 30 28 start; Click; Picture 'statuses'; On-Card -75 223; Click; Start-Sleep 1; Hover
+On-Card 30 28 start; Click; Picture 'statuses'; On-Card 25 177; Click; Start-Sleep 1; Hover
 Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress)"
 On-Card 103 28 end; Click; Picture 'times'; On-Card 0 121; Click; On-Card -67 81; Click; Start-Sleep 1; Picture 'fortyfive'
 Write-Host "RESULT 50 less 5 minutes: $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^focus=' }))"
@@ -165,7 +165,7 @@ $shell = New-Object -ComObject Shell.Application; $shell.ToggleDesktop(); Start-
 $shell.ToggleDesktop(); Start-Sleep 2; Write-Host "RESULT the windows are back, it is behind: $(-not (Under $midX $low))"
 Start-Process $exe 'nearo:show'; Start-Sleep 2; $lifted = Under $midX $low; Start-Sleep 9; Write-Host "RESULT called from the page: in front $lifted, then behind $(-not (Under $midX $low))"
 Get-Process notepad* | Stop-Process; Start-Sleep 1; [void](Under $midX $low); RightClick; Start-Sleep 1; [void](Panel); On-Panel 250 398; Click; [void](Panel); Picture 'front'; On-Panel 100 79; Click; Write-Host "RESULT in front again: $(Settings)"
-[void][Win]::SetCursorPos(5, 5); [void](Friend 'say?status=gym'); Start-Sleep 3; Picture 'gym'; Hover; Start-Sleep 1; Picture 'gymcard'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); [void][Win]::SetCursorPos(5, 5); [void](Friend 'say?status=gym'); Start-Sleep 3; Picture 'gym'; Hover; Start-Sleep 1; Picture 'gymcard'
 [void](Friend 'say?status=custom&words=vibe%20coding'); Start-Sleep 1; Picture 'owncard'; [void][Win]::SetCursorPos(5, 5); Start-Sleep 3; Picture 'ownbubble'
 [void](Friend 'say?act=code'); Start-Sleep 3; Picture 'act'; Hover; Start-Sleep 1; Picture 'actcard'; [void](Friend 'say?status=here')
 Stop-Process $p; Start-Sleep 1
