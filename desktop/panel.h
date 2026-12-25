@@ -11,7 +11,7 @@ static ULONGLONG panelClosed = 0;
 static POINT panelAt;             // its left and lower edge: it stays where it opened, so a slider never runs away from the mouse
 static LONG panelTop;             // as high as it may reach
 static ComPtr<IWICBitmap> lookPictures[3];
-static float panelHeight() { return panelMore ? 388.f + (restSmall ? 38 : 0) : 432.f + (songNow.empty() ? 0 : 16) + (playing == NO_MUSIC ? 0 : 60); }
+static float panelHeight() { return panelMore ? 426.f + (restSmall ? 38 : 0) : 432.f + (songNow.empty() ? 0 : 16) + (playing == NO_MUSIC ? 0 : 60); }
 
 enum { SIZE_BAR = 90, OPACITY_BAR, MORE, BACK, SONG_BACK, SONG_PLAY, SONG_NEXT, LESS_MUSIC, MORE_MUSIC, MUSIC_BAR, AROUND_BAR, MUSIC_ON, AROUND_ON };
 static bool isBar(int id) { return id == SIZE_BAR || id == OPACITY_BAR || id == MUSIC_BAR || id == AROUND_BAR; }
@@ -25,6 +25,7 @@ static const char
   *ICON_LOCK = "9 3 15 3|10 3 10 9 7 13 17 13 14 9 14 3|12 13 12 21",
   *ICON_THROUGH = "5 4 5.9 6.2|7 9.1 7.9 11.4|9 14.3 9.9 16.5|11 16.6 11.8 14.3|13.6 12.1 15.9 11.3|17.2 10.1 15 9|12.3 7.6 10.1 6.6|7.3 5.2 5.2 4.1|15 15 19 19",
   *ICON_FULL = "4 9 4 4 9 4|20 9 20 4 15 4|4 15 4 20 9 20|20 15 20 20 15 20",
+  *ICON_FRONT = "4 9 4 20 15 20 15 16|9 4 20 4 20 15 9 15 9 4",
   *ICON_CORNER = "5 5 17 17|17 9 17 17 9 17",
   *ICON_USE = "5 20 5 13|12 20 12 5|19 20 19 10",
   *ICON_START = "12 3 12 11|7.5 6 5.5 8.5 5 12 6.5 16 9.5 18.5 12 19 14.5 18.5 17.5 16 19 12 18.5 8.5 16.5 6",
@@ -108,6 +109,7 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     auto line = [&] { pen.box(D2D1::RectF(P + 4, y + 4, W - P - 4, y + 5), 0, LIGHT, .15f); y += 10; };
     row(BACK, ICON_BACK, L"更多");
     line();
+    row(FRONT, ICON_FRONT, L"一直在最上面", front);
     row(HIDE_FULL, ICON_FULL, L"全螢幕時藏起來", hideFull);
     row(STARTUP, ICON_START, L"開機時打開", startsWithWindows());
     row(REST_BREAKS, ICON_CUP, L"休息時音樂停", restBreaks);

@@ -244,13 +244,35 @@ static void claim(const wstring &digits) { // answers with SAID_CLAIM: the statu
 // ---- what both of you are doing
 struct Status { const wchar_t *kind, *emoji, *name, *said; };
 static const Status statuses[] = { // as in public/status.js and app.js
-  { L"here", L"🙂", L"在這裡", L"" }, { L"rest", L"🛋️", L"休息", L"說要去休息" }, { L"eat", L"🍜", L"吃東西", L"說要去吃東西" },
-  { L"cook", L"🍲", L"煮飯", L"說要去煮飯" }, { L"phone", L"📱", L"玩手機", L"說要玩手機" }, { L"laptop", L"💻", L"用電腦", L"說要用電腦" },
-  { L"sleep", L"🌙", L"去睡覺", L"說要去睡覺" }, { L"out", L"🧳", L"出門", L"說要出門" },
+  { L"here", L"🙂", L"在這裡", L"" },
+  { L"walk", L"🚶", L"走走", L"說要走走" },
+  { L"rest", L"🛋️", L"休息", L"說要去休息" },
+  { L"nap", L"💤", L"小睡", L"說要小睡" },
+  { L"eat", L"🍜", L"吃東西", L"說要去吃東西" },
+  { L"drink", L"☕", L"喝東西", L"說要喝東西" },
+  { L"cook", L"🍲", L"煮飯", L"說要去煮飯" },
+  { L"sleep", L"🌙", L"去睡覺", L"說要去睡覺" },
+  { L"out", L"🧳", L"出門", L"說要出門" },
+  { L"write", L"📖", L"寫字", L"說要寫字" },
+  { L"laptop", L"💻", L"用電腦", L"說要用電腦" },
+  { L"code", L"⌨️", L"寫程式", L"說要寫程式" },
+  { L"read", L"📚", L"看書", L"說要看書" },
+  { L"draw", L"🎨", L"畫畫", L"說要畫畫" },
+  { L"knit", L"🧶", L"織毛線", L"說要織毛線" },
+  { L"clean", L"🧹", L"打掃", L"說要打掃" },
+  { L"water", L"🪴", L"澆花", L"說要澆花" },
+  { L"game", L"🎮", L"打遊戲", L"說要打遊戲" },
+  { L"music", L"🎧", L"聽音樂", L"說要聽音樂" },
+  { L"guitar", L"🎸", L"彈吉他", L"說要彈吉他" },
+  { L"gym", L"💪", L"健身", L"說要去健身" },
+  { L"yoga", L"🧘", L"瑜伽", L"說要做瑜伽" },
+  { L"bath", L"🛁", L"泡澡", L"說要泡澡" },
+  { L"phone", L"📱", L"玩手機", L"說要玩手機" },
 };
 struct Person {
   long long end = 0, up = 0, rest = BREAK, from = 0; // as in public/turns.js: up is when a focus without a set length began, from when one with a set length did
   wstring status = L"here", emoji, words, name, look, pet; // emoji and words: their own status; look and pet: as JSON, or empty
+  wstring act, own, ownEmoji, ownWords; // what they do during a focus, as in public/status.js; own: as JSON, or empty
   bool away = false, online = false, later = true;
 };
 static Person me, mate;
@@ -271,7 +293,8 @@ static Timer timerOf(const Person &who) { long long now = nowMs(); return !who.e
 static long long restAfter(long long ms) { return (ms <= 25 * 60000 ? 5 : ms <= 50 * 60000 ? 8 : 10) * 60000LL; }
 static const Status &statusNamed(const wstring &kind) {
   for (auto &one : statuses) if (kind == one.kind) return one;
-  return statuses[0];
+  static const Status newer = { L"", L"💬", L"", L"" }; // one that this program doesn't have yet
+  return newer;
 }
 static wstring clockText(long long ms) {
   long long seconds = std::max(0LL, (ms + 999) / 1000);
@@ -279,16 +302,17 @@ static wstring clockText(long long ms) {
   swprintf_s(text, L"%02lld:%02lld", seconds / 60, seconds % 60);
   return text;
 }
+static wstring actEmoji(const Person &who) { return who.act == L"custom" ? who.ownEmoji : who.act.empty() ? L"🍅" : statusNamed(who.act).emoji; }
 static wstring doing(const Person &who, bool withTime = true) {
   long long now = nowMs();
   switch (timerOf(who)) {
-    case FOCUSING: return (who.away ? wstring(L"📱 離開了頁面") : wstring(L"🍅 專注中")) + (!withTime ? L"" : !who.up ? L" " + clockText(who.end - now) : &who == &me ? L" " + clockText(now - who.up) : L""); // the friend's minutes are theirs
+    case FOCUSING: return (who.away ? wstring(L"📱 離開了頁面") : actEmoji(who) + L" 專注中" + (who.act == L"custom" && !who.ownWords.empty() ? L" · " + who.ownWords : L"")) + (!withTime ? L"" : !who.up ? L" " + clockText(who.end - now) : &who == &me ? L" " + clockText(now - who.up) : L""); // the friend's minutes are theirs
     case RESTING: return L"☕ 休息中" + (withTime ? L" " + clockText(who.end + who.rest - now) : L"");
     default: break;
   }
   if (who.status == L"custom") return who.emoji + (who.words.empty() ? L"" : L" " + who.words);
   const Status &one = statusNamed(who.status);
-  return wstring(one.emoji) + L" " + one.name;
+  return wstring(one.emoji) + (*one.name ? L" " : L"") + one.name;
 }
 static wstring mateName() { return mate.name.empty() ? L"對方" : mate.name; }
 
@@ -298,6 +322,7 @@ static wstring seatOf(const Person &who) {
   const wchar_t *state = timer == FOCUSING ? (who.away ? L"phone" : L"focus") : timer == RESTING ? L"break" : L"idle";
   wstring text = L"{\"look\":" + (who.look.empty() ? L"null" : who.look) + L",\"state\":\"" + state + L"\"";
   if (timer == IDLE) text += L",\"kind\":" + inQuotes(who.status) + (who.status == L"custom" ? L",\"emoji\":" + inQuotes(who.emoji) : L"");
+  if (timer == FOCUSING && !who.act.empty()) text += L",\"act\":" + inQuotes(who.act) + (who.act == L"custom" && !who.own.empty() ? L",\"own\":" + who.own : L"");
   return text + L"}";
 }
 static wstring sceneNow(const wstring &time) {
@@ -321,6 +346,13 @@ static void readPerson(const JsonObject &from, Person &who) {
   who.from = (long long)numberIn(from, L"from");
   who.status = textIn(from, L"status");
   if (JsonObject custom = partOf(from, L"custom")) { who.emoji = textIn(custom, L"emoji"); who.words = textIn(custom, L"words"); }
+  if (from.HasKey(L"act")) {
+    JsonObject own = partOf(from, L"own");
+    who.act = textIn(from, L"act");
+    who.own = own ? wstring(own.Stringify()) : L"";
+    who.ownEmoji = own ? textIn(own, L"emoji") : L"";
+    who.ownWords = own ? textIn(own, L"words") : L"";
+  }
   if (from.HasKey(L"name")) who.name = textIn(from, L"name");
   if (from.HasKey(L"look")) { JsonObject look = partOf(from, L"look"); who.look = look ? wstring(look.Stringify()) : L""; }
   if (from.HasKey(L"pet")) { JsonObject pet = partOf(from, L"pet"); who.pet = pet ? wstring(pet.Stringify()) : L""; }
