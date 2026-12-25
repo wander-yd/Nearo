@@ -213,8 +213,8 @@ static void layOut(ID2D1RenderTarget *ink) {
 
   // what is open over it
   const bool statusSheet = strip && ready && opened == STATUSES && mine != FOCUSING, timeSheet = strip && ready && opened == TIMES && mine != FOCUSING;
-  const float sheetWidth_ = statusSheet ? 2 * IN_ + 4 * 50 + 3 * GAP : timeSheet ? 2 * IN_ + 3 * 56 + 2 * GAP : 0;
-  const float sheetHeight_ = statusSheet ? 2 * IN_ + 2 + 2 * 42 + GAP + (me.emoji.empty() ? 0 : GAP + 30) : timeSheet ? 2 * IN_ + 2 + 42 + GAP + 30 : 0;
+  const float sheetWidth_ = statusSheet ? 2 * IN_ + 6 * 46 + 5 * GAP : timeSheet ? 2 * IN_ + 3 * 56 + 2 * GAP : 0;
+  const float sheetHeight_ = statusSheet ? 2 * IN_ + 2 + 4 * 42 + 3 * GAP + (me.emoji.empty() ? 0 : GAP + 30) : timeSheet ? 2 * IN_ + 2 + 42 + GAP + 30 : 0;
 
   const float W = std::max({ aboveWidth, stripWidth, sheetWidth_ });
   float y = 0;
@@ -230,14 +230,14 @@ static void layOut(ID2D1RenderTarget *ink) {
     const float next = y + sheetHeight_ + GAP;
     y += IN_;
     if (statusSheet) {
-      for (int i = 0; i < 8; i++) {
-        float x = left + i % 4 * (50 + GAP), top = y + i / 4 * (42 + GAP);
-        pen.tile(STATUS_1 + i, D2D1::RectF(x, top, x + 50, top + 42), Pen::LIGHT, mine == IDLE && me.status == statuses[i].kind);
-        pen.emoji(statuses[i].emoji, x + 25, top + 13);
-        pen.text(statuses[i].name, D2D1::RectF(x, top + 23, x + 50, top + 39), 11.5f, INK, true, true);
+      for (int i = 0; i < (int)std::size(statuses); i++) {
+        float x = left + i % 6 * (46 + GAP), top = y + i / 6 * (42 + GAP);
+        pen.tile(STATUS_1 + i, D2D1::RectF(x, top, x + 46, top + 42), Pen::LIGHT, mine == IDLE && me.status == statuses[i].kind);
+        pen.emoji(statuses[i].emoji, x + 23, top + 13);
+        pen.text(statuses[i].name, D2D1::RectF(x, top + 23, x + 46, top + 39), 11.5f, INK, true, true);
       }
       if (!me.emoji.empty()) {
-        const float top = y + 2 * (42 + GAP), wide = std::min(150.f, Pen::wide(me.words, 13)), x = (left + right_ - wide - 26) / 2;
+        const float top = y + 4 * (42 + GAP), wide = std::min(150.f, Pen::wide(me.words, 13)), x = (left + right_ - wide - 26) / 2;
         pen.tile(OWN_STATUS, D2D1::RectF(left, top, right_, top + 30), Pen::LIGHT, mine == IDLE && me.status == L"custom");
         pen.emoji(me.emoji, x + 10, top + 14);
         pen.text(me.words, D2D1::RectF(x + 26, top, x + 26 + wide, top + 28), 13, INK, false, true);
@@ -312,7 +312,7 @@ static void layOutBubble(ID2D1RenderTarget *ink) {
   others.swap(buttons);
   const bool open_ = opened == MATE && bothHere(), thought = !matePresent;
   const Timer theirs = matePresent ? timerOf(mate) : IDLE;
-  wstring emoji = theirs == FOCUSING ? (mate.away ? L"📱" : L"📖") : theirs == RESTING ? L"☕" : mate.status == L"custom" ? mate.emoji : statusNamed(mate.status).emoji;
+  wstring emoji = theirs == FOCUSING ? (mate.away ? L"📱" : mate.act.empty() ? L"📖" : actEmoji(mate)) : theirs == RESTING ? L"☕" : mate.status == L"custom" ? mate.emoji : statusNamed(mate.status).emoji;
   const bool talks = !open_ && emoji == L"💬" && !mate.words.empty(); // that picture says nothing, so the words do
   const float words = talks ? std::min(100.f, Pen::wide(mate.words, 12)) : 0;
   const float W = open_ ? 2 * IN_ + 2 * 34 + GAP : talks ? words + 16 : 32, H = open_ ? ROW : 28;
