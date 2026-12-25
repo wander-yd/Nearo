@@ -1,0 +1,12 @@
+<!-- The notification while it is folded. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+  <TextView android:id="@+id/who" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+    android:maxLines="1" android:ellipsize="end" android:textAppearance="@android:style/TextAppearance.DeviceDefault.Notification.Title" />
+  <ImageView android:id="@+id/play" android:layout_width="44dp" android:layout_height="40dp" android:scaleType="center"
+    android:src="@drawable/float_play" android:tint="@color/float_notice" android:contentDescription="@string/float_play" android:background="?android:attr/selectableItemBackgroundBorderless" />
+  <TextView android:id="@+id/wave" android:layout_width="44dp" android:layout_height="40dp" android:gravity="center"
+    android:text="👋" android:textSize="17sp" android:contentDescription="@string/float_wave" android:background="?android:attr/selectableItemBackgroundBorderless" />
+  <ImageView android:id="@+id/put" android:layout_width="44dp" android:layout_height="40dp" android:scaleType="center"
+    android:src="@drawable/float_down" android:tint="@color/float_notice" android:contentDescription="@string/float_put" android:background="?android:attr/selectableItemBackgroundBorderless" />
+</LinearLayout>

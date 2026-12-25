@@ -16,8 +16,11 @@ import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.input.InputManager;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -30,26 +33,31 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.RemoteViews;
 import android.widget.TextView;
 import java.io.File;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Map;
 
 /**
- * The room over other apps: drag to move, pinch to size, tap for the card, drop on the ✕ to close.
+ * The room over other apps: drag to move, pinch to size, tap for the card, drop on the ✕ to put it away.
  * It shows what Nearo says both people do (FloatLink.java). Everything stops, the connection too, while the
- * phone is locked or Nearo itself is open. Switched on and off by Floating.java.
+ * phone is locked, Nearo itself is open or it is put away; then the notification and the switch in the phone's
+ * quick settings (FloatTile.java) bring it back. Switched on and off by Floating.java.
  */
 public class FloatService extends Service {
   static final int SMALLEST = 80, LARGEST = 360; // dp for the whole room's width
   private static final int NORMAL = 232; // that width in room pixels; the two people alone are less wide
   private static final double STEP = Math.PI / 20;
-  static final String SHOW = "show", HIDE = "hide", OFF = "off";
-  private static final String TOUCH_AGAIN = "touch";
+  static final String SHOW = "show", HIDE = "hide", OFF = "off", AWAY = "away", BACK = "back";
+  private static final String TOUCH_AGAIN = "touch", WAVE = "wave";
   private static final int NOTICE = 7; // TimerEnd has 1
   private static final long ROOM_AGE = 6 * 3600_000; // how often to ask for a newer room
   private static final Map<String, String> REACTIONS = Map.of("wave", "👋", "heart", "❤️", "drink", "☕", "surprised", "❗");
@@ -77,7 +85,10 @@ public class FloatService extends Service {
   private FloatCard card;
   private long cardClosed;
   private View bin;
-  private boolean asleep = true, inside; // inside: Nearo itself is open
+  private boolean asleep = true, inside, away; // inside: Nearo itself is open; away: put away
+  private View undo; // "bring back", for a moment after it was put away
+  private AudioManager audio;
+  private String noticed = ""; // what the notification says
   private final Handler clock = new Handler(Looper.getMainLooper());
   private final Runnable minute = new Runnable() {
     @Override public void run() {
@@ -102,12 +113,18 @@ public class FloatService extends Service {
 
   @Override public int onStartCommand(Intent intent, int flags, int id) {
     String wish = intent == null ? "" : String.valueOf(intent.getAction()); // null: Android started it again
-    if (!wish.equals(OFF)) notice();
+    away = Floating.isAway(this);
+    if (!wish.equals(OFF)) notice(true);
     if (!Floating.isOn(this)) { end(); return START_NOT_STICKY; }
     if (room == null) begin();
     if (wish.equals(SHOW) || wish.equals(HIDE)) prefs.edit().putBoolean("inside", inside = wish.equals(HIDE)).apply();
-    if (wish.equals(TOUCH_AGAIN)) { through = false; apply(); notice(); }
+    if (wish.equals(TOUCH_AGAIN)) { through = false; apply(); }
+    if (wish.equals(AWAY)) putAway();
+    if (wish.equals(BACK)) bringBack();
+    if (wish.equals(WAVE)) react("wave");
+    if (Music.KEYS.containsKey(wish)) music(wish);
     settle();
+    notice(false);
     return START_STICKY;
   }
 
@@ -134,6 +151,8 @@ public class FloatService extends Service {
     sheet = new FloatPicture(windows);
     files = new FloatRoom(this);
     link = new FloatLink(this, new People());
+    audio = getSystemService(AudioManager.class);
+    audio.registerAudioPlaybackCallback(sounds, clock);
     room.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
     place = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL);
     Rect whole = bounds();
@@ -164,6 +183,8 @@ public class FloatService extends Service {
     clock.removeCallbacksAndMessages(null);
     if (room != null) {
       unregisterReceiver(screen);
+      audio.unregisterAudioPlaybackCallback(sounds);
+      clearUndo.run();
       closeCard();
       showBin(false);
       closeLive();
@@ -205,7 +226,81 @@ public class FloatService extends Service {
   }
 
   /** Taps go to what is behind, until the notification's button brings them back. */
-  void tapThrough() { through = true; closeCard(); apply(); notice(); }
+  void tapThrough() { through = true; closeCard(); apply(); notice(false); }
+
+  // ---- put away and back
+  void putAway() {
+    closeCard();
+    Floating.setAway(this, away = true);
+    settle();
+    closeLive();
+    notice(false);
+    FloatTile.refresh(this);
+    if (!inside) offerUndo();
+  }
+
+  private void bringBack() {
+    clearUndo.run();
+    Floating.setAway(this, away = false);
+    keepOnScreen();
+    apply();
+    settle();
+    notice(false);
+    FloatTile.refresh(this);
+  }
+
+  private void offerUndo() {
+    clearUndo.run();
+    LinearLayout bar = new LinearLayout(windows);
+    bar.setGravity(Gravity.CENTER_VERTICAL);
+    bar.setPadding(px(20), 0, px(8), 0);
+    bar.setBackground(FloatCard.shape(FloatCard.PAPER, (float) px(26)));
+    TextView words = new TextView(windows), back = new TextView(windows);
+    words.setText(R.string.float_away);
+    words.setTextColor(FloatCard.TEXT);
+    back.setText(R.string.float_bring);
+    back.setTextColor(FloatCard.CHOSEN);
+    back.setTypeface(null, Typeface.BOLD);
+    back.setContentDescription(back.getText());
+    back.setGravity(Gravity.CENTER);
+    back.setPadding(px(16), 0, px(16), 0);
+    back.setOnClickListener(view -> bringBack());
+    for (TextView text : new TextView[] { words, back }) text.setTextSize(15);
+    bar.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+    bar.addView(back, new LinearLayout.LayoutParams(-2, -1));
+    LayoutParams spot = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL);
+    Rect whole = bounds();
+    spot.width = Math.min(px(340), whole.width() - px(32));
+    spot.height = px(52);
+    spot.x = (whole.width() - spot.width) / 2;
+    spot.y = whole.height() - barBelow() - px(24) - spot.height;
+    manager.addView(undo = bar, spot);
+    clock.postDelayed(clearUndo, 7000);
+  }
+
+  private final Runnable clearUndo = new Runnable() {
+    @Override public void run() {
+      clock.removeCallbacks(this);
+      if (undo != null) manager.removeView(undo);
+      undo = null;
+    }
+  };
+
+  // ---- the music app in use, as in Music.java
+  private final AudioManager.AudioPlaybackCallback sounds = new AudioManager.AudioPlaybackCallback() {
+    @Override public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> players) {
+      clock.removeCallbacks(heardMusic);
+      clock.postDelayed(heardMusic, 300); // Android's own answer runs a moment behind
+    }
+  };
+  private final Runnable heardMusic = () -> { notice(false); if (card != null) card.refresh(); };
+
+  boolean playing() { return audio != null && audio.isMusicActive(); }
+
+  void music(String button) {
+    sendBroadcast(new Intent(this, Rests.class).setAction(Rests.FORGET));
+    Music.press(audio, button);
+  }
 
   /** A second tap within a few seconds does nothing, as on the site. */
   void react(String kind) { link.react(kind); }
@@ -217,7 +312,7 @@ public class FloatService extends Service {
 
   // ---- what is shown
   private class People implements FloatLink.Owner {
-    @Override public void changed() { if (!asleep) minute.run(); }
+    @Override public void changed() { if (!asleep) { minute.run(); notice(false); } }
     @Override public void signedOut() { end(); }
 
     @Override public void reacted(int seat, String kind) {
@@ -378,7 +473,7 @@ public class FloatService extends Service {
 
   /** Asleep or awake, as the phone and Nearo are. */
   private void settle() {
-    boolean now = inside || !getSystemService(PowerManager.class).isInteractive() || getSystemService(KeyguardManager.class).isKeyguardLocked();
+    boolean now = inside || away || !getSystemService(PowerManager.class).isInteractive() || getSystemService(KeyguardManager.class).isKeyguardLocked();
     if (asleep == now) return;
     asleep = now;
     Log.i("NearoFloat", now ? "asleep" : "awake");
@@ -400,6 +495,8 @@ public class FloatService extends Service {
   }
 
   // ---- where it is
+  private int lift = -1; // how high the room stands while the card would cover it
+
   private Rect bounds() { return manager.getMaximumWindowMetrics().getBounds(); }
   private int px(float dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
 
@@ -407,7 +504,7 @@ public class FloatService extends Service {
     place.width = px(size) * roomWidth / NORMAL;
     place.height = place.width * roomHeight / roomWidth;
     place.x = x;
-    place.y = y;
+    place.y = lift < 0 ? y : lift;
     float most = getSystemService(InputManager.class).getMaximumObscuringOpacityForTouch();
     place.alpha = through ? Math.min(opacity / 100f, most) : opacity / 100f; // Android blocks taps through anything more solid
     place.flags = through ? place.flags | LayoutParams.FLAG_NOT_TOUCHABLE : place.flags & ~LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -485,7 +582,7 @@ public class FloatService extends Service {
         case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           boolean drop = moved && !pinching && event.getActionMasked() == MotionEvent.ACTION_UP && overBin(event);
           showBin(false);
-          if (drop) { end(); return true; }
+          if (drop) { x = startX; y = startY; putAway(); return true; }
           if (moved || pinching) {
             if (!pinching && event.getActionMasked() == MotionEvent.ACTION_UP) follow(event); // a quick flick ends past its last move
             keepOnScreen();
@@ -543,48 +640,89 @@ public class FloatService extends Service {
     manager.addView(around, spot);
   }
 
-  // ---- the card
+  // ---- the card, at the bottom, where the thumb is
   private void openCard() {
     card = new FloatCard(windows, this, this::closeCard);
     manager.addView(card, cardPlace());
+    apply();
   }
 
   /** The card has got another height. */
-  void moveCard() { if (card != null) manager.updateViewLayout(card, cardPlace()); }
+  void moveCard() { if (card != null) { manager.updateViewLayout(card, cardPlace()); apply(); } }
+
+  /** What the phone's own buttons take of the bottom of the screen. */
+  private int barBelow() { return manager.getMaximumWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom; }
 
   private LayoutParams cardPlace() {
     LayoutParams spot = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL | LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
     Rect whole = bounds();
-    spot.width = Math.min(px(300), whole.width() - px(16));
+    card.standOn(barBelow());
+    spot.width = Math.min(px(420), whole.width());
     card.measure(View.MeasureSpec.makeMeasureSpec(spot.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
-    spot.height = card.getMeasuredHeight();
-    spot.x = Math.max(px(8), Math.min(whole.width() - spot.width - px(8), x + place.width / 2 - spot.width / 2));
-    int above = y - spot.height - px(8), below = y + place.height + px(8);
-    spot.y = above >= px(32) ? above : below + spot.height <= whole.height() - px(48) ? below : px(40);
+    spot.height = Math.min(card.getMeasuredHeight(), whole.height() - px(24));
+    spot.x = (whole.width() - spot.width) / 2;
+    spot.y = whole.height() - spot.height;
+    int free = spot.y - px(8) - place.height; // the room steps up when it would be behind the card
+    lift = free >= px(24) && y > free ? free : -1;
     return spot;
   }
 
   private void closeCard() {
     if (card != null) { manager.removeView(card); cardClosed = SystemClock.uptimeMillis(); }
     card = null;
+    if (lift >= 0) { lift = -1; apply(); }
   }
 
-  // ---- the notification Android wants while this runs
-  private void notice() {
+  // ---- the notification Android wants while this runs: what the other one does, and a few buttons
+  private void notice(boolean anyway) {
+    boolean on = room != null, here = on && !away, playing = playing();
+    String who = !here ? getString(away ? R.string.float_away : R.string.float_on) : FloatCard.describe(this, link);
+    boolean wave = here && link.mateHere && link.connected;
+    String all = who + here + playing + wave + through;
+    if (!anyway && all.equals(noticed)) return;
+    noticed = all;
     NotificationManager notices = getSystemService(NotificationManager.class);
-    NotificationChannel quiet = new NotificationChannel("float", getString(R.string.float_name), NotificationManager.IMPORTANCE_LOW);
-    notices.createNotificationChannel(quiet);
+    notices.createNotificationChannel(new NotificationChannel("float", getString(R.string.float_name), NotificationManager.IMPORTANCE_LOW));
     PendingIntent open = PendingIntent.getActivity(this, NOTICE, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
     Notification.Builder notice = new Notification.Builder(this, "float")
       .setSmallIcon(R.drawable.notification)
-      .setContentTitle(getString(R.string.float_on))
+      .setContentTitle(who)
       .setContentIntent(open)
+      .setShowWhen(false)
       .setOngoing(true);
-    if (through) {
-      PendingIntent touch = PendingIntent.getService(this, NOTICE, new Intent(this, FloatService.class).setAction(TOUCH_AGAIN), PendingIntent.FLAG_IMMUTABLE);
-      notice.setContentIntent(touch).addAction(new Notification.Action.Builder(null, getString(R.string.float_touch), touch).build());
+    if (through) button(notice, R.string.float_touch, TOUCH_AGAIN);
+    else if (away) button(notice, R.string.float_bring, BACK);
+    else if (here) {
+      notice.setStyle(new Notification.DecoratedCustomViewStyle())
+        .setCustomContentView(buttons(R.layout.float_notice, who, playing, wave))
+        .setCustomBigContentView(buttons(R.layout.float_notice_big, who, playing, wave));
     }
     if (Build.VERSION.SDK_INT >= 34) startForeground(NOTICE, notice.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
     else startForeground(NOTICE, notice.build());
+  }
+
+  private PendingIntent wish(String action) {
+    return PendingIntent.getService(this, NOTICE, new Intent(this, FloatService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
+  }
+
+  /** One button, and a tap anywhere does the same. */
+  private void button(Notification.Builder notice, int name, String action) {
+    notice.setContentIntent(wish(action)).addAction(new Notification.Action.Builder(null, getString(name), wish(action)).build());
+  }
+
+  private RemoteViews buttons(int layout, String who, boolean playing, boolean wave) {
+    RemoteViews row = new RemoteViews(getPackageName(), layout);
+    row.setTextViewText(R.id.who, who);
+    row.setImageViewResource(R.id.play, playing ? R.drawable.float_pause : R.drawable.float_play);
+    row.setContentDescription(R.id.play, getString(playing ? R.string.float_pause : R.string.float_play));
+    row.setOnClickPendingIntent(R.id.play, wish(playing ? "pause" : "play"));
+    if (layout == R.layout.float_notice_big) {
+      row.setOnClickPendingIntent(R.id.previous, wish("previous"));
+      row.setOnClickPendingIntent(R.id.next, wish("next"));
+    }
+    row.setViewVisibility(R.id.wave, wave ? View.VISIBLE : View.GONE);
+    row.setOnClickPendingIntent(R.id.wave, wish(WAVE));
+    row.setOnClickPendingIntent(R.id.put, wish(AWAY));
+    return row;
   }
 }

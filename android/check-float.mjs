@@ -1,5 +1,5 @@
 // Tries the room that floats over other apps on a running emulator, against this repo's server.
-// Usage: node android/check-float.mjs <debug apk>
+// Usage: node android/check-float.mjs <debug apk> <the next one, not used here> <the test player's apk>
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import WebSocket from 'ws';
 import { copyApp, sleep, startServer } from '../test/helpers.js';
 import { adb, connect, failures, measureTop, onTop, part, prepare, shell, shot, until } from './phone.mjs';
 
-const apk = process.argv[2];
+const [apk, , player] = process.argv.slice(2);
 // Where our windows are: [{ left, top, right, bottom, touchable, alpha }], the topmost first.
 function windows() {
   return shell('dumpsys window windows').split(/\n  Window #\d+ /).filter(text => /^Window\{\S+ u0 Nearo Float\}/.test(text)).map(text => {
@@ -22,7 +22,7 @@ const settings = () => shell('run-as app.nearo cat shared_prefs/float.xml');
 const log = () => shell('logcat -d -s NearoFloat');
 function find(name, more = '') {
   shell('uiautomator dump --windows /sdcard/ui.xml');
-  const found = new RegExp(`${more}content-desc="${name}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(shell('cat /sdcard/ui.xml'));
+  const found = new RegExp(`${more}(?:content-desc|text)="${name}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(shell('cat /sdcard/ui.xml'));
   assert.ok(found, name + ' is on the card');
   const [left, top, right, bottom] = found.slice(1).map(Number);
   return { left, top, right, bottom };
@@ -122,6 +122,9 @@ try {
     await until('Nearo again', () => onTop() || void shell('input keyevent 4'), 15_000);
     await until('on', () => page.run(`document.getElementById('floating').getAttribute('aria-pressed') === 'true'`), 10_000);
     await sleep(700);
+    // Then Android asks whether its switch may stand among the phone's own.
+    shot('1-tile-question');
+    await press('Add tile');
     shot('1-switch-on');
     assert.ok(!room()?.shown, 'not over Nearo itself');
   });
@@ -149,6 +152,7 @@ try {
   await part('a tap opens the card, a tap elsewhere closes it', async () => {
     await openCard();
     shot('3-card');
+    assert.ok(room().bottom <= windows()[0].top, 'the card does not cover the room');
     await closeCard();
     await openCard();
     await tap(...middle(room()));
@@ -167,6 +171,39 @@ try {
     await until('the heart', () => /bubble \d ❤/.test(log()), 10_000);
     shot('4-heart');
   });
+  await part('the card plays and pauses another music app', async () => {
+    adb('install', '-r', player);
+    shell('am start-foreground-service -n test.player/.Player');
+    const heardKey = key => until(key, () => new RegExp('Player *: ' + key + '$', 'm').test(shell('logcat -d -s Player')), 10_000);
+    await heardKey('playing');
+    await openCard();
+    await sleep(1500);
+    await press('Pause');
+    await heardKey('pause');
+    await sleep(1500);
+    await press('Play');
+    await heardKey('play');
+    await press('Next song');
+    await heardKey('next');
+    await closeCard();
+  });
+  await part('the notification has the same buttons', async () => {
+    shell('cmd statusbar expand-notifications');
+    await sleep(1500);
+    shot('4-notification');
+    await press('Pause');
+    await until('quiet', () => (shell('logcat -d -s Player').match(/: pause$/gm) ?? []).length === 2, 10_000);
+    await press('Put away');
+    await until('no room', () => !room()?.shown, 10_000);
+    await sleep(1000);
+    shot('4-put-away');
+    await press('Bring back');
+    await until('the room', () => room()?.shown, 10_000);
+    shell('cmd statusbar collapse');
+    shell('am force-stop test.player');
+    await until('its connection', () => log().lastIndexOf('connected') > log().lastIndexOf('asleep'), 20_000);
+    await sleep(1000);
+  });
   await part('during a focus the card shows until when', async () => {
     does('here', Date.now() + 20 * 60_000);
     await openCard();
@@ -176,7 +213,7 @@ try {
   });
   await part('looks, turning, size and opacity', async () => {
     await openCard();
-    await press('Settings');
+    await press('Size and look');
     shot('5-more');
     for (const [name, key] of [['Cabin', 'cabin'], ['Just us', 'duo'], ['No walls', 'floor']]) {
       await press(name);
@@ -245,14 +282,43 @@ try {
     await sleep(2000);
   });
   console.log(/TOTAL PSS:.*/.exec(shell('dumpsys meminfo app.nearo:float'))?.[0]);
-  await part('dropping it on the ✕ switches it off', async () => {
+  const drop = async () => {
     const [x, y] = middle(room()), to = [270, Math.round(1204 - 110 * 220 / 160)];
     shell(`input swipe ${x} ${y} ${to[0]} ${to[1]} 900`);
-    await until('no window', () => windows().length === 0);
-    assert.doesNotMatch(shell('dumpsys activity services app.nearo'), /ServiceRecord.*FloatService/);
+    await until('no room', () => !room()?.shown, 10_000);
+  };
+  await part('dropping it on the ✕ puts it away, and one tap brings it back', async () => {
+    const before = room();
+    await drop();
+    await sleep(500);
+    shot('7-undo');
+    await press('Bring back');
+    await until('the room', () => room()?.shown, 10_000);
+    assert.deepEqual([room().left, room().top], [before.left, before.top], 'where it was');
+    assert.equal(windows().length, 1);
+  });
+  await part('the switch above the notifications does too', async () => {
+    await sleep(2000);
+    await drop();
+    await sleep(8000);
+    assert.equal(windows().filter(window => window.shown).length, 0, 'the offer goes away');
+    shell('cmd statusbar expand-settings');
+    await sleep(1500);
+    shot('7-switches');
+    shell('cmd statusbar collapse');
+    shell('cmd statusbar click-tile app.nearo/.FloatTile');
+    await until('the room', () => room()?.shown, 10_000);
+    shell('cmd statusbar click-tile app.nearo/.FloatTile');
+    await until('no room', () => !room()?.shown, 10_000);
+  });
+  await part('the settings switch it off', async () => {
     shell('am start -W -n app.nearo/.MainActivity');
     page = await connect();
-    await until('off in the settings', () => page.run(`!document.getElementById('floating').hidden && document.getElementById('floating').getAttribute('aria-pressed') === 'false'`));
+    await until('on in the settings', () => page.run(`!document.getElementById('floating').hidden && document.getElementById('floating').getAttribute('aria-pressed') === 'true'`));
+    await page.run(`document.getElementById('floating').click()`);
+    await until('off', () => page.run(`document.getElementById('floating').getAttribute('aria-pressed') === 'false'`), 10_000);
+    await sleep(1500);
+    assert.doesNotMatch(shell('dumpsys activity services app.nearo'), /ServiceRecord.*FloatService/);
     shell('input keyevent 3');
     await sleep(2500);
     assert.equal(windows().length, 0, 'and it stays off');
