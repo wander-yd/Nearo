@@ -3,8 +3,9 @@
 // clock shows only during a focus and its break.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanCustom, cleanStatus, emojiFor, fromWords, ownDoes } from '../public/status.js';
+import { cleanCustom, cleanStatus, emojiFor, fitsFocus, fromWords, groups, ownDoes, statuses } from '../public/status.js';
 import { closePanel, launch, mySeat, newUser, openPanel, output, pickLook, pickStatus as pick, roomPath, roomReady, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
@@ -22,6 +23,14 @@ before(async () => {
 after(async () => {
   await browser?.close();
   await server?.stop();
+});
+
+test('the Android card offers the same things under the same tabs', () => {
+  const card = readFileSync(new URL('../android/app/src/main/java/app/nearo/FloatCard.java', import.meta.url), 'utf8');
+  const list = card.slice(card.indexOf('KINDS = {'), card.indexOf('  };', card.indexOf('KINDS = {'))).split(/^    \{/m).slice(1);
+  assert.deepEqual(list.map(tab => Object.fromEntries([...tab.matchAll(/new Kind\("(\w+)", "([^"]+)"/g)].map(([, kind, icon]) => [kind, icon]))), Object.values(groups));
+  const stops = /STOPS = Set\.of\(([^)]*)\)/.exec(card)[1].match(/\w+/g);
+  assert.deepEqual(stops.toSorted(), Object.keys(statuses).filter(kind => !fitsFocus(kind)).toSorted());
 });
 
 test('a status reaches the friend and the room list, without how long it has lasted', async () => {

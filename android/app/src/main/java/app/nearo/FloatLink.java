@@ -32,8 +32,8 @@ class FloatLink {
   /** Someone, as the server tells it. */
   static class Person {
     long end, up, rest = 5 * 60_000;
-    String status = "here", emoji = "", words = "", name = "";
-    JSONObject look, pet;
+    String status = "here", emoji = "", words = "", name = "", act = "write"; // act: what they do during a focus
+    JSONObject look, pet, own; // own: their own words for that, { emoji, words }
     boolean away, online, later;
 
     void read(JSONObject from) {
@@ -42,7 +42,10 @@ class FloatLink {
       rest = from.optLong("rest", 5 * 60_000);
       status = from.optString("status", "here");
       JSONObject custom = from.optJSONObject("custom");
-      if (custom != null) { emoji = custom.optString("emoji"); words = custom.optString("words"); }
+      emoji = custom == null ? "" : custom.optString("emoji");
+      words = custom == null ? "" : custom.optString("words");
+      act = from.optString("act", "write");
+      own = from.optJSONObject("own");
       if (!from.optString("name").isEmpty()) name = from.optString("name");
       if (from.has("look") && !from.isNull("look")) look = from.optJSONObject("look");
       if (from.has("pet")) pet = from.optJSONObject("pet");
@@ -222,15 +225,17 @@ class FloatLink {
   private static JSONObject write(Person who) throws JSONException {
     return turn(who).put("status", who.status).put("custom", custom(who)).put("name", who.name).put("look", who.look).put("pet", who.pet);
   }
-  private static JSONObject turn(Person who) throws JSONException { return new JSONObject().put("end", who.end).put("up", who.up).put("rest", who.rest); }
+  private static JSONObject turn(Person who) throws JSONException { return new JSONObject().put("end", who.end).put("up", who.up).put("rest", who.rest).put("act", who.act).put("own", who.own == null ? JSONObject.NULL : who.own); }
   private static Object custom(Person who) throws JSONException {
     return who.emoji.isEmpty() ? JSONObject.NULL : new JSONObject().put("emoji", who.emoji).put("words", who.words);
   }
 
   // ---- what goes to Nearo
+  /** What this person does; during a focus, what they do meanwhile. */
   void choose(String status) {
-    if (me.state(System.currentTimeMillis()).equals("break")) me.end = 0; // picking a status ends the break
-    me.status = status;
+    String state = me.state(System.currentTimeMillis());
+    if (state.equals("break")) me.end = 0; // picking a status ends the break
+    if (state.equals("focus")) { me.act = status; me.own = null; } else me.status = status;
     sendMine();
     owner.changed();
   }
@@ -297,6 +302,7 @@ class FloatLink {
     String state = who.state(now);
     JSONObject seat = new JSONObject().put("look", who.look == null ? JSONObject.NULL : who.look).put("state", state.equals("focus") && who.away ? "phone" : state);
     if (state.equals("idle")) seat.put("kind", who.status).put("emoji", who.emoji);
+    if (state.equals("focus")) seat.put("act", who.act).put("own", who.own == null ? JSONObject.NULL : who.own);
     return seat;
   }
 }

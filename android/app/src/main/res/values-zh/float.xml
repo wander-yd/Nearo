@@ -39,4 +39,21 @@
   <string name="status_yoga">瑜伽</string>
   <string name="status_sleep">去睡覺</string>
   <string name="status_out">出門</string>
+  <string name="status_write">寫字</string>
+  <string name="status_code">寫程式</string>
+  <string name="status_read">看書</string>
+  <string name="status_draw">畫畫</string>
+  <string name="status_knit">織毛線</string>
+  <string name="status_clean">打掃</string>
+  <string name="status_water">澆花</string>
+  <string name="status_walk">走走</string>
+  <string name="status_nap">小睡</string>
+  <string name="status_drink">喝東西</string>
+  <string name="status_game">打遊戲</string>
+  <string name="status_music">聽音樂</string>
+  <string name="status_guitar">彈吉他</string>
+  <string name="status_bath">泡澡</string>
+  <string name="group_work">做事</string>
+  <string name="group_daily">生活</string>
+  <string name="group_fun">活動</string>
 </resources>

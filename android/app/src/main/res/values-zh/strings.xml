@@ -2,6 +2,8 @@
   <string name="opening">正在打開 Nearo…</string>
   <string name="offline">現在連不上 Nearo。</string>
   <string name="retry">再試一次</string>
+  <string name="saved">已存到相簿</string>
+  <string name="not_saved">照片存不下來</string>
   <string name="no_app">手機上沒有可以打開這個連結的 app。</string>
   <string name="timer_channel">計時結束</string>
   <string name="timer_title">專注時間結束了</string>

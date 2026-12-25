@@ -176,6 +176,10 @@ try {
     await press('Cook');
     await until('the status', () => presence().friend?.status === 'cook', 10_000);
     await until('it on the page too', () => page.run(`JSON.parse(localStorage.getItem('body-doubling:/r/${home}')).status === 'cook'`), 10_000).catch(error => console.log('the page sleeps behind other apps:', error.message));
+    await press('Fun');
+    shot('3-fun');
+    await press('Game');
+    await until('the new status', () => presence().friend?.status === 'game', 10_000);
     await press('Wave');
     await until('the wave', () => heard.some(message => message.type === 'react' && message.kind === 'wave'), 10_000);
     await closeCard();
@@ -235,6 +239,25 @@ try {
     await sleep(1500);
     shot('4-friend-focuses');
     await closeCard();
+  });
+  await part('during your own you choose what you do meanwhile', async () => {
+    await page.run(`document.getElementById('start').click()`);
+    await sleep(700);
+    await page.run(`document.querySelector('[data-focus=go]').click()`);
+    await until('the focus', () => presence().friend?.end > Date.now(), 15_000);
+    await sleep(1500);
+    await openCard();
+    shot('4-focus');
+    assert.throws(() => find('Phone'), /is on the card/, 'that would stop it');
+    await press('Tasks');
+    await press('Knit');
+    await until('it for the other one', () => presence().friend?.act === 'knit', 10_000);
+    assert.ok(presence().friend.end > Date.now(), 'and the focus goes on');
+    await sleep(700);
+    shot('4-knits');
+    await closeCard();
+    await page.run(`document.getElementById('start').click()`);
+    await until('its end', () => !(presence().friend?.end > Date.now()), 15_000);
   });
   await part('looks, turning, size and opacity', async () => {
     await openCard();
