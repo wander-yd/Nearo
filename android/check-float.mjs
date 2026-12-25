@@ -137,6 +137,9 @@ try {
     const before = (log().match(/NearoFloat: picture/g) ?? []).length;
     does('sleep');
     await until('another picture', () => (log().match(/NearoFloat: picture/g) ?? []).length > before, 30_000);
+    const over = icons => until('a bubble each', () => new RegExp('over their heads: ' + icons).test(log()), 5000);
+    await over('(🙂 🍜|🍜 🙂)');
+    await over('(🙂 🌙|🌙 🙂)');
     await sleep(700);
     shot('2-sleeps');
   });
@@ -180,6 +183,7 @@ try {
     shot('3-fun');
     await press('Game');
     await until('the new status', () => presence().friend?.status === 'game', 10_000);
+    await until('it over your own head', () => /over their heads: .*🎮/.test(log()), 5000);
     await press('Wave');
     await until('the wave', () => heard.some(message => message.type === 'react' && message.kind === 'wave'), 10_000);
     await closeCard();

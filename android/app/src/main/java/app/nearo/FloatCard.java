@@ -195,14 +195,25 @@ class FloatCard extends ScrollView {
 
   private static String state(FloatLink.Person who) { return who.state(System.currentTimeMillis()); }
 
-  private static String icon(FloatLink.Person who) {
+  /** The icon alone, for the bubble over their head. */
+  static String emoji(FloatLink.Person who) {
     switch (state(who)) {
       case "focus":
         if (who.away) return "📱";
-        return who.act.equals("custom") && who.own != null ? (who.own.optString("emoji") + " " + who.own.optString("words")).trim() : icon(who.act, "📖");
+        return who.act.equals("custom") && who.own != null ? any(who.own.optString("emoji")) : icon(who.act, "📖");
       case "break": return "☕";
-      default: return who.status.equals("custom") ? (who.emoji + " " + who.words).trim() : icon(who.status, "🙂");
+      default: return who.status.equals("custom") ? any(who.emoji) : icon(who.status, "🙂");
     }
+  }
+
+  private static String any(String emoji) { return emoji.isEmpty() ? "💬" : emoji; }
+
+  /** With the words of their own. */
+  private static String icon(FloatLink.Person who) {
+    boolean focus = state(who).equals("focus");
+    if (focus && !who.away && who.act.equals("custom") && who.own != null) return (who.own.optString("emoji") + " " + who.own.optString("words")).trim();
+    if (state(who).equals("idle") && who.status.equals("custom")) return (who.emoji + " " + who.words).trim();
+    return emoji(who);
   }
 
   private static String icon(String name, String other) {

@@ -93,7 +93,10 @@ public class FloatService extends Service {
   private int failures; // of that one, in a row
   private long again; // when to try it once more
   private long renewed, opened; // when the room was looked for, and when a tap opened Nearo
-  private TextView bubble;
+  private FloatBubbles bubbles; // what the two do
+  private String overHeads = "";
+  private TextView bubble; // a wave or a heart, for a moment, in the place of the other one
+  private int bubbleSeat = -1;
   private FloatCard card;
   private long cardClosed;
   private View bin;
@@ -178,6 +181,8 @@ public class FloatService extends Service {
     weather = new FloatWeather(windows);
     room.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
     room.addView(weather, new FrameLayout.LayoutParams(-1, -1));
+    bubbles = new FloatBubbles(windows);
+    room.addView(bubbles, new FrameLayout.LayoutParams(-1, -1));
     place = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL);
     Rect whole = bounds();
     x = prefs.getInt("x", whole.width() - px(size) - px(8));
@@ -252,6 +257,7 @@ public class FloatService extends Service {
     if (live != null) live.say("turn " + steps * STEP);
     sheet.turnTo(angle);
     if (live == null) standsOn(sheet.foot());
+    bubbles();
   }
 
   /** Over every app, or only on the home screen. */
@@ -413,10 +419,11 @@ public class FloatService extends Service {
     renew();
     if (files.hash() == null) return; // the icon stays until the site has answered
     String scene = link.scene(time(), look.equals("cabin"));
-    if (saver) { showPicture(scene); return; }
+    if (saver) { bubbles(); showPicture(scene); return; }
     if (live == null) openLive(scene);
     else if (!scene.equals(shown)) live.say("scene " + scene);
     shown = scene;
+    bubbles();
   }
 
   /** The picture on the screen stays until the next one is drawn. */
@@ -430,6 +437,7 @@ public class FloatService extends Service {
         roomHeight = sheet.roomHeight();
         apply();
         standsOn(sheet.foot());
+        bubbles();
         return;
       }
       file.delete();
@@ -482,6 +490,7 @@ public class FloatService extends Service {
         String[] at = message.split(" ");
         heads = new int[4];
         for (int i = 0; i < 4; i++) heads[i] = Integer.parseInt(at[i + 1]);
+        bubbles();
       }
       case "ready" -> live.say("scene " + shown); // it hears nothing before this, and more may have happened since it opened
       case "drawn" -> { liveDrawn = true; sheet.clear(); sheet.setVisibility(View.GONE); files.rest(); }
@@ -534,10 +543,28 @@ public class FloatService extends Service {
     }).start();
   }
 
+  private int[] head(int seat) { return live != null && heads != null ? new int[] { heads[seat * 2], heads[seat * 2 + 1] } : sheet.head(seat); }
+
+  /** What the two do, over their heads. An animal has none. */
+  private void bubbles() {
+    String[] icons = new String[2];
+    int[][] at = new int[2][];
+    for (int seat = 0; seat < 2; seat++) {
+      FloatLink.Person who = link.in(seat);
+      if (who != null && seat != bubbleSeat) icons[seat] = FloatCard.emoji(who);
+      at[seat] = head(seat);
+    }
+    bubbles.show(icons, at, roomWidth);
+    String now = icons[0] + " " + icons[1];
+    if (now.equals(overHeads)) return;
+    overHeads = now;
+    Log.i("NearoFloat", "over their heads: " + now);
+  }
+
   /** An emoji over someone's head, for a moment. */
   private void showBubble(int seat, String emoji) {
     hideBubble.run();
-    int[] at = live != null && heads != null ? new int[] { heads[seat * 2], heads[seat * 2 + 1] } : sheet.head(seat);
+    int[] at = head(seat);
     if (at == null) at = new int[] { roomWidth * (seat + 1) / 3, roomHeight / 4 };
     bubble = new TextView(windows);
     bubble.setText(emoji);
@@ -552,6 +579,8 @@ public class FloatService extends Service {
     spot.leftMargin = Math.max(0, Math.min(place.width - size, x));
     spot.topMargin = Math.max(0, Math.min(place.height - size, y));
     room.addView(bubble, spot);
+    bubbleSeat = seat;
+    bubbles();
     clock.postDelayed(hideBubble, 5000);
     Log.i("NearoFloat", "bubble " + seat + " " + emoji);
   }
@@ -559,8 +588,11 @@ public class FloatService extends Service {
   private final Runnable hideBubble = new Runnable() {
     @Override public void run() {
       clock.removeCallbacks(this);
-      if (bubble != null) room.removeView(bubble);
+      if (bubble == null) return;
+      room.removeView(bubble);
       bubble = null;
+      bubbleSeat = -1;
+      bubbles();
     }
   };
 
