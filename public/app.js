@@ -17,6 +17,7 @@ import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
 import { createPhoneMusic } from '/phone-music.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
+import { setupReadingKey } from '/reading-key.js';
 import { ahead, askApp, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
@@ -644,6 +645,8 @@ async function showInvite() {
   open();
 }
 
+const dayName = time => new Date(time).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
+
 // The panel in the room's menu with the ways to get back to this account.
 function setupSignIns() {
   const say = key => { const status = byId('account-status'); status.dataset.i18n = key; status.textContent = t(key); };
@@ -674,9 +677,8 @@ function setupSignIns() {
       item.append(name, remove);
       return item;
     };
-    const day = added => new Date(added).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
     list.replaceChildren(
-      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', day(added)))),
+      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', dayName(added)))),
       ...(ways?.google ?? []).map(({ id, email }) => row('google', id, t('googleOn', email))));
   };
   const load = async () => {
@@ -2457,6 +2459,8 @@ if (accountsOn) {
 }
 
 setupSignIns();
+setupReadingKey({ byId, api, t, ensureAccount, dayName });
+configReady.then(() => { byId('reading-row').hidden = !accountsOn; });
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
 // Short messages over the room. These stay until something else is said; the rest fade.
