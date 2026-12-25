@@ -84,16 +84,40 @@ onWall(3, () => {
   box(W - .34, 7, 2.12, .16, .2, .2, brass, flat);
   // two coats on hooks
   box(W - .16, 3.15, 4.0, .16, 3.2, .25, darkWood, flat);
-  soft(W - .62, 3.45, 2.2, .5, 1, 1.9, '#4a4857', .12, { ...flat, to: outdoor[0], own: true });
-  soft(W - .58, 4.9, 2.4, .46, .9, 1.7, '#efe6d6', .12, { ...flat, to: outdoor[1], own: true });
+  for (const [i, [y, colour, trim, inner]] of [[3.94, '#4a4857', '#85839a', '#d98a94'], [5.46, '#efe6d6', '#c9a27a', '#e8a9a9']].entries()) {
+    const own = { ...flat, to: group(outdoor[i], [W - .1, 1.98, y]), own: true }, id = 'coat' + i;
+    const cut = (points, deep, out, paint, part) => { // a flat piece of cloth, [along the wall, height], that sticks out from the wall
+      const g = new T.ExtrudeGeometry(new T.Shape(points.map(p => new T.Vector2(...p))), { depth: deep, bevelEnabled: false });
+      g.rotateY(-Math.PI / 2);
+      return shape(g, paint, [-out, 0, 0], { ...own, id: id + part });
+    };
+    cut([[-.46, .14], [.46, .14], [.34, 1.42], [.16, 1.56], [-.16, 1.56], [-.34, 1.42]], .26, 0, colour, '');
+    cut([[-.48, 0], [.48, 0], [.46, .15], [-.46, .15]], .28, 0, trim, '');
+    cut([[-.035, .15], [.035, .15], [.035, 1.4], [-.035, 1.4]], .03, .26, trim, ''); // the zip
+    for (const s of [-1, 1]) {
+      cut([[s * .24, 1.5], [s * .4, 1.4], [s * .7, .56], [s * .46, .48]], .3, .06, colour, 'sleeve' + s);
+      cut([[s * .7, .56], [s * .46, .48], [s * .49, .36], [s * .74, .44]], .3, .06, trim, 'sleeve' + s);
+      const ear = shape(new T.ConeGeometry(.17, .34, 4).rotateY(Math.PI / 4), colour, [-.24, 1.98, s * .23], { ...own, id: id + 'hood' });
+      ear.rotation.x = s * .3;
+      box(-.4, s * .23 - .05, 1.92, .06, .1, .12, inner, { ...own, id: 'detail' });
+    }
+    shape(new T.IcosahedronGeometry(.4, 2).scale(.62, .82, 1), colour, [-.24, 1.62, 0], { ...own, id: id + 'hood' }); // the hood, with ears
+  }
 });
 onWall(4, () => {
   buildWall(4, 'wallb', ['#9a7455', '#8e694b'], paint.wall.short, true);
   const flat = { flat: true };
-  for (const [x, h, w, tall, colour, lower] of [[1.4, 3.3, 1.7, 1.3, '#7ba6b8', '#5f8f6a'], [7.0, 3.4, 1.9, 1.4, '#d98a94', '#8a5a9a']]) {
-    box(x, W - .14, h, w, .14, tall, darkWood, flat);
-    box(x + .18, W - .2, h + .18, w - .36, .1, tall - .36, colour, flat);
-    box(x + .18, W - .24, h + .18, w - .36, .1, (tall - .36) * .4, lower, flat);
+  const views = [ // small paintings: a lake under snowy mountains, and the sun going down over the sea
+    [1.3, 3.25, { s: '#a9d3e0', m: '#6b87a8', w: '#f6f3ea', t: '#4f7f5a', l: '#5f9ab8' }, [
+      'ssssssssssssss', 'ssssssssssssss', 'sssswwssssssss', 'ssswwwwssswwss', 'ssmmwwmmswwwws', 'smmmmmmmmmmmmm', 'mmmmmmmmmmmmmm', 'tttttttttttttt', 'llllllllllllll', 'llllllllllllll']],
+    [6.85, 3.35, { s: '#f0a08a', o: '#fbd08a', u: '#fff0c0', p: '#8a5a9a' }, [
+      'ssssssssssssss', 'ssssssssssssss', 'ssssssssssssss', 'sssssuuuusssss', 'ooooouuuuooooo', 'oooouuuuuuoooo', 'oooouuuuuuoooo', 'pppppppppppppp', 'pppppuuuuppppp', 'pppppppppppppp']],
+  ];
+  for (const [i, [x, h, colours, rows]] of views.entries()) {
+    const cell = .125, w = rows[0].length * cell, tall = rows.length * cell;
+    box(x, W - .14, h, w + .4, .14, tall + .4, '#7a4a34', { ...flat, id: 'frame' + i });
+    box(x + .1, W - .17, h + .1, w + .2, .1, tall + .2, cream, { ...flat, id: 'frame' + i });
+    rows.forEach((row, r) => [...row].forEach((c, k) => box(x + .2 + w - (k + 1) * cell, W - .2, h + .2 + (rows.length - 1 - r) * cell, cell, .1, cell, colours[c], { ...flat, id: 'frame' + i })));
   }
 });
 
@@ -261,11 +285,12 @@ for (const [i, colour] of ['#4f7f9a', '#e0b050', '#a8483f'].entries()) {
 }
 
 // ---- two pairs of shoes under the coats, next to the door
-for (const [i, [y, colour, sole]] of [[4.05, '#33323c', '#77758a'], [5, '#efe6d6', '#c9a27a']].entries()) for (const s of [0, .36]) {
-  const own = { to: outdoor[i], own: true };
-  box(8.95, y + s, 0, .74, .27, .1, sole, { flat: true, ...own });
-  soft(8.97, y + s + .01, .08, .7, .25, .2, colour, .05, own);
-  soft(9.35, y + s + .01, .2, .3, .25, .22, colour, .05, own);
+for (const [i, [middle, colour, trim]] of [[3.94, '#4a4857', '#85839a'], [5.46, '#efe6d6', '#c9a27a']].entries()) for (const s of [-1, 1]) { // short boots: a low toe, a high ankle
+  const own = { to: outdoor[i], own: true, id: 'boot' + i + s }, y = middle + s * .27 - .19;
+  box(8.88, y, 0, .84, .38, .1, trim, { ...own, flat: true });
+  soft(8.9, y + .01, .08, .8, .36, .27, colour, .07, own);
+  soft(9.27, y + .01, .2, .43, .36, .38, colour, .05, own);
+  box(9.25, y - .01, .52, .47, .4, .12, trim, own);
 }
 
 // ---- plant, or at Christmas a small fir. Each stays apart, so they can be swapped; they share their object names.
@@ -364,8 +389,8 @@ moved([0, 0], plan.desk.at, {}, () => {
 }
 
 joinStill(scene);
-for (const apart of [...Object.values(radioModels), plant, fir, christmas]) { // each stays apart from the room, so it can be swapped
-  for (const mesh of apart.children) mesh.userData.own = false;
+for (const apart of [...Object.values(radioModels), ...outdoor, plant, fir, christmas]) { // each stays apart from the room, so it can be swapped
+  apart.traverse(o => { o.userData.own = false; });
   joinParts(apart);
 }
 
