@@ -141,12 +141,13 @@ try {
     await sleep(700);
     shot('2-sleeps');
   });
-  await part('drags', async () => {
+  await part('sits at the bottom, slides along it and drops back down', async () => {
     const before = room(), [x, y] = middle(before);
-    shell(`input swipe ${x} ${y} ${x - 150} ${y - 300} 600`);
-    await sleep(700);
+    assert.ok(before.bottom > 1100, 'at the bottom: ' + JSON.stringify(before));
+    shell(`input swipe ${x} ${y} ${x - 150} ${y - 400} 600`);
+    await sleep(1000);
     const after = room();
-    assert.ok(Math.abs(after.left - before.left + 150) < 12 && Math.abs(after.top - before.top + 300) < 12, JSON.stringify([before, after]));
+    assert.ok(Math.abs(after.left - before.left + 150) < 12 && Math.abs(after.top - before.top) < 3, JSON.stringify([before, after]));
     assert.equal(windows().length, 1, 'the ✕ is gone again');
   });
   await part('a tap opens the card, a tap elsewhere closes it', async () => {
@@ -200,9 +201,18 @@ try {
     await press('Bring back');
     await until('the room', () => room()?.shown, 10_000);
     shell('cmd statusbar collapse');
-    shell('am force-stop test.player');
     await until('its connection', () => log().lastIndexOf('connected') > log().lastIndexOf('asleep'), 20_000);
     await sleep(1000);
+  });
+  await part('in a game that fills the screen they sit on its edge', async () => {
+    const before = room();
+    shell('am start -W -n test.player/.Full');
+    await sleep(2500);
+    shot('4-full');
+    assert.ok(room().top > before.top + 10, JSON.stringify([before, room()]));
+    await dialer();
+    await sleep(1000);
+    assert.equal(room().top, before.top);
   });
   await part('during a focus the card shows until when', async () => {
     does('here', Date.now() + 20 * 60_000);
@@ -283,7 +293,7 @@ try {
   });
   console.log(/TOTAL PSS:.*/.exec(shell('dumpsys meminfo app.nearo:float'))?.[0]);
   const drop = async () => {
-    const [x, y] = middle(room()), to = [270, Math.round(1204 - 110 * 220 / 160)];
+    const [x, y] = middle(room()), to = [270, 361];
     shell(`input swipe ${x} ${y} ${to[0]} ${to[1]} 900`);
     await until('no room', () => !room()?.shown, 10_000);
   };

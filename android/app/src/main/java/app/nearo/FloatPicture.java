@@ -61,6 +61,18 @@ class FloatPicture extends View {
   int roomWidth() { return sheet == null ? 0 : sheet.getWidth() / ACROSS; }
   int roomHeight() { return sheet == null ? 0 : sheet.getHeight() / (ANGLES / ACROSS); }
 
+  /** How far down this side something is drawn, as a part of its height; 0 without a picture. */
+  float foot() {
+    if (sheet == null) return 0;
+    int w = roomWidth(), h = roomHeight(), left = angle % ACROSS * w, top = angle / ACROSS * h;
+    int[] row = new int[w];
+    for (int y = h - 1; y >= 0; y--) {
+      sheet.getPixels(row, 0, w, left, top + y, w, 1);
+      for (int pixel : row) if (pixel >>> 24 > 40) return (y + 1f) / h;
+    }
+    return 0;
+  }
+
   /** Just above the head of the person in this seat, in the room's pixels, or null. */
   int[] head(int seat) {
     int at = (angle * 2 + seat) * 2;

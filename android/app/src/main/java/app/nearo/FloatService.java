@@ -1,5 +1,8 @@
 package app.nearo;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -36,6 +39,7 @@ import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowManager.LayoutParams;
+import android.view.animation.AccelerateInterpolator;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -47,7 +51,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The room over other apps: drag to move, pinch to size, tap for the card, drop on the ✕ to put it away.
+ * The two of them, sitting on the bottom edge of the screen over other apps. Drag them along it, and they drop back
+ * down; pinch to size, tap for the card, drop them on the ✕ higher up to put them away.
  * It shows what Nearo says both people do (FloatLink.java). Everything stops, the connection too, while the
  * phone is locked, Nearo itself is open or it is put away; then the notification and the switch in the phone's
  * quick settings (FloatTile.java) bring it back. Switched on and off by Floating.java.
@@ -137,10 +142,11 @@ public class FloatService extends Service {
 
   private void begin() {
     prefs = getSharedPreferences("float", MODE_PRIVATE);
-    look = prefs.getString("look", "floor");
+    if (!prefs.contains("sits")) prefs.edit().putBoolean("sits", true).putString("look", "duo").apply(); // until version 6 it was a room anywhere on the screen
+    look = prefs.getString("look", "duo");
     inside = prefs.getBoolean("inside", false);
     saver = prefs.getBoolean("saver", true);
-    size = prefs.getInt("size", 170);
+    size = prefs.getInt("size", 220);
     opacity = prefs.getInt("opacity", 100);
     angle = prefs.getInt("angle-" + look, look.equals("duo") ? 5 : 0);
     windows = createDisplayContext(getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY))
@@ -157,10 +163,13 @@ public class FloatService extends Service {
     place = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL);
     Rect whole = bounds();
     x = prefs.getInt("x", whole.width() - px(size) - px(8));
-    y = prefs.getInt("y", whole.height() - px(size) - px(120));
     room.setVisibility(View.GONE);
+    room.setOnApplyWindowInsetsListener((view, insets) -> { // a game may hide the phone's own buttons
+      boolean now = insets.isVisible(WindowInsets.Type.navigationBars());
+      if (now != buttonsShown) { buttonsShown = now; clock.post(() -> { if (room != null) apply(); }); }
+      return insets;
+    });
     keepOnScreen();
-    fit();
     manager.addView(room, place);
     sheet.turnTo(angle);
     IntentFilter changes = new IntentFilter(Intent.ACTION_SCREEN_OFF);
@@ -186,6 +195,7 @@ public class FloatService extends Service {
       audio.unregisterAudioPlaybackCallback(sounds);
       clearUndo.run();
       closeCard();
+      stopDrop();
       showBin(false);
       closeLive();
       closePainter();
@@ -223,6 +233,7 @@ public class FloatService extends Service {
     prefs.edit().putInt("angle-" + look, angle).apply();
     if (live != null) live.say("turn " + steps * STEP);
     sheet.turnTo(angle);
+    if (live == null) standsOn(sheet.foot());
   }
 
   /** Taps go to what is behind, until the notification's button brings them back. */
@@ -349,6 +360,7 @@ public class FloatService extends Service {
         roomWidth = sheet.roomWidth();
         roomHeight = sheet.roomHeight();
         apply();
+        standsOn(sheet.foot());
         return;
       }
       file.delete();
@@ -386,6 +398,11 @@ public class FloatService extends Service {
     }
     switch (words[0]) {
       case "size" -> { roomWidth = Integer.parseInt(words[1]); roomHeight = Integer.parseInt(words[2]); apply(); }
+      case "mask" -> { // columns, rows, and where something is drawn
+        String[] at = message.split(" ");
+        int columns = Integer.parseInt(at[1]), last = at[3].lastIndexOf('1');
+        if (last >= 0) standsOn((last / columns + 1f) / Integer.parseInt(at[2]));
+      }
       case "heads" -> {
         String[] at = message.split(" ");
         heads = new int[4];
@@ -495,6 +512,9 @@ public class FloatService extends Service {
   }
 
   // ---- where it is
+  private boolean held, buttonsShown = true; // held: a finger has them, or they are dropping
+  private float foot = 1; // how far down its picture something is drawn
+  private ValueAnimator drop;
   private int lift = -1; // how high the room stands while the card would cover it
 
   private Rect bounds() { return manager.getMaximumWindowMetrics().getBounds(); }
@@ -503,6 +523,7 @@ public class FloatService extends Service {
   private void fit() {
     place.width = px(size) * roomWidth / NORMAL;
     place.height = place.width * roomHeight / roomWidth;
+    if (!held) y = ground();
     place.x = x;
     place.y = lift < 0 ? y : lift;
     float most = getSystemService(InputManager.class).getMaximumObscuringOpacityForTouch();
@@ -515,13 +536,36 @@ public class FloatService extends Service {
     manager.updateViewLayout(room, place);
   }
 
-  /** At least half of it stays on the screen. */
+  /** Where they sit: on the bottom edge, or on the phone's own buttons. */
+  private int ground() { return bounds().height() - (buttonsShown ? barBelow() : 0) - Math.round(place.height * foot); }
+
+  /** The picture may leave some room empty below them. */
+  private void standsOn(float next) {
+    if (next <= 0 || Math.abs(next - foot) < .004f) return;
+    foot = next;
+    apply();
+  }
+
   private void keepOnScreen() {
     fit();
-    Rect whole = bounds();
-    x = Math.max(-place.width / 2, Math.min(whole.width() - place.width / 2, x));
-    y = Math.max(0, Math.min(whole.height() - place.height / 2, y));
+    x = Math.max(-place.width / 8, Math.min(bounds().width() - place.width * 7 / 8, x));
+    fit();
   }
+
+  /** Let go: they drop back to the edge. */
+  private void letDrop() {
+    keepOnScreen();
+    drop = ValueAnimator.ofInt(y, ground());
+    drop.setDuration(260);
+    drop.setInterpolator(new AccelerateInterpolator());
+    drop.addUpdateListener(now -> { if (held && room != null) { y = (int) now.getAnimatedValue(); apply(); } });
+    drop.addListener(new AnimatorListenerAdapter() {
+      @Override public void onAnimationEnd(Animator all) { held = false; if (room != null) apply(); }
+    });
+    drop.start();
+  }
+
+  private void stopDrop() { if (drop != null) drop.cancel(); drop = null; }
 
   @Override public void onConfigurationChanged(Configuration next) {
     super.onConfigurationChanged(next);
@@ -551,30 +595,31 @@ public class FloatService extends Service {
     @Override public boolean onTouchEvent(MotionEvent event) {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN -> {
+          stopDrop();
           downX = event.getRawX(); downY = event.getRawY();
           startX = x; startY = y;
           moved = pinching = false;
         }
         case MotionEvent.ACTION_POINTER_DOWN -> {
           pinching = true;
+          held = false;
           showBin(false);
           startSpan = Math.max(1, span(event));
-          startSize = size; startX = x; startY = y;
+          startSize = size;
         }
         case MotionEvent.ACTION_MOVE -> {
           if (pinching) {
             if (event.getPointerCount() < 2) return true;
-            int before = place.width, tall = place.height;
+            int before = place.width;
             size = (int) Math.max(SMALLEST, Math.min(LARGEST, startSize * span(event) / startSpan));
             fit();
             x += (before - place.width) / 2; // grows around its middle
-            y += (tall - place.height) / 2;
             apply();
             return true;
           }
           float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
           if (!moved && Math.hypot(dx, dy) < slop) return true;
-          if (!moved) { moved = true; closeCard(); showBin(true); }
+          if (!moved) { moved = held = true; closeCard(); showBin(true); }
           follow(event);
           bin.setScaleX(overBin(event) ? 1.25f : 1);
           bin.setScaleY(overBin(event) ? 1.25f : 1);
@@ -582,12 +627,11 @@ public class FloatService extends Service {
         case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           boolean drop = moved && !pinching && event.getActionMasked() == MotionEvent.ACTION_UP && overBin(event);
           showBin(false);
-          if (drop) { x = startX; y = startY; putAway(); return true; }
+          if (drop) { x = startX; held = false; putAway(); return true; }
           if (moved || pinching) {
             if (!pinching && event.getActionMasked() == MotionEvent.ACTION_UP) follow(event); // a quick flick ends past its last move
-            keepOnScreen();
-            apply();
-            prefs.edit().putInt("x", x).putInt("y", y).putInt("size", size).apply();
+            if (pinching) { keepOnScreen(); apply(); } else letDrop();
+            prefs.edit().putInt("x", x).putInt("size", size).apply();
           } else if (event.getActionMasked() == MotionEvent.ACTION_UP && (card != null || cardClosed < event.getDownTime())) {
             performClick(); // unless this same tap, outside the card, has just closed it
           }
@@ -611,11 +655,14 @@ public class FloatService extends Service {
   }
 
   // ---- the ✕ to drop it on
-  private static final int BIN = 64, BIN_UP = 110;
+  private static final int BIN = 64;
+
+  /** High up, far from where they sit, so that nobody puts them away by accident. */
+  private int binAt() { return bounds().height() * 3 / 10; }
 
   private boolean overBin(MotionEvent event) {
     Rect whole = bounds();
-    return Math.hypot(event.getRawX() - whole.width() / 2f, event.getRawY() - (whole.height() - px(BIN_UP))) < px(BIN);
+    return Math.hypot(event.getRawX() - whole.width() / 2f, event.getRawY() - binAt()) < px(BIN);
   }
 
   private void showBin(boolean show) {
@@ -636,7 +683,7 @@ public class FloatService extends Service {
     Rect whole = bounds();
     spot.width = spot.height = px(BIN * 1.4f);
     spot.x = (whole.width() - spot.width) / 2;
-    spot.y = whole.height() - px(BIN_UP) - spot.height / 2;
+    spot.y = binAt() - spot.height / 2;
     manager.addView(around, spot);
   }
 
