@@ -7,8 +7,8 @@ android {
     applicationId 'app.nearo'
     minSdk 31
     targetSdk 35
-    versionCode 9 // raise together with public/app/version.json
-    versionName '9.0'
+    versionCode 10 // raise together with public/app/version.json
+    versionName '10.0'
     if (project.hasProperty('testVersion')) versionCode testVersion.toInteger()
     resValue 'string', 'site', 'https://nearo-app.onrender.com'
   }
