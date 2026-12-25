@@ -1,11 +1,11 @@
-// Photos the paired two show each other for a day. Needs Postgres:
+// Photos the paired two show each other for a day, or longer when kept. Needs Postgres:
 // set TEST_DATABASE_URL, otherwise the account tests are skipped.
 import { after, before, test } from 'node:test';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { cleanJpeg } from '../jpeg.js';
+import { sealPhoto, toBase64 } from '../public/lock.js';
 import { launch, newUser, openPanel, output, pickStatus, roomReady, startFocus, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
@@ -61,10 +61,25 @@ async function call(method, path, body, token) {
   const json = response.headers.get('content-type')?.includes('json');
   return { status: response.status, headers: response.headers, bytes, ...(json && JSON.parse(bytes)) };
 }
+// What the page does with its keys (public/lock.js), for a device that only sends.
+async function newDevice() {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  return toBase64(await crypto.subtle.exportKey('raw', pair.publicKey));
+}
 async function person(name) {
   const { token } = await call('POST', '/api/account', { name, rooms: [], self: hex32() });
   const ask = (method, path, body) => call(method, path, body, token);
-  return { token, ask, send: async (data = jpeg, id = randomUUID()) => ({ id, ...await ask('PUT', '/api/photos/' + id, data) }), list: async () => (await ask('GET', '/api/photos')).photos };
+  const key = await newDevice(), { id: device } = await ask('PUT', '/api/photo-device', { key });
+  const look = (id = device) => ask('GET', '/api/photos?device=' + id);
+  return {
+    token, ask, device, key, look,
+    async send(id = randomUUID(), words = 'hello') {
+      const { devices } = await look();
+      const picture = new Blob([jpeg]), sealed = await sealPhoto(id, { picture, small: picture.slice(0, 5000), words }, devices.length ? devices : [{ id: device, key }]);
+      return { id, ...await ask('PUT', '/api/photos/' + id, Buffer.from(await sealed.arrayBuffer())) };
+    },
+    list: async () => (await look()).photos,
+  };
 }
 async function pair(a, b) {
   const { code } = await a.ask('POST', '/api/invite', {});
@@ -77,37 +92,42 @@ async function two(address) {
 }
 const stored = async id => (await sql.query('SELECT 1 FROM photos WHERE id = $1', [id])).rowCount;
 
-test('only the picture itself is kept of a photo', () => {
-  const cleaned = cleanJpeg(fromCamera(jpeg));
-  for (const secret of secrets) assert.equal(cleaned.includes(secret), false, secret);
-  assert.equal(cleaned.includes('ICC_PROFILE'), true, 'the colours stay');
-  assert.deepEqual(cleanJpeg(jpeg), jpeg, 'a clean one is left as it is');
-  for (const bad of [png, Buffer.alloc(0), jpeg.subarray(0, 300), jpeg.subarray(0, -2), Buffer.from('<svg onload=alert(1)>')]) assert.equal(cleanJpeg(bad), null);
-});
-
-test('a photo reaches the paired one and nobody else', { skip }, async () => {
+test('a photo reaches the paired one, locked, and nobody else', { skip }, async () => {
   const { a, b } = await two('10.7.0.2');
   const other = await person('Other'), others = await person('Others');
   await pair(other, others);
-  const { id, status } = await a.send(fromCamera(jpeg));
+  const { id, status } = await a.send();
   assert.equal(status, 204);
-  assert.equal((await a.send(jpeg, id)).status, 204, 'sent again after a lost answer');
+  assert.equal((await a.send(id, 'said better')).status, 204, 'sent again after a lost answer');
   const list = await b.list();
   assert.equal(list.length, 1);
-  assert.deepEqual({ ...list[0], at: 0 }, { id, mine: false, seen: false, heart: false, wave: false, at: 0 });
+  const { words, key, at, ...rest } = list[0];
+  assert.deepEqual(rest, { id, mine: false, seen: false, heart: false, wave: false, kept: false, sealed: true, missing: [] });
+  assert.equal(key.length, 168);
+  // Nothing the server or its database holds can be looked at.
+  const { rows: [row] } = await sql.query('SELECT data, small, words FROM photos WHERE id = $1', [id]);
   const got = await b.ask('GET', '/api/photos/' + id);
-  assert.equal(got.headers.get('content-type'), 'image/jpeg');
   assert.equal(got.headers.get('cache-control'), 'no-store');
-  for (const secret of secrets) assert.equal(got.bytes.includes(secret), false, secret);
+  assert.deepEqual(got.bytes, row.data);
+  assert.deepEqual((await b.ask('GET', '/api/photos/' + id + '/small')).bytes, row.small);
+  for (const bytes of [row.data, row.small, row.words]) {
+    for (const open of ['JFIF', 'said better', 'hello']) assert.equal(bytes.includes(open), false, open);
+    assert.equal(bytes.includes(jpeg.subarray(1000, 1040)), false);
+  }
 
   assert.equal((await call('GET', '/api/photos/' + id)).status, 401, 'no address works without the account');
   for (const stranger of [other, await person('Alone')]) {
     assert.deepEqual(await stranger.list(), []);
-    assert.equal((await stranger.ask('GET', '/api/photos/' + id)).status, 404);
+    assert.equal((await stranger.look(b.device)).photos.length, 0, 'not by naming another device either');
+    for (const part of ['', '/small']) assert.equal((await stranger.ask('GET', '/api/photos/' + id + part)).status, 404);
     assert.equal((await stranger.ask('POST', '/api/photos/' + id, { heart: true })).status, 404);
+    assert.equal((await stranger.ask('POST', '/api/photos/' + id, { kept: true })).status, 404);
+    await stranger.ask('POST', '/api/photo-keys', [{ photo: id, device: stranger.device, key }]);
     await stranger.ask('DELETE', '/api/photos/' + id);
+    assert.deepEqual((await a.look()).devices.map(device => device.id).sort(), [a.device, b.device].sort());
   }
   assert.equal(await stored(id), 1);
+  assert.equal((await sql.query('SELECT 1 FROM photo_keys WHERE photo_id = $1', [id])).rowCount, 2);
 
   assert.equal((await a.ask('POST', '/api/photos/' + id, { heart: true })).status, 404, 'not your own');
   assert.equal((await b.ask('POST', '/api/photos/' + id, {})).status, 204);
@@ -118,27 +138,47 @@ test('a photo reaches the paired one and nobody else', { skip }, async () => {
   assert.equal(await stored(id), 0);
 });
 
-test('photos go after a day and with the pairing', { skip }, async () => {
+const older = (id, time = '24 hours 1 minute') => sql.query('UPDATE photos SET created_at = now() - $2::interval WHERE id = $1', [id, time]);
+test('photos go after a day, kept ones with the pairing', { skip }, async () => {
   const { a, b } = await two('10.7.0.3');
   const old = await a.send(), kept = await a.send();
-  await sql.query("UPDATE photos SET created_at = now() - interval '24 hours 1 minute' WHERE id = $1", [old.id]);
-  assert.deepEqual((await b.list()).map(photo => photo.id), [kept.id]);
+  assert.equal((await b.ask('POST', '/api/photos/' + kept.id, { kept: true })).status, 404, 'only its sender keeps it');
+  assert.equal((await a.ask('POST', '/api/photos/' + kept.id, { kept: true })).status, 204);
+  await older(old.id);
+  await older(kept.id, '300 days');
+  assert.deepEqual((await b.list()).map(photo => [photo.id, photo.kept]), [[kept.id, true]]);
   assert.equal((await b.ask('GET', '/api/photos/' + old.id)).status, 404);
+  assert.equal((await a.ask('POST', '/api/photos/' + old.id, { kept: true })).status, 404, 'too late to keep');
   await b.send();
   assert.equal(await stored(old.id), 0, 'really deleted');
-  assert.equal((await a.ask('DELETE', '/api/pairing')).status < 300, true);
+  assert.equal((await b.ask('GET', '/api/photos/' + kept.id)).status, 200);
+  assert.equal((await a.ask('DELETE', '/api/pairing')).status, 204);
   assert.equal(await stored(kept.id), 0);
   assert.equal((await b.ask('GET', '/api/photos/' + kept.id)).status, 404);
-  assert.deepEqual({ ...await a.send(), headers: 0, bytes: 0, id: 0 }, { id: 0, status: 409, headers: 0, bytes: 0, problem: 'alone' });
+  const { status, problem } = await a.send();
+  assert.deepEqual([status, problem], [409, 'alone']);
 });
 
-test('what is not a photo, too big or too many is refused', { skip }, async () => {
+test('what is not locked, too big or too many is refused', { skip }, async () => {
   const { a } = await two('10.7.0.4');
-  assert.equal((await a.send(png)).status, 400);
-  assert.equal(await a.send(Buffer.alloc(3_000_000)).then(({ status }) => status, () => 413), 413);
-  const small = cleanJpeg(jpeg);
-  for (let i = 0; i < 20; i++) assert.equal((await a.send(small)).status, 204);
-  assert.equal((await a.send(small)).problem, 'full');
+  for (const bad of [jpeg, png, Buffer.alloc(3), Buffer.from('\0\0\0\x02{}' + 'x'.repeat(40))]) assert.equal((await a.ask('PUT', '/api/photos/' + randomUUID(), bad)).status, 400);
+  for (const key of ['', 'x', toBase64(new Uint8Array(65)), null]) assert.equal((await a.ask('PUT', '/api/photo-device', { key })).status, 400);
+  for (const keys of [null, {}, [{}], [{ photo: randomUUID(), device: a.device, key: 'x' }]]) assert.equal((await a.ask('POST', '/api/photo-keys', keys ?? undefined)).status, 400);
+  assert.equal(await a.ask('PUT', '/api/photos/' + randomUUID(), Buffer.alloc(3_000_000)).then(({ status }) => status, () => 413), 413);
+  for (let i = 0; i < 20; i++) assert.equal((await a.send()).status, 204);
+  assert.equal((await a.send()).problem, 'full');
+  await a.ask('POST', '/api/photos/' + (await a.list())[0].id, { kept: true });
+  assert.equal((await a.send()).status, 204, 'a kept one makes room');
+});
+
+test('a database from before the lock still shows its last photos', { skip }, async () => {
+  const { a, b } = await two('10.7.0.9'), id = randomUUID();
+  await sql.query('INSERT INTO photos (id, account_id, pairing_id, data) SELECT $1, account_id, pairing_id, $2 FROM photos WHERE id = $3', [id, jpeg, (await a.send()).id]);
+  const found = (await b.list()).find(photo => photo.id === id);
+  assert.equal(found.sealed, false);
+  const got = await b.ask('GET', '/api/photos/' + id);
+  assert.equal(got.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(got.bytes, jpeg);
 });
 
 // Two people in their home, in browsers of their own.
@@ -172,6 +212,8 @@ test('heading out, a photo, a look and a heart', { skip }, async () => {
   await mine.waitForSelector('#photo-out:visible');
   await shot(mine, 'out');
   await shoot(mine, () => mine.click('#photo-out'));
+  await mine.fill('#photo-say', '山上的风好大');
+  await mine.press('#photo-say', 'Enter');
   await shot(mine, 'check');
   // A lost connection keeps the photo, to send again.
   await mine.route('**/api/photos/*', route => route.abort(), { times: 1 });
@@ -181,12 +223,14 @@ test('heading out, a photo, a look and a heart', { skip }, async () => {
   await mine.click('#photo-send');
   await mine.waitForSelector('#photo-view', { state: 'hidden' });
   await theirs.waitForSelector('#photo-new:visible');
-  await until(theirs, 'the small picture', () => document.querySelector('#photo-new img').naturalWidth === 1600);
+  await until(theirs, 'the small picture', () => document.querySelector('#photo-new img').naturalWidth === 240);
   await theirs.waitForTimeout(400);
   await shot(theirs, 'new');
   await theirs.tap('#photo-new');
   await theirs.waitForSelector('#photo-view[data-mode=look]:visible');
   await until(theirs, 'the picture', () => document.querySelector('#photo-picture').naturalWidth === 1600);
+  assert.equal(await theirs.textContent('#photo-words'), '山上的风好大');
+  assert.equal(await theirs.isVisible('#photo-keep'), false, 'only its sender keeps it');
   await shot(theirs, 'look');
   await theirs.tap('#photo-heart');
   await until(mine, 'the heart', () => document.querySelector('#notice').textContent.includes('❤️'));
@@ -203,9 +247,64 @@ test('heading out, a photo, a look and a heart', { skip }, async () => {
   await mine.click('#photos button');
   assert.equal(await mine.textContent('#photo-answers'), '看过了 ❤️');
   await shot(mine, 'answered');
+  // Kept: still there long after the day.
+  await mine.click('#photo-keep');
+  await mine.waitForSelector('#photo-keep[aria-pressed=true]');
+  const [download] = await Promise.all([mine.waitForEvent('download'), mine.evaluate(() => { navigator.canShare = undefined; document.querySelector('#photo-save').click(); })]);
+  assert.match(download.suggestedFilename(), /^nearo-[\d-]+\.jpg$/);
+  await older((await list())[0].id, '40 days');
+  for (const page of [mine, theirs]) {
+    await page.reload();
+    await roomReady(page);
+    await openPanel(page, 'album');
+    await until(page, 'the kept photo', () => document.querySelector('#photos-kept button img')?.naturalWidth === 240);
+  }
+  await shot(theirs, 'kept');
+  await mine.click('#photos-kept button');
+  await until(mine, 'the picture', () => document.querySelector('#photo-picture').naturalWidth === 1600);
+  await shot(mine, 'kept-open');
   await mine.click('#photo-remove');
-  await until(theirs, 'it to go', () => !document.querySelector('#photos button'));
+  assert.equal(await mine.isVisible('#photo-view'), true, 'asks once more');
+  await mine.click('#photo-remove');
+  await until(theirs, 'it to go', () => !document.querySelector('#photos-kept button'));
   await mine.keyboard.press('Escape');
+});
+
+test('a new device waits for an old one, which hands it the keys', { skip }, async () => {
+  const { a, b, room } = await atHome('10.7.0.10');
+  await openPanel(a.page, 'status');
+  await shoot(a.page, () => a.page.click('.sheet-head [data-take]'));
+  await a.page.click('#photo-send');
+  await b.page.waitForSelector('#photo-new:visible');
+  await a.page.context().close();
+  await b.page.context().close();
+  // Ebby's browser forgot everything but the account.
+  const fresh = await newUser(browser, { viewport: { width: 390, height: 844 } });
+  pages.push(fresh);
+  await fresh.addInitScript(token => localStorage.setItem('body-doubling:token', token), b.token);
+  await fresh.goto(server.url + '/r/' + room);
+  await roomReady(fresh);
+  await openPanel(fresh, 'album');
+  await fresh.click('#photos button.locked');
+  assert.equal(await fresh.textContent('#photo-words'), '等另一台能看的设备打开 Nearo');
+  await shot(fresh, 'locked');
+  await fresh.keyboard.press('Escape');
+  assert.equal((await b.list())[0].seen, false, 'not seen yet');
+});
+
+test('keys pass from one open device to another', { skip }, async () => {
+  const { a, b, room } = await atHome('10.7.0.11');
+  await openPanel(a.page, 'status');
+  await shoot(a.page, () => a.page.click('.sheet-head [data-take]'));
+  await a.page.click('#photo-send');
+  await b.page.waitForSelector('#photo-new:visible');
+  const fresh = await newUser(browser, { viewport: { width: 390, height: 844 } });
+  pages.push(fresh);
+  await fresh.addInitScript(token => localStorage.setItem('body-doubling:token', token), b.token);
+  await fresh.goto(server.url + '/r/' + room);
+  await roomReady(fresh);
+  await openPanel(fresh, 'album');
+  await until(fresh, 'the opened photo', () => document.querySelector('#photos button:not(.locked) img')?.naturalWidth === 240);
 });
 
 test('the picture on the wall opens the photos, and the album from there', { skip }, async () => {
@@ -237,10 +336,14 @@ test('what the camera wrote never leaves the device, and other files are refused
   await until(page, 'the reason', () => document.querySelector('#notice').textContent.includes('打不开'));
   assert.equal(await page.isVisible('#photo-view'), false);
   await shoot(page, () => page.click('.sheet-head [data-take]'));
+  // The lock hides them from this test too, so look at the picture before it is locked.
+  const drawn = Buffer.from(await page.evaluate(async () => Array.from(new Uint8Array(await (await fetch(document.querySelector('#photo-picture').src)).arrayBuffer()))));
+  assert.equal(drawn.includes('JFIF'), true);
+  for (const secret of [...secrets, 'Exif']) assert.equal(drawn.includes(secret), false, secret);
   await page.click('#photo-send');
   await page.waitForSelector('#photo-view', { state: 'hidden' });
   assert.ok(sent.length > 1000);
-  for (const secret of [...secrets, 'Exif']) assert.equal(sent.includes(secret), false, secret);
+  for (const secret of [...secrets, 'Exif', 'JFIF']) assert.equal(sent.includes(secret), false, secret);
 });
 
 test('a photo waits until the focus is over', { skip }, async () => {

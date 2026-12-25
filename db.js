@@ -63,9 +63,14 @@ export function setup() {
         ['accounts', 'look', 'jsonb'],
         ['accounts', 'merged_into', 'uuid'],
         ['accounts', 'home', 'text'],
-        ['account_rooms', 'auto', 'boolean']
+        ['account_rooms', 'auto', 'boolean'],
+        ['photos', 'small', 'bytea'],
+        ['photos', 'words', 'bytea'],
+        ['photos', 'kept', 'boolean NOT NULL DEFAULT false'],
+        ['photos', 'sealed', 'boolean NOT NULL DEFAULT false']
       ] LOOP
-        IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = added[1]::regclass AND attname = added[2] AND NOT attisdropped) THEN
+        -- A table that is not there yet is made below, with everything.
+        IF to_regclass(added[1]) IS NOT NULL AND NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass(added[1]) AND attname = added[2] AND NOT attisdropped) THEN
           EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS %I %s', added[1], added[2], added[3]);
         END IF;
       END LOOP;
@@ -116,7 +121,8 @@ export function setup() {
       created_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (from_account, to_link)
     );
-    -- Photos two paired people show each other for a day. Only read while that pairing lasts.
+    -- Photos two paired people show each other for a day, or longer when kept. Only read while that pairing lasts.
+    -- sealed: locked by the page that sent it; the few without are from before 2026-12-25 and gone after a day.
     CREATE TABLE IF NOT EXISTS photos (
       id uuid PRIMARY KEY,
       account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -125,7 +131,25 @@ export function setup() {
       created_at timestamptz NOT NULL DEFAULT now(),
       seen_at timestamptz,
       heart boolean NOT NULL DEFAULT false,
-      wave boolean NOT NULL DEFAULT false
+      wave boolean NOT NULL DEFAULT false,
+      small bytea,
+      words bytea,
+      kept boolean NOT NULL DEFAULT false,
+      sealed boolean NOT NULL DEFAULT false
+    );
+    -- The public keys of the devices that may open photos, and each photo's own key locked for each of them.
+    CREATE TABLE IF NOT EXISTS photo_devices (
+      id text PRIMARY KEY,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      key text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      last_seen timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS photo_keys (
+      photo_id uuid NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+      device_id text NOT NULL REFERENCES photo_devices(id) ON DELETE CASCADE,
+      wrapped text NOT NULL,
+      PRIMARY KEY (photo_id, device_id)
     );
     -- How a home is furnished (public/decor.js). A home without a row looks as usual.
     CREATE TABLE IF NOT EXISTS home_decor (
@@ -382,6 +406,7 @@ function movePairing(from, to) {
     `, [from, to]);
     await run('UPDATE pairings SET a = CASE WHEN a = $1 THEN $2::uuid ELSE a END, b = CASE WHEN b = $1 THEN $2::uuid ELSE b END WHERE a = $1 OR b = $1', [from, to]);
     await run('UPDATE photos SET account_id = $2 WHERE account_id = $1', [from, to]);
+    await run('UPDATE photo_devices SET account_id = $2 WHERE account_id = $1', [from, to]);
     await run('DELETE FROM photos USING pairings p WHERE p.id = photos.pairing_id AND p.ended_at IS NOT NULL');
     await run('UPDATE invites SET account_id = $2 WHERE account_id = $1', [from, to]);
     await run('INSERT INTO pair_asks (from_account, to_link, created_at) SELECT $2::uuid, to_link, created_at FROM pair_asks WHERE from_account = $1 ON CONFLICT DO NOTHING', [from, to]);
@@ -389,43 +414,85 @@ function movePairing(from, to) {
   });
 }
 
-// ---- Photos: seen by the two who are paired, for a day, then deleted.
+// ---- Photos: seen by the two who are paired, for a day, or for as long as their sender keeps them.
+// The pages lock them first (public/lock.js): picture, small picture and words are only bytes here.
 const photoLife = "interval '24 hours'";
-export const maxPhotos = 20; // per person at a time
+export const maxPhotos = 20; // per person at a time, besides the kept ones
+export const maxKept = 200; // per person; the free database holds 1 GB for everything
+const maxPhotoDevices = 20; // per person
+const live = `(f.kept OR f.created_at > now() - ${photoLife})`;
 // $1 is the asking account. Joins every read to a pairing that still stands.
-const sharedPhotos = `photos f JOIN pairings p ON p.id = f.pairing_id AND p.ended_at IS NULL AND (p.a = $1 OR p.b = $1)
-  AND f.created_at > now() - ${photoLife}`;
+const sharedPhotos = `photos f JOIN pairings p ON p.id = f.pairing_id AND p.ended_at IS NULL AND (p.a = $1 OR p.b = $1) AND ${live}`;
 
 export async function dropOldPhotos() {
-  await query(`DELETE FROM photos WHERE created_at <= now() - ${photoLife}`);
+  await query(`DELETE FROM photos f WHERE NOT ${live}`);
 }
 
-// Returns 'ok', 'alone' or 'full'. The page makes the id, so sending the same photo again adds nothing.
-export async function addPhoto(accountId, id, data) {
-  await dropOldPhotos();
+// A device that can be given the keys of photos. Its id is a hash of its public key.
+// True when it is new here, so that the other devices can hand it what it is missing.
+export async function addPhotoDevice(accountId, id, key) {
   const { rows } = await query(`
-    WITH pair AS (${activePair}),
-      known AS (SELECT count(*) FILTER (WHERE id = $2) AS same, count(*) AS all FROM photos WHERE account_id = $1),
-      added AS (
-        INSERT INTO photos (id, account_id, pairing_id, data)
-        SELECT $2, $1, pair.id, $3 FROM pair, known WHERE known.all < $4 ON CONFLICT DO NOTHING RETURNING id
-      )
-    SELECT EXISTS (SELECT 1 FROM pair) AS paired, (SELECT same FROM known) > 0 OR EXISTS (SELECT 1 FROM added) AS there
-  `, [accountId, id, data, maxPhotos]);
-  return !rows[0].paired ? 'alone' : rows[0].there ? 'ok' : 'full';
+    INSERT INTO photo_devices (id, account_id, key) VALUES ($2, $1, $3)
+    ON CONFLICT (id) DO UPDATE SET account_id = $1, last_seen = now()
+    RETURNING created_at = last_seen AS new
+  `, [accountId, id, key]);
+  if (rows[0].new) {
+    await query(`DELETE FROM photo_devices WHERE account_id = $1
+      AND id NOT IN (SELECT id FROM photo_devices WHERE account_id = $1 ORDER BY last_seen DESC LIMIT $2)`, [accountId, maxPhotoDevices]);
+  }
+  return rows[0].new;
 }
 
-export async function photos(accountId) {
+const pairDevices = 'SELECT d.id FROM photo_devices d JOIN pairings p ON p.ended_at IS NULL AND (p.a = $1 OR p.b = $1) AND d.account_id IN (p.a, p.b)';
+
+// keys: { device id: the photo's key, locked for that device }.
+// Returns 'ok', 'alone' or 'full'. The page makes the id, so sending the same photo again
+// replaces what may have arrived the first time, unless it was already seen.
+export function addPhoto(accountId, id, { data, small, words, keys }) {
+  return pairingStep(async run => {
+    await run(`DELETE FROM photos f WHERE NOT ${live}`);
+    const pair = (await run(activePair, [accountId])).rows[0];
+    if (!pair) return 'alone';
+    await run('DELETE FROM photos WHERE id = $1 AND account_id = $2 AND seen_at IS NULL AND NOT kept', [id, accountId]);
+    const { rows: [{ count }] } = await run('SELECT count(*)::int AS count FROM photos WHERE account_id = $1 AND NOT kept', [accountId]);
+    if (count >= maxPhotos) return 'full';
+    const { rowCount } = await run(`INSERT INTO photos (id, account_id, pairing_id, data, small, words, sealed)
+      VALUES ($1, $2, $3, $4, $5, $6, true) ON CONFLICT DO NOTHING`, [id, accountId, pair.id, data, small, words]);
+    if (rowCount) {
+      await run(`INSERT INTO photo_keys (photo_id, device_id, wrapped)
+        SELECT $2, key, value FROM jsonb_each_text($3) WHERE key IN (${pairDevices})`, [accountId, id, JSON.stringify(keys)]);
+    }
+    return 'ok';
+  });
+}
+
+// For one device: every photo with the key it was given, and who still needs one.
+export async function photos(accountId, device) {
   const { rows } = await query(`
-    SELECT f.id, f.account_id = $1 AS mine, f.created_at, f.seen_at IS NOT NULL AS seen, f.heart, f.wave
+    SELECT f.id, f.account_id = $1 AS mine, f.created_at, f.seen_at IS NOT NULL AS seen, f.heart, f.wave, f.kept, f.sealed, f.words,
+      (SELECT k.wrapped FROM photo_keys k WHERE k.photo_id = f.id AND k.device_id = $2) AS key,
+      ARRAY(SELECT d.id FROM photo_devices d WHERE d.account_id IN (p.a, p.b)
+        AND NOT EXISTS (SELECT 1 FROM photo_keys k WHERE k.photo_id = f.id AND k.device_id = d.id)) AS missing
     FROM ${sharedPhotos} ORDER BY f.created_at DESC
-  `, [accountId]);
-  return rows.map(({ created_at: at, ...row }) => ({ ...row, at: at.getTime() }));
+  `, [accountId, device]);
+  const { rows: devices } = await query(`SELECT id, key, account_id = $1 AS mine FROM photo_devices WHERE id IN (${pairDevices})`, [accountId]);
+  return { photos: rows.map(({ created_at: at, words, ...row }) => ({ ...row, words: words?.toString('base64') ?? '', at: at.getTime() })), devices };
 }
 
-export async function photo(accountId, id) {
-  const { rows } = await query(`SELECT f.data FROM ${sharedPhotos} WHERE f.id = $2`, [accountId, id]);
-  return rows[0]?.data ?? null;
+// part: data or small.
+export async function photo(accountId, id, part) {
+  const { rows } = await query(`SELECT f.${part === 'small' ? 'small' : 'data'} AS bytes, f.sealed FROM ${sharedPhotos} WHERE f.id = $2`, [accountId, id]);
+  return rows[0]?.bytes ? rows[0] : null;
+}
+
+// Keys that one device locked for another: [{ photo, device, key }]. True when any was new.
+export async function givePhotoKeys(accountId, keys) {
+  const { rowCount } = await query(`
+    INSERT INTO photo_keys (photo_id, device_id, wrapped)
+    SELECT g.photo, g.device, g.key FROM jsonb_to_recordset($2) AS g(photo uuid, device text, key text)
+    WHERE g.device IN (${pairDevices}) AND g.photo IN (SELECT f.id FROM ${sharedPhotos}) ON CONFLICT DO NOTHING
+  `, [accountId, JSON.stringify(keys)]);
+  return rowCount > 0;
 }
 
 // Only the one it was sent to can see or answer it. True when it was there.
@@ -435,6 +502,16 @@ export async function answerPhoto(accountId, id, { heart = false, wave = false }
     WHERE id = $2 AND account_id <> $1 AND id IN (SELECT f.id FROM ${sharedPhotos})
   `, [accountId, id, heart, wave]);
   return rowCount > 0;
+}
+
+// Only its sender keeps a photo. Returns 'ok', 'gone' or 'full'.
+export function keepPhoto(accountId, id, kept) {
+  return pairingStep(async run => {
+    const { rows: [{ count }] } = await run('SELECT count(*)::int AS count FROM photos WHERE account_id = $1 AND kept AND id <> $2', [accountId, id]);
+    if (kept && count >= maxKept) return 'full';
+    const { rowCount } = await run(`UPDATE photos SET kept = $3 WHERE id = $2 AND account_id = $1 AND sealed AND id IN (SELECT f.id FROM ${sharedPhotos})`, [accountId, id, kept]);
+    return rowCount ? 'ok' : 'gone';
+  });
 }
 
 export async function removePhoto(accountId, id) {
