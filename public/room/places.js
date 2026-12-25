@@ -70,9 +70,9 @@ export const atDesk = spot => spot.startsWith('desk');
 export const TILE = { width: 80, height: 80 };
 export const tiles = {
   here: { pose: 'sit', middle: [0, 1.75, .2] }, rest: { pose: 'rest', middle: [0, 1.75, .45] }, eat: { pose: 'eat', middle: [0, 1.75, .45] },
-  cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop' },
-  sleep: { pose: 'sleep', time: 'evening', middle: [.35, 1.75, 0] }, out: { pose: 'out', middle: [.25, 1.7, -.2], from: DIAGONAL }, read: { pose: 'read' }, drink: { pose: 'drink' },
-  gym: { pose: 'gym', middle: [0, 1.75, 0] }, yoga: { pose: 'yoga', middle: [0, 1.6, 0] },
+  cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop', middle: [0, 1.4, .5] },
+  sleep: { pose: 'sleep', time: 'evening', middle: [.35, 1.75, 0] }, out: { pose: 'out', middle: [.25, 1.7, -.2], from: DIAGONAL }, read: { pose: 'read', middle: [.4, 1.45, 0] }, drink: { pose: 'drink' },
+  gym: { pose: 'gym', middle: [0, 1.75, 0] }, yoga: { pose: 'yoga', middle: [0, 1.6, 0] }, write: { pose: 'focus', middle: [0, 1.4, .5] },
 };
 // The angle that shows the face of whoever is on this spot.
 export const facing = spot => TAU / 4 - spots[spot].turn + (spots[spot].turn ? 2 : -2) * STEP;

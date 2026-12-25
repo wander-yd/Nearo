@@ -27,10 +27,12 @@ export const ownPose = emoji => ownPoses[emoji] ?? 'sit';
 const poses = { here: 'sit', rest: 'rest', eat: 'eat', cook: 'cook', phone: 'phone', laptop: 'laptop', gym: 'gym', yoga: 'yoga', sleep: 'sleep', out: 'out' };
 // Someone in the room, on the page and on the desktop. state: idle, focus, phone (a focus left for the phone)
 // or break. The status counts only while idle.
-export function poseOf(state, status) {
+// act: what they do during a focus (see turns.js).
+const focusPoses = { laptop: 'laptop', read: 'read' };
+export function poseOf(state, status, act) {
   const idle = state === 'idle';
   return {
-    pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? poses.rest : 'sit',
+    pose: idle ? poses[status.kind] ?? ownPose(status.emoji) : state === 'focus' ? focusPoses[act] ?? 'focus' : state === 'phone' ? 'phone' : state === 'break' ? poses.rest : 'sit',
     free: idle && status.kind === 'here',
     mood: idle && status.kind === 'sleep' ? 'sleepy' : undefined,
   };

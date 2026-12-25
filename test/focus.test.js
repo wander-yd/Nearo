@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { cleanRhythm, cleanTurn, fitsHour, noTurn, quiet, restAfter, stateOf, stopAt, turnFor } from '../public/turns.js';
-import { launch, newUser, output, panelStill, roomPath, roomReady, shiftTurn, sleep, startFocus, startServer, toBreak, until } from './helpers.js';
+import { launch, newUser, openPanel, output, panelStill, roomPath, roomReady, shiftTurn, sleep, startFocus, startServer, toBreak, until } from './helpers.js';
 
 const minute = 60_000;
 let server, browser;
@@ -37,7 +37,7 @@ test('following the hour, the break is at the same time for everyone', () => {
 
 test('turns and rhythms from storage or the network are checked', () => {
   const now = Date.now();
-  assert.deepEqual(cleanTurn({ end: now }, now), { end: now, up: 0, rest: 5 * minute, from: 0 }, 'as an older page sends it');
+  assert.deepEqual(cleanTurn({ end: now }, now), { end: now, up: 0, rest: 5 * minute, from: 0, act: 'write' }, 'as an older page sends it');
   assert.equal(cleanTurn({ end: now + 200 * minute }, now), null);
   assert.equal(cleanTurn({ end: 'x' }, now), null);
   assert.equal(cleanTurn({ end: now, rest: 1e12 }, now).rest, 5 * minute);
@@ -174,4 +174,28 @@ test('the server takes 120 minutes and refuses more', async () => {
 
 test('no console errors', () => {
   for (const page of users) assert.deepEqual(page.errors, []);
+});
+
+test('what you do during a focus is picked before it, can change in the middle, and reaches the friend', async () => {
+  const path = roomPath(), a = await enter(path), b = await enter(path);
+  const bubble = (page, emoji) => until(page, 'the bubble ' + emoji, emoji => [...document.querySelectorAll('.bubble-emoji')].some(el => el.textContent === emoji), emoji);
+  await openFocus(a);
+  assert.equal(await a.getAttribute('[data-focus=acts] [data-act=write]', 'aria-pressed'), 'true');
+  await a.click('[data-focus=acts] [data-act=laptop]');
+  await until(a, 'the pictures', () => [...document.querySelectorAll('[data-focus=acts] .tile-picture')].every(tile => tile.querySelector('canvas')), null, 30_000);
+  await a.screenshot({ path: join(output, 'focus-acts-phone.png') });
+  await a.click('[data-focus=go]');
+  await state(a, 'focus');
+  assert.equal((await saved(a)).act, 'laptop');
+  await bubble(b, '💻');
+  await openPanel(a, 'status');
+  assert.equal(await a.isVisible('#status-row'), false, 'a status would not show now');
+  await a.screenshot({ path: join(output, 'focus-acts-change-phone.png') });
+  await a.click('#act-row [data-act=read]');
+  await bubble(b, '📚');
+  assert.equal((await saved(a)).act, 'read');
+  await a.reload();
+  await roomReady(a);
+  await state(a, 'focus');
+  assert.equal((await saved(a)).act, 'read', 'and it stays after a reload');
 });

@@ -372,7 +372,7 @@ test('the clock shows only for a focus and its break, then the status comes back
 
   await startFocus(page);
   await page.waitForSelector('#timer:visible');
-  assert.ok(await page.isHidden('#now'), 'no status button while focusing');
+  assert.equal(await page.textContent('#now-label'), '写字', 'during a focus the button says what you do meanwhile');
   await toBreak(page);
   await until(page, 'break', () => document.getElementById('phase').textContent === '休息中');
   assert.ok(await page.isVisible('#timer') && await page.isVisible('#now'));

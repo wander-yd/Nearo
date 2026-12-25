@@ -1313,6 +1313,8 @@ byId('turn-panel').addEventListener('click', event => {
 });
 showViewSettings();
 
+const actFor = { write: '📖', laptop: '💻', read: '📚' }; // the bubble during a focus
+const actLabels = { write: 'actWrite', laptop: 'statusLaptop', read: 'actRead' };
 const bubbleFor = { focus: '📖', break: '☕', phone: '📱', away: '🚶' };
 
 // Cached up front: these nodes move into the floating window and back.
@@ -1432,20 +1434,21 @@ function updateScene(lampOn) {
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
 // status matters only while idle: a running timer or break shows instead.
-function updateSeat(index, { name, state, status, time = '', later = false }) {
+function updateSeat(index, { name, state, status, act, time = '', later = false }) {
   const { scene, hit, name: nameEl, status: statusEl, left } = seats[index];
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = poseOf(state, status);
+  shown[index] = poseOf(state, status, act);
+  const busy = state === 'focus' ? actFor[act] ?? bubbleFor.focus : bubbleFor[state];
   const drinking = Date.now() < drinksUntil[index];
-  bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: bubbleFor[state], label: t(state), later }
+  bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: busy, label: t(state), later }
     : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.text, later }); // just being here needs no bubble
   const text = (idle ? status.text : t(state)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
   setText(statusEl, text);
   // 💬 stands for no emoji, and just being here has none.
-  showIcon(seats[index].icon, !idle ? bubbleFor[state] : status.kind === 'here' || status.emoji === '💬' ? '' : status.emoji);
+  showIcon(seats[index].icon, !idle ? busy : status.kind === 'here' || status.emoji === '💬' ? '' : status.emoji);
   if (hit.ariaLabel !== name + ' · ' + text) hit.ariaLabel = name + ' · ' + text;
   seats[index].sub.hidden = seats[index].gone.hidden = true;
   seats[index].seat.classList.remove('is-pet');
@@ -1526,19 +1529,19 @@ function render() {
   setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
   more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
-  setText(byId('now-emoji'), mine.emoji);
-  setText(byId('now-label'), mine.kind === 'custom' ? mine.words : mine.text);
+  setText(byId('now-emoji'), state === 'focus' ? actFor[turn.act] : mine.emoji);
+  setText(byId('now-label'), state === 'focus' ? t(actLabels[turn.act]) : mine.kind === 'custom' ? mine.words : mine.text);
   // Only you see how long. Time spent in a focus and its break does not count.
   const since = Math.max(myStatus.since, overAt(turn));
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
-  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, time: myTime });
+  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, act: turn.act, time: myTime });
   syncWakeLock(state === 'focus');
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' && !friend.up ? clock(friend.end - now) : '';
   const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
   const friendText = friendHere
-    ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
+    ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), act: friend.act, time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
   // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
   if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet().animal, style: styleOf(myPet()), asleep: false, plans: '', visiting: friendHere };
@@ -1795,7 +1798,7 @@ function publish() {
 // ---- Your own status. It stays until you change it, also after a reload.
 // custom: the last of your own words and emoji.
 const statusKey = 'body-doubling:status', ownKey = 'body-doubling:own-statuses';
-const statusRow = byId('status-row'), ownRow = byId('own-row'), ownForm = byId('own-form'), ownWords = byId('own-words'), ownFace = byId('own-face');
+const statusRow = byId('status-row'), actRow = byId('act-row'), ownRow = byId('own-row'), ownForm = byId('own-form'), ownWords = byId('own-words'), ownFace = byId('own-face');
 let myStatus = { kind: 'here', since: Date.now(), custom: null };
 try {
   const kept = JSON.parse(localStorage.getItem(statusKey));
@@ -1814,7 +1817,7 @@ function keepOwn(list) {
 }
 
 // ---- Pictures of yourself doing each thing, made from the room in the look you wear.
-const doing = [...Object.keys(statuses), 'read', 'drink'];
+const doing = [...Object.keys(statuses), 'read', 'drink', 'write'];
 let pictureLook = '';
 const pictureOf = {}; // what they do -> the picture, or null where there is none
 function fillTile(tile) {
@@ -1832,7 +1835,7 @@ function drawTiles() {
   room.portraits(doing.map(does => ({ who: { look: worn, does }, done: picture => {
     if (pictureLook !== look) return;
     pictureOf[does] = picture;
-    for (const tile of byId('status-panel').querySelectorAll(`[data-does=${does}]`)) fillTile(tile);
+    for (const tile of stage.querySelectorAll(`[data-does=${does}]`)) fillTile(tile);
   } })));
 }
 function faceFor(tile, emoji) {
@@ -1866,6 +1869,11 @@ function drawOwn() {
   pressStatus(stateOf(turn, Date.now()) === 'idle');
 }
 function pressStatus(idle) {
+  // During a focus the panel offers what you do meanwhile.
+  const focusing = stateOf(turn, Date.now()) === 'focus';
+  byId('status-pick').classList.toggle('focusing', focusing);
+  actRow.hidden = !focusing;
+  for (const button of actRow.children) button.setAttribute('aria-pressed', String(button.dataset.act === turn.act));
   for (const button of byId('status-pick').querySelectorAll('[data-status]')) {
     const pressed = idle && button.dataset.status === myStatus.kind && (myStatus.kind !== 'custom' || same(own[button.dataset.own], myStatus.custom));
     if (button.getAttribute('aria-pressed') !== String(pressed)) {
@@ -1927,6 +1935,15 @@ function pickStatus(kind, custom = myStatus.custom) {
 statusRow.addEventListener('click', event => {
   const kind = event.target.closest('button')?.dataset.status;
   if (kind) pickStatus(kind);
+});
+actRow.addEventListener('click', event => {
+  const act = event.target.closest('button')?.dataset.act;
+  if (!act || stateOf(turn, Date.now()) !== 'focus') return;
+  focusPanel.setAct(act);
+  turn = { ...turn, act };
+  choseAt = Date.now();
+  publish();
+  render();
 });
 ownRow.addEventListener('click', event => {
   const button = event.target.closest('button');
@@ -2236,20 +2253,20 @@ function setTurn(next, goOn = false, noted = false) {
 }
 function begin(rhythm, onHour) {
   noteDay();
-  setTurn(turnFor(rhythm, Date.now(), onHour), Boolean(focusPanel.again()), true);
+  setTurn({ ...turnFor(rhythm, Date.now(), onHour), act: focusPanel.act() }, Boolean(focusPanel.again()), true);
   closeSheet();
   if (isPhone) showNotice('hint');
 }
 function joinFriend() {
   if (!friend || friend.up || friend.end <= Date.now()) return;
-  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest, from: friend.from ?? 0 });
+  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest, from: friend.from ?? 0, act: focusPanel.act() });
   closeSheet();
 }
 // Called while a break runs out by itself: publish() here, render() is under way.
 function nextRound() {
   const round = again && focusPanel.again();
   if (!round) return;
-  turn = turnFor(round[0], Date.now(), round[1]);
+  turn = { ...turnFor(round[0], Date.now(), round[1]), act: focusPanel.act() };
   choseAt = Date.now();
   publish();
 }
@@ -2542,6 +2559,7 @@ function showSheet(name, from) {
   if (openSheet === lookPanel) dress(true, from?.dataset.side);
   if (openSheet === dayPanel) dayWheel.draw();
   if (openSheet.id === 'status-panel') openStatus();
+  if (openSheet.id === 'focus-panel') drawTiles();
   if (name === 'album') {
     showAlbum();
     photos.fillGrid();

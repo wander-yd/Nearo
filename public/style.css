@@ -94,7 +94,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #start { flex: none; width: 52px; min-height: 52px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
 #start .i { fill: currentColor; }
 #stage:not([data-state=focus]) .stop, #stage:not([data-state=break]) .skip, :is([data-state=focus], [data-state=break]) .play { display: none; }
-[data-state=focus] #now { display: none; }
+.mini [data-state=focus] #now { display: none; }
 .clock { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding-inline: 8px; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .awake .clock:not(:has(#timer:not([hidden]))) { padding: 0; }
 /* Beside the time: a cup during a break, a link while you two focus together. */
@@ -298,6 +298,8 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .tiles .rhythm > span:last-child { align-self: stretch; display: grid; place-items: center; background: #5d4d40; font-size: .9rem; }
 .tiles .rhythm[aria-pressed=true]:not(:focus-visible) { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .sheet .tiles .rhythm-new { grid-template-rows: 1fr; background: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
+.tiles.few[data-focus=acts] { margin-bottom: 14px; }
+.focusing > :is(.sound-tabs, #status-row, #own-row) { display: none; }
 .focus-switches { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
 .sheet .focus-switches button { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 50px; padding: 8px 10px; border-radius: 16px; font-size: .9rem; font-weight: 700; text-align: start; white-space: nowrap; }
 .focus-switches button:disabled { opacity: .7; cursor: default; }

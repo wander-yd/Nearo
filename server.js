@@ -74,6 +74,7 @@ const sources = Object.entries({
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
+  ...Object.fromEntries(['buzz', 'short', 'long', 'messy'].map(hair => ['/room/pictures/tiles-' + hair + '.webp', ['room/pictures/tiles-' + hair + '.webp', 'image/webp']])),
   // Lets the Android app open Nearo links tapped in other apps.
   '/.well-known/assetlinks.json': ['assetlinks.json', 'application/json'],
   // The Android app itself, and the version it compares itself with.
@@ -115,7 +116,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
-const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0 });
+const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0, act: person.act ?? 'write' });
 const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -940,6 +941,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     if (small) {
       // A program from before the rhythms sends only the end, which may be of a turn that it did not start.
       if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
+      if (message.act === undefined) turn.act = turnOf(person).act; // nor does it know what you do meanwhile
       Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
       person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
       if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(person.saved ?? look) });
