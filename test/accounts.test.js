@@ -386,3 +386,47 @@ test('the look chosen last is what every device and the friend show', { skip }, 
     for (const ws of sockets) ws.close();
   }
 });
+
+test('liked songs, stations and the last song are the same on all devices, what plays is not', { skip }, async () => {
+  const phone = await device(), laptop = await device();
+  const path = roomPath(), kept = page => page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:sounds')));
+  // As after some listening; more is changed while the page is closed.
+  const listened = async (context, change) => {
+    const page = await open(context, path);
+    await roomReady(page);
+    await page.evaluate(change => localStorage.setItem('body-doubling:sounds', JSON.stringify({ ...JSON.parse(localStorage.getItem('body-doubling:sounds') ?? '{}'), ...change })), change);
+    await page.reload();
+    await roomReady(page);
+    return page;
+  };
+  const a = await listened(phone, { liked: ['11', '12'], never: ['13'], stations: ['metal', 'find-cats'], song: 'jam:metal/11', songAt: Date.now() - 60_000 });
+  await until(a, 'the account to know', () => JSON.parse(localStorage.getItem('body-doubling:taste') ?? '{}').liked?.length === 2);
+  await link(phone, laptop);
+  const b = await open(laptop, path);
+  await roomReady(b);
+  const has = (page, liked, song) => until(page, 'liked ' + liked, ([liked, song]) => { const now = JSON.parse(localStorage.getItem('body-doubling:sounds') ?? '{}'); return now.liked?.join() === liked && now.song === song; }, [liked, song]);
+  await has(b, '11,12', 'jam:metal/11');
+  assert.deepEqual((await kept(b)).stations, ['metal', 'find-cats'], 'a new device brings no stations of its own');
+  assert.equal(await b.evaluate(() => sessionStorage.getItem('body-doubling:sounds-playing') || ''), '', 'and it stays silent');
+  await b.close();
+  // Both change something without knowing of each other.
+  const away = await laptop.newPage();
+  await away.route('**/api/**', route => route.abort());
+  await away.goto(server.url + '/sounds/credits.txt');
+  await away.evaluate(() => { const now = JSON.parse(localStorage.getItem('body-doubling:sounds')); localStorage.setItem('body-doubling:sounds', JSON.stringify({ ...now, liked: ['21', '11'], song: 'own:secret', songAt: Date.now() })); });
+  await away.close();
+  const again = await listened(phone, { liked: ['31', '11', '12'], song: 'song-chill', songAt: Date.now() - 1000 });
+  await until(again, 'the account to know', () => JSON.parse(localStorage.getItem('body-doubling:taste')).liked.includes('31'));
+  const c = await open(laptop, path);
+  await roomReady(c);
+  await until(c, 'both changes', () => JSON.parse(localStorage.getItem('body-doubling:sounds')).liked.join() === '21,31,11');
+  assert.equal((await kept(c)).song, 'own:secret', 'the later one stays');
+  await until(c, 'the account to know', () => JSON.parse(localStorage.getItem('body-doubling:taste')).liked.includes('21'));
+  await c.close();
+  await again.reload(); // the other device had taken its place
+  await has(again, '21,31,11', 'song-chill');
+  const token = await again.evaluate(() => localStorage.getItem('body-doubling:token'));
+  const saved = JSON.stringify((await (await fetch(server.url + '/api/me', { headers: { Authorization: 'Bearer ' + token } })).json()).music);
+  assert.ok(!saved.includes('secret'), 'your own files are not told');
+  for (const page of [a, again, c]) assert.deepEqual(page.errors, []);
+});

@@ -55,7 +55,7 @@ test('every sound has a file, and every name a text', async () => {
 });
 
 test('damaged or old choices never break the page', () => {
-  const fresh = { volume: { music: .7, room: .7 }, alerts: true, chosen: false, actions: false, song: null, order: 'all', calm: { on: [], level: {}, file: {} }, focus: null,
+  const fresh = { volume: { music: .7, room: .7 }, alerts: true, chosen: false, actions: false, song: null, songAt: 0, order: 'all', calm: { on: [], level: {}, file: {} }, focus: null,
     radios: [], liked: [], never: [], stations: ['lofi', 'chillhop', 'jazz', 'piano', 'rock', 'metal'], breaks: false, small: false, every: 14, stop: 1 };
   for (const kept of [null, 'x', 7, [], { volume: 'loud', song: 'gone', calm: 3, focus: 'x' }]) {
     const { mixes, ...rest } = cleanSounds(kept);

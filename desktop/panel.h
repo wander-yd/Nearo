@@ -11,9 +11,10 @@ static ULONGLONG panelClosed = 0;
 static POINT panelAt;             // its left and lower edge: it stays where it opened, so a slider never runs away from the mouse
 static LONG panelTop;             // as high as it may reach
 static ComPtr<IWICBitmap> lookPictures[3];
-static float panelHeight() { return panelMore ? 388.f + (restSmall ? 38 : 0) : playing == NO_MUSIC ? 352.f : 412.f; }
+static float panelHeight() { return panelMore ? 426.f + (restSmall ? 38 : 0) : 432.f + (songNow.empty() ? 0 : 16) + (playing == NO_MUSIC ? 0 : 60); }
 
-enum { SIZE_BAR = 90, OPACITY_BAR, MORE, BACK, SONG_BACK, SONG_PLAY, SONG_NEXT, LESS_MUSIC, MORE_MUSIC };
+enum { SIZE_BAR = 90, OPACITY_BAR, MORE, BACK, SONG_BACK, SONG_PLAY, SONG_NEXT, LESS_MUSIC, MORE_MUSIC, MUSIC_BAR, AROUND_BAR, MUSIC_ON, AROUND_ON };
+static bool isBar(int id) { return id == SIZE_BAR || id == OPACITY_BAR || id == MUSIC_BAR || id == AROUND_BAR; }
 static const float PANEL_W = 284, BAR_FROM = 46, BAR_TO = 218;
 
 // Lines on a grid of 24 by 24: "x y x y|x y x y"
@@ -24,11 +25,14 @@ static const char
   *ICON_LOCK = "9 3 15 3|10 3 10 9 7 13 17 13 14 9 14 3|12 13 12 21",
   *ICON_THROUGH = "5 4 5.9 6.2|7 9.1 7.9 11.4|9 14.3 9.9 16.5|11 16.6 11.8 14.3|13.6 12.1 15.9 11.3|17.2 10.1 15 9|12.3 7.6 10.1 6.6|7.3 5.2 5.2 4.1|15 15 19 19",
   *ICON_FULL = "4 9 4 4 9 4|20 9 20 4 15 4|4 15 4 20 9 20|20 15 20 20 15 20",
+  *ICON_FRONT = "4 9 4 20 15 20 15 16|9 4 20 4 20 15 9 15 9 4",
   *ICON_CORNER = "5 5 17 17|17 9 17 17 9 17",
   *ICON_USE = "5 20 5 13|12 20 12 5|19 20 19 10",
   *ICON_START = "12 3 12 11|7.5 6 5.5 8.5 5 12 6.5 16 9.5 18.5 12 19 14.5 18.5 17.5 16 19 12 18.5 8.5 16.5 6",
   *ICON_TILT = "4 20 20 20|4 20 17 7|12 7 17 7 17 12|11 20 10.6 17.6 9.4 15",
+  *ICON_APP = "4 5 20 5 20 19 4 19 4 5|10 9 15 12 10 15 10 9",
   *ICON_NOTE = "9 18 9 5 19 3 19 16|9 18 8 20 6 20.5 4 19.5 4 17.5 6 16 9 16.5|19 16 18 18 16 18.5 14 17.5 14 15.5 16 14 19 14.5",
+  *ICON_RAIN = "7 15 4.5 13.8 3.5 11.5 4.5 9.2 7 8 8.5 5 11.5 3.5 14.8 4.3 16.8 7.3 19.5 8.3 20.5 11 19.6 13.6 17 15|8 17.5 7 20.5|12 17.5 11 20.5|16 17.5 15 20.5",
   *ICON_CUP = "5 9 17 9 17 15 15 19 7 19 5 15 5 9|17 11 20 11 20 15 17 15|9 3 9 6|13 3 13 6",
   *ICON_PAUSES = "4 8 4 16|8 5 8 19|12 9 12 15|16 12 16 12.1|20 5 20 19",
   *ICON_SIGN = "14 4 19 4 19 20 14 20|4 12 14 12|10 8 14 12 10 16",
@@ -105,6 +109,7 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     auto line = [&] { pen.box(D2D1::RectF(P + 4, y + 4, W - P - 4, y + 5), 0, LIGHT, .15f); y += 10; };
     row(BACK, ICON_BACK, L"更多");
     line();
+    row(FRONT, ICON_FRONT, L"一直在最上面", front);
     row(HIDE_FULL, ICON_FULL, L"全螢幕時藏起來", hideFull);
     row(STARTUP, ICON_START, L"開機時打開", startsWithWindows());
     row(REST_BREAKS, ICON_CUP, L"休息時音樂停", restBreaks);
@@ -145,14 +150,22 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     }
     pen.text(names[i], D2D1::RectF(x, 75, x + third, 95), 13, LIGHT, true);
   }
-  auto slider = [&](int id, const char *lines, int value, int from, int to, float y) {
-    place_(id, D2D1::RectF(P, y, W - P, y + 40));
+  auto playMark = [&](float m, float c, bool plays, UINT32 rgb) { // in a square of 32 around m, c
+    if (plays) { pen.box(D2D1::RectF(m - 6, c - 6, m - 2, c + 6), 1, rgb); pen.box(D2D1::RectF(m + 2, c - 6, m + 6, c + 6), 1, rgb); }
+    else pen.shape({ { m - 4, c - 7 }, { m + 7, c }, { m - 4, c + 7 } }, rgb);
+  };
+  auto slider = [&](int id, const char *lines, int value, int from, int to, float y, int button = 0, bool plays = false) {
+    place_(id, D2D1::RectF(P, y, button ? BAR_TO + 8 : W - P, y + 40));
     icon(pen, lines, P + 2, y + 9, LIGHT);
     float at = BAR_FROM + (BAR_TO - BAR_FROM) * std::clamp((value - from) / float(to - from), 0.f, 1.f), middle = y + 20, knob = under == id || sliding == id ? 10.f : 9.f;
     pen.box(D2D1::RectF(BAR_FROM, middle - 3, BAR_TO, middle + 3), 3, LIGHT, .23f);
     pen.box(D2D1::RectF(BAR_FROM, middle - 3, at, middle + 3), 3, WARM);
     pen.box(D2D1::RectF(at - knob, middle - knob, at + knob, middle + knob), knob, LIGHT);
-    pen.text(std::to_wstring(value) + L"%", D2D1::RectF(BAR_TO + 14, y, W - 6, y + 40), 14, LIGHT);
+    if (!button) return pen.text(std::to_wstring(value) + L"%", D2D1::RectF(BAR_TO + 14, y, W - 6, y + 40), 14, LIGHT);
+    D2D1_RECT_F on = D2D1::RectF(W - P - 32, y + 4, W - P, y + 36);
+    place_(button, on);
+    pen.box(on, 9, plays ? WARM : LIGHT, plays ? 1 : under == button ? .22f : .13f);
+    playMark(W - P - 16, y + 20, plays, plays ? DARK : LIGHT);
   };
   slider(SIZE_BAR, ICON_SIZE, size, 50, 300, 104);
   slider(OPACITY_BAR, ICON_OPACITY, opacity, 20, 100, 144);
@@ -174,20 +187,25 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     icon(pen, lines, x + third / 2 - 11, 237, on ? DARK : LIGHT);
     pen.text(name, D2D1::RectF(x, 262, x + third, 282), 13, on ? DARK : LIGHT, true);
   };
+  // Nearo's own music and surroundings
+  slider(MUSIC_BAR, ICON_NOTE, soundVolume[MUSIC], 0, 100, 294, MUSIC_ON, soundOn[MUSIC] && !soundRests[MUSIC]);
+  const float named = songNow.empty() ? 0.f : 16.f;
+  if (named) pen.text(songNow, D2D1::RectF(BAR_FROM, 328, W - P - 36, 346), 12, LIGHT, false, false, .65f);
+  slider(AROUND_BAR, ICON_RAIN, soundVolume[AROUND], 0, 100, 334 + named, AROUND_ON, soundOn[AROUND] && !soundRests[AROUND]);
   if (playing != NO_MUSIC) { // the song, and the buttons of a keyboard
-    icon(pen, ICON_NOTE, P + 2, 306, LIGHT);
+    const float y = 376 + named;
+    icon(pen, ICON_APP, P + 2, y + 10, LIGHT);
     const float to = W - P - 108;
-    pen.text(songTitle.empty() ? L"音樂" : songTitle, songArtist.empty() ? D2D1::RectF(P + 32, 296, to, 340) : D2D1::RectF(P + 32, 298, to, 319), 13, LIGHT);
-    pen.text(songArtist, D2D1::RectF(P + 32, 318, to, 337), 12, LIGHT, false, false, .65f);
+    pen.text(songTitle.empty() ? L"音樂" : songTitle, songArtist.empty() ? D2D1::RectF(P + 32, y, to, y + 44) : D2D1::RectF(P + 32, y + 2, to, y + 23), 13, LIGHT);
+    pen.text(songArtist, D2D1::RectF(P + 32, y + 22, to, y + 41), 12, LIGHT, false, false, .65f);
     for (int i = 0; i < 3; i++) {
       int id = SONG_BACK + i;
-      float x = W - P - 104 + i * 36.f, m = x + 16, c = 318;
-      D2D1_RECT_F at = D2D1::RectF(x, 302, x + 32, 334);
+      float x = W - P - 104 + i * 36.f, m = x + 16, c = y + 22;
+      D2D1_RECT_F at = D2D1::RectF(x, y + 6, x + 32, y + 38);
       place_(id, at);
       pen.box(at, 9, i == 1 ? WARM : LIGHT, i == 1 ? 1 : under == id ? .22f : .13f);
       UINT32 rgb = i == 1 ? DARK : LIGHT;
-      if (i == 1 && playing == PLAYING) { pen.box(D2D1::RectF(m - 6, c - 6, m - 2, c + 6), 1, rgb); pen.box(D2D1::RectF(m + 2, c - 6, m + 6, c + 6), 1, rgb); }
-      else if (i == 1) pen.shape({ { m - 4, c - 7 }, { m + 7, c }, { m - 4, c + 7 } }, rgb);
+      if (i == 1) playMark(m, c, playing == PLAYING, rgb);
       else { float d = i ? 1.f : -1.f; pen.shape({ { m - 5 * d, c - 6 }, { m + 3 * d, c }, { m - 5 * d, c + 6 } }, rgb); pen.box(D2D1::RectF(m + 4 * d - 1, c - 6, m + 4 * d + 1, c + 6), 0, rgb); }
     }
   }
@@ -251,17 +269,20 @@ static void openPanel(bool fromClock) {
 }
 
 static void slideTo(int id, int value) {
+  if (id == MUSIC_BAR || id == AROUND_BAR) { soundVolume[id - MUSIC_BAR] = std::clamp(value, 0, 100); return drawPanel(); }
   value = (int)std::lround(value / 5.0) * 5;
   if (id == SIZE_BAR ? value == size : value == opacity) return;
   if (id == SIZE_BAR) setSize(std::clamp(value, 50, 300)); else setOpacity(value);
 }
 static void slideAt(LPARAM l) {
   float part = std::clamp((GET_X_LPARAM(l) / cardScale() - BAR_FROM) / (BAR_TO - BAR_FROM), 0.f, 1.f);
+  if (sliding == MUSIC_BAR || sliding == AROUND_BAR) return slideTo(sliding, (int)std::lround(part * 100));
   slideTo(sliding, sliding == SIZE_BAR ? (int)std::lround(50 + part * 250) : (int)std::lround(20 + part * 80));
 }
 static void pressPanel(int id) {
-  if (id == SIZE_BAR || id == OPACITY_BAR) return;
+  if (isBar(id)) return;
   if (id == MORE || id == BACK) { panelMore = id == MORE; under = marked = 0; }
+  else if (id == MUSIC_ON || id == AROUND_ON) pressSound(id - MUSIC_ON);
   else if (id >= SONG_BACK && id <= SONG_NEXT) { if (id == SONG_PLAY) restPaused = false; pressMedia(id == SONG_BACK ? MEDIA_BACK : id == SONG_NEXT ? MEDIA_NEXT : MEDIA_TOGGLE); }
   else if (id == LESS_MUSIC || id == MORE_MUSIC) { restEvery = std::clamp(restEvery + (id == MORE_MUSIC ? 1 : -1), 5, 60); keep(L"every", restEvery); }
   else if (id == USE || id == SIGN || id == OPEN_SITE || id == QUIT) { closePanel(); return choose(id); }
@@ -274,7 +295,7 @@ static LRESULT CALLBACK handlePanel(HWND hwnd, UINT message, WPARAM w, LPARAM l)
     case WM_SETCURSOR: SetCursor(LoadCursorW(nullptr, under ? IDC_HAND : IDC_ARROW)); return TRUE;
     case WM_LBUTTONDOWN: {
       int id = buttonAt(l);
-      if (id == SIZE_BAR || id == OPACITY_BAR) { sliding = id; SetCapture(hwnd); slideAt(l); }
+      if (isBar(id)) { sliding = id; SetCapture(hwnd); slideAt(l); }
       return 0;
     }
     case WM_MOUSEMOVE: {
@@ -290,13 +311,14 @@ static LRESULT CALLBACK handlePanel(HWND hwnd, UINT message, WPARAM w, LPARAM l)
       if (sliding) ReleaseCapture();
       else if (int id = buttonAt(l)) pressPanel(id);
       return 0;
-    case WM_CAPTURECHANGED: if (sliding) { sliding = 0; keep(L"size", size); keep(L"opacity", opacity); drawPanel(); } return 0;
+    case WM_CAPTURECHANGED: if (sliding) { sliding = 0; keep(L"size", size); keep(L"opacity", opacity); keep(L"music", soundVolume[MUSIC]); keep(L"around", soundVolume[AROUND]); drawPanel(); } return 0;
     case WM_KEYDOWN: {
       if (w == VK_ESCAPE) { if (panelMore) pressPanel(BACK); else closePanel(); return 0; }
       int at = -1, count = (int)buttons.size(), step = w == VK_LEFT ? -1 : w == VK_RIGHT ? 1 : 0;
       for (int i = 0; i < count; i++) if (buttons[i].id == marked) at = i;
       if (step && marked == SIZE_BAR) slideTo(marked, size + step * 5);
       else if (step && marked == OPACITY_BAR) slideTo(marked, opacity + step * 5);
+      else if (step && isBar(marked)) { slideTo(marked, soundVolume[marked - MUSIC_BAR] + step * 5); keep(marked == MUSIC_BAR ? L"music" : L"around", soundVolume[marked - MUSIC_BAR]); }
       else if ((w == VK_RETURN || w == VK_SPACE) && marked) pressPanel(marked);
       else if (w == VK_TAB || step || w == VK_UP || w == VK_DOWN) {
         bool back = w == VK_LEFT || w == VK_UP || (w == VK_TAB && GetKeyState(VK_SHIFT) < 0);

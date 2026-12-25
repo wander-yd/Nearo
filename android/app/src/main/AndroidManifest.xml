@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <!-- The end of a focus timer has to ring on time, also on a locked phone. -->
@@ -11,6 +11,13 @@
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <!-- Only for a room that stays on the home screen (Home.java): someone has to allow it in Android's settings. -->
+  <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+  <queries>
+    <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
+  </queries>
+  <!-- Nearo's own music goes on behind other apps (Playing.java). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
   <application
     android:label="Nearo"
@@ -42,6 +49,7 @@
     <receiver android:name=".TimerEnd" android:exported="false" />
     <receiver android:name=".Rests" android:exported="false" />
     <receiver android:name=".Update" android:exported="false" />
+    <service android:name=".Playing" android:exported="false" android:foregroundServiceType="mediaPlayback" />
     <!-- In a process of its own: its web view then costs nothing while it is off, and can fail without taking Nearo down. -->
     <service android:name=".FloatService" android:process=":float" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Shows the room in a small window over other apps" />

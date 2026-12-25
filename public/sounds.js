@@ -2,7 +2,7 @@
 // choices stay in this browser, and only the alerts are on until someone turns them off.
 const key = 'body-doubling:sounds', playingKey = 'body-doubling:sounds-playing', pairKey = 'body-doubling:sounds-together', placeKey = 'body-doubling:sounds-place';
 
-const firstStations = ['lofi', 'chillhop', 'jazz', 'piano', 'rock', 'metal'], mostStations = 10;
+export const firstStations = ['lofi', 'chillhop', 'jazz', 'piano', 'rock', 'metal'], mostStations = 10;
 
 // Seconds of the repeating part. A loop's file has .3 s to spare at both ends,
 // because MP3 adds a little silence there.
@@ -18,6 +18,7 @@ const SPARE = .3;
 const repeats = { 'kit-writing-pencil-write': [4, 1.5], 'kit-keyboard-typing-steady-long': [3, 3.3], 'steps-soft': [2, 2.48] };
 
 // What can sound in the background: the files to choose from, the first is the usual one.
+import { cleanTaste, travels } from './taste.js';
 import { createTunes, isList, isRadio, isTune, numberOf, styleOf } from './tunes.js';
 export const kinds = {
   fire: ['fire-soft', 'fire-low'], rain: ['rain-soft'], heavy: ['ear-rain-heavy'], storm: ['ear-storm'],
@@ -87,10 +88,23 @@ export function cleanSounds(kept) {
     ...Object.fromEntries(['liked', 'never'].map(name => [name, (Array.isArray(kept?.[name]) ? kept[name] : []).filter(id => /^\d{1,12}$/.test(id)).slice(0, 500)])), // songs from Jamendo, by number
     actions: kept?.actions === true,
     song: songs.includes(kept?.song) || isOwn(kept?.song) || isTune(kept?.song) || isRadio(kept?.song) || kept?.song === 'phone' ? kept.song : null,
+    songAt: Number.isSafeInteger(kept?.songAt) && kept.songAt > 0 ? kept.songAt : 0, // when it was chosen, or came by itself
     order: orders.includes(kept?.order) ? kept.order : 'all',
     mixes: (Array.isArray(kept?.mixes) ? kept.mixes : starters).map(cleanMix).filter(mix => mix?.on.length).slice(0, MOST_MIXES),
     calm: cleanMix(kept?.calm) ?? { on: [], level: {}, file: {} },
     focus: cleanMix(kept?.focus), // null: the same as calm, until something is changed during a focus
+  };
+}
+
+// What a page hands to the desktop program on the same computer: what to play, and what plays in the page now.
+// The program doesn't know the files, so each comes with its times. A song from your own files stays here.
+export function cleanHanded(from) {
+  const files = Object.values(kinds).flat(), song = songs.includes(from?.music) || isTune(from?.music) || isRadio(from?.music) ? from.music : null;
+  const room = Array.isArray(from?.room) ? from.room.filter(one => files.includes(one?.file) && typeof one.level === 'number' && one.level >= 0 && one.level <= 1.5).slice(0, files.length) : [];
+  return {
+    music: song && { song, loop: loops[song] ?? 0 },
+    room: room.map(({ file, level }) => ({ song: file, level, loop: loops[file] ?? 0, gap: loops[file] ? 0 : file === kinds.cat[0] ? .4 : 2.5 })),
+    playing: Object.fromEntries(parts.map(part => [part, from?.playing?.[part] === true])),
   };
 }
 
@@ -114,12 +128,13 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   let pair = null;
   try { pair = JSON.parse(sessionStorage.getItem(pairKey)); } catch {}
   let two = false, apart = 0; // whether the other one hears the same now
-  const canShare = song => songs.includes(song) || isTune(song);
   let through = 0; // the break that someone wanted music in
   let hush = 0, hushed = null; // until when the music is silent for a break, and which part is: 'music', or 'room' without any
   const paused = new Map(); // where a song of Nearo's stopped for a break
   const place = song => Math.max(0, clock() - pair.at) / 1000 % (loops[song] ?? Infinity);
+  let was = set.song;
   const keep = () => {
+    if (set.song !== was) { was = set.song; set.songAt = Math.round(clock()); }
     try {
       if (pair) sessionStorage.setItem(pairKey, JSON.stringify(pair));
       else sessionStorage.removeItem(pairKey);
@@ -404,7 +419,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     if (pair && playing.music && set.song === pair.song && !beds.has('song')) catchUp();
     // Whoever shows what they hear goes on showing it with the next song they pick.
     if (pair && (!playing.music || set.song !== pair.song)) {
-      pair = playing.music && canShare(set.song) ? { song: set.song, at: Math.round(clock()) } : null;
+      pair = playing.music && travels(set.song) ? { song: set.song, at: Math.round(clock()) } : null;
       keep();
     }
     hushed = !hush ? null : playing.music && set.song ? 'music' : 'room';
@@ -422,9 +437,26 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       if (!bed) lay(name, file, level);
       else if (bed.level !== level) { bed.level = level; bed.sound.level(level); }
     }
+    tellPhone();
     changed();
   }
   const update = () => { keep(); sync(); };
+
+  // The phone's app keeps what plays here going behind other apps, with buttons of its own.
+  let last = null; // what they paused, or what played last
+  function tellPhone() {
+    const music = playing.music && Boolean(set.song) && set.song !== 'phone', room = playing.room && mix().on.length > 0;
+    if (music || room) last = { music, room };
+    const waits = last?.music && set.song && set.song !== 'phone' || last?.room && mix().on.length > 0;
+    phone?.mine(music ? 'music' : room ? 'room' : waits ? 'paused' : 'off', button => {
+      if (button === 'next' || button === 'previous') {
+        if (!set.song || set.song === 'phone') return;
+        set.song = after(set.song, button === 'next' ? 1 : -1);
+        playing.music = Boolean(set.song);
+      } else for (const part of parts) if (last?.[part] && !(part === 'music' && set.song === 'phone')) playing[part] = button === 'play';
+      update();
+    });
+  }
 
   // Any tap lets the browser play what is waiting.
   for (const event of ['pointerup', 'keydown']) document.addEventListener(event, () => {
@@ -435,6 +467,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     if (!document.hidden && live.size) context.suspend().then(() => context.resume()).catch(() => {});
   });
   if (playing.music || playing.room) sync();
+  else tellPhone();
   // What the phone says. Nearo's own sounds count as playing there, so then only silence tells something;
   // and while the music rests it is quiet, but not stopped.
   phone?.listen(on => {
@@ -453,10 +486,18 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   return {
     // What the panel shows.
     state: () => ({
-      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, stations: set.stations, radios: set.radios, liked: set.liked, never: set.never, order: set.order, together: pair && { ...pair }, two: Boolean(pair) && two, canShare: playing.music && canShare(set.song), volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
+      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, stations: set.stations, radios: set.radios, liked: set.liked, never: set.never, order: set.order, together: pair && { ...pair }, two: Boolean(pair) && two, canShare: playing.music && travels(set.song), volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
       mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
+    // For the desktop program, see cleanHanded.
+    hand: () => ({ music: set.song, room: mix().on.map(kind => ({ file: fileOf(kind), level: levelOf(kind) * 1.4 })), playing: { music: playing.music && set.song !== 'phone', room: playing.room } }),
+    // The desktop program plays this part now, so it stops here.
+    took(part) {
+      if (!parts.includes(part) || !playing[part] || part === 'music' && set.song === 'phone') return;
+      playing[part] = false;
+      update();
+    },
     toggle(kind) {
       const bed = ownMix(), on = bed.on.includes(kind);
       bed.on = on ? bed.on.filter(name => name !== kind) : [...bed.on, kind];
@@ -563,6 +604,15 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       set.song = song;
       playing.music = true;
       update();
+    },
+    // What your other devices share with this one, see taste.js.
+    taste: () => cleanTaste({ liked: set.liked, never: set.never, stations: set.stations, song: set.song, at: set.songAt }, Infinity),
+    // Nothing starts to play, and a song that plays stays.
+    takeTaste({ liked, never, stations, song, at }) {
+      Object.assign(set, { liked, never, stations });
+      if (song && at > set.songAt && !playing.music) { set.song = was = song; set.songAt = at; }
+      keep();
+      changed();
     },
     // Whether the other one hears the same. Their next song begins a moment before or after yours, so it takes a while to count as apart.
     both(same) {

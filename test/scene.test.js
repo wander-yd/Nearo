@@ -2,13 +2,19 @@
 // Screenshots go to test-output/ for a person to look at; they are not compared.
 // npm test runs this file by itself after the others: drawing 3D without a graphics chip
 // keeps every processor core busy, and next to other browsers it runs out of time.
-import { after, afterEach, before, test } from 'node:test';
+// GitHub shares the tests out over several computers: SCENE_SHARE=2/4 runs every fourth one, from the second on.
+import { after, afterEach, before, test as nodeTest } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
-import { closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startFocus, startServer, until } from './helpers.js';
+import { groupOf, closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startFocus, startServer, until } from './helpers.js';
+
+const [share, shares] = (process.env.SCENE_SHARE || '1/1').split('/').map(Number);
+assert.ok(share >= 1 && share <= shares, 'SCENE_SHARE is like 2/4');
+let counted = 0;
+const test = (...test) => { if (counted++ % shares === share - 1) nodeTest(...test); };
 
 let server, plain, withGl;
 
@@ -119,6 +125,21 @@ const parts = {
       view.setLight(time, true); view.setWeather(weather); view.breathe(beat); seen[[time, weather, beat].join(' ')] = shot();
     }
   },
+  'the yard': async (add, view, shot, seen) => {
+    const { presets } = await import('/looks.js');
+    const { objectCount } = await import('/room/shapes.js'), cabin = objectCount();
+    await view.showYard(true); seen.yard = shot();
+    if (objectCount() > cabin) throw new Error('the yard needs more numbers than the cabin');
+    for (const weather of ['rain', 'snow']) {
+      view.setWeather(weather); view.breathe(2); seen['only ' + weather] = shot();
+      for (const pose of ['sit', 'focus', 'cook', 'out']) add('umbrella ' + weather + pose, { look: presets.black, pose }); // dry
+      view.showUmbrella(0, false); view.showUmbrella(1, false); add('umbrella away ' + weather, { look: presets.black, pose: 'sit' }); view.showUmbrella(0, true); view.showUmbrella(1, true);
+      add('an animal in ' + weather, { cat: 'cat' });
+    }
+    view.seat(0, null); view.seat(1, null); view.setWeather('clear');
+    await view.showYard(false); view.breathe(1);
+    if (shot() !== seen.empty) seen['the cabin again'] = seen.empty; // fails below: it should look as at first
+  },
 };
 // Every hair with every height of fringe and face, in three parts because there are so many.
 for (const third of [0, 1, 2]) parts[`every fringe and face, ${third + 1} of 3`] = `async add => {
@@ -175,7 +196,7 @@ test('seen straight on, the room has clean sides', { timeout: 60_000 }, async ()
 });
 
 test('two people never share a spot', () => {
-  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out', 'gym', 'yoga'];
+  const poses = ['sit', 'focus', 'rest', 'eat', 'cook', 'phone', 'laptop', 'sleep', 'out', 'gym', 'yoga', 'walk'];
   for (const a of poses) for (const b of poses) assert.notEqual(spotFor(0, { pose: a }), spotFor(1, { pose: b }), a + ' and ' + b);
 });
 
@@ -209,6 +230,50 @@ test('the live room turns, comes closer, and rests in power saving', { timeout: 
   assert.deepEqual(page.errors, []);
 });
 
+test('dragging up and down looks from another height, and it is kept', { timeout: 120_000 }, async () => {
+  const page = await open(withGl, 'live');
+  await openPanel(page, 'graphics');
+  await page.click('[data-preset=saving]');
+  await closePanel(page);
+  await sleep(1500);
+  await awayFromClock();
+  const pull = async (dx, dy) => {
+    const box = await page.locator('#scene').boundingBox(), x = box.x + box.width / 2, y = box.y + 60;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await sleep(120);
+    await page.mouse.up();
+    await sleep(1500);
+  };
+  const lift = () => page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:view')).lift);
+  const usual = await look(page);
+  await pull(8, 50);
+  assert.equal(await lift(), 10, 'pulled down: from higher up, in steps of 5 degrees');
+  assert.notEqual(await look(page), usual);
+  await pull(0, 200);
+  assert.equal(await lift(), 15, 'no higher than this');
+  await pull(90, 10);
+  assert.equal(await lift(), 15, 'turning does not change the height');
+  await pull(-90, 0);
+  await openPanel(page, 'turn');
+  assert.equal(await page.getAttribute('[data-lift="15"]', 'aria-pressed'), 'true');
+  await page.screenshot({ path: join(output, 'room-lift-panel.png') });
+  await page.click('[data-lift="0"]');
+  await closePanel(page);
+  await sleep(1500);
+  assert.equal(await lift(), 0, 'back at the usual height');
+  await openPanel(page, 'turn');
+  await page.click('[data-turn=four]');
+  await closePanel(page);
+  await pull(0, -60);
+  assert.equal(await lift(), -15, 'in four directions a swipe goes to the next height');
+  await page.reload();
+  await until(page, 'the height kept', () => document.querySelector('[data-lift="-15"]').getAttribute('aria-pressed') === 'true');
+  assert.deepEqual(page.errors, []);
+});
+
 test('people walk to where a status belongs, and power saving puts them there at once', { timeout: 60_000 }, async () => {
   const page = await open(withGl, 'live');
   const spot = () => page.evaluate(() => (document.querySelector('.person:not([data-pet])')).style.transform);
@@ -229,7 +294,7 @@ test('people walk to where a status belongs, and power saving puts them there at
   await closePanel(page);
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());
-    await page.evaluate(status => document.querySelector(`#status-row [data-status=${status}]`).click(), status); // without the panel, which moves the whole room
+    await page.evaluate(([status, group]) => { document.querySelector(`#status-tabs [data-group=${group}]`).click(); document.querySelector(`#status-row [data-status=${status}]`).click(); }, [status, groupOf(status)]); // without the panel, which moves the whole room
     await until(page, status, place => document.querySelector('.person:not([data-pet])').style.transform === place, place);
     assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
   }
@@ -462,6 +527,30 @@ test('the café seats four, whatever they wear, in the same picture code', { tim
   });
   assert.equal(new Set(seen).size, seen.length, 'each person who sits down changes the picture');
   await writeFile(join(output, 'cafe.png'), Buffer.from(seen.at(-1).split(',')[1], 'base64'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('the yard: out by the door together, and already there after a reload', { timeout: 120_000 }, async () => {
+  const page = await open(withGl, 'live');
+  const cabin = await page.evaluate(async () => (await import('/room/shapes.js')).objectCount());
+  const things = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#scene [data-object]')].map(thing => [thing.dataset.object, !thing.hidden])));
+  const outside = label => until(page, label, () => document.querySelector('#scene [data-object=clock]').hidden, undefined, 40_000);
+  assert.equal((await things()).clock, true);
+  await openPanel(page, 'view');
+  await page.click('#yard-go');
+  await outside('the yard');
+  const seen = await things();
+  assert.equal(seen.fire, true);
+  assert.equal(seen.album, false);
+  assert.ok(await colours(page) > 40);
+  assert.ok(await page.evaluate(async () => (await import('/room/shapes.js')).objectCount()) < cabin + 25, 'the yard uses the numbers of the cabin again');
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => new MutationObserver(() => { window.dimmed ||= document.getElementById('scene').classList.contains('dark'); }).observe(document.getElementById('scene'), { attributes: true })));
+  await page.reload();
+  await outside('the yard again');
+  assert.ok(!await page.evaluate(() => window.dimmed), 'nobody walks out again');
+  await openPanel(page, 'view');
+  await page.click('#yard-go');
+  await until(page, 'the cabin', () => !document.querySelector('#scene [data-object=clock]').hidden, undefined, 40_000);
   assert.deepEqual(page.errors, []);
 });
 

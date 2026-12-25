@@ -45,14 +45,15 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RemoteViews;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.io.File;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 
 /**
- * The two of them, sitting on the bottom edge of the screen over other apps. Drag them along it, and they drop back
- * down; pinch to size, tap for the card, drop them on the ✕ higher up to put them away.
+ * The two of them over other apps. Drag them anywhere: near the bottom of the screen they sit down on its edge.
+ * Pinch to size, tap for the card, drop them on the ✕ at the top to put them away.
  * It shows what Nearo says both people do (FloatLink.java). Everything stops, the connection too, while the
  * phone is locked, Nearo itself is open or it is put away; then the notification and the switch in the phone's
  * quick settings (FloatTile.java) bring it back. Switched on and off by Floating.java.
@@ -72,6 +73,7 @@ public class FloatService extends Service {
   boolean saver;
   int size, opacity;
   private boolean through;
+  private boolean sits; // on the bottom edge, or where they were left
   private int angle, x, y, roomWidth = NORMAL, roomHeight = 226;
 
   private SharedPreferences prefs;
@@ -81,6 +83,9 @@ public class FloatService extends Service {
   private FrameLayout room;
   private FloatRoom files;
   private FloatPicture sheet;
+  private FloatWeather weather;
+  private Home home;
+  private boolean always, covered; // always: over every app; covered: another app is open and it stays on the home screen
   private FloatPage live, painter; // painter draws the next picture for power saving
   private boolean liveDrawn, renewing;
   private int[] heads; // of the live room
@@ -144,6 +149,10 @@ public class FloatService extends Service {
     prefs = getSharedPreferences("float", MODE_PRIVATE);
     if (!prefs.contains("sits")) prefs.edit().putBoolean("sits", true).putString("look", "duo").apply(); // until version 6 it was a room anywhere on the screen
     look = prefs.getString("look", "duo");
+    sits = prefs.getBoolean("sits", true);
+    y = prefs.getInt("y", 0);
+    always = prefs.getBoolean("always", true);
+    home = new Home(this);
     inside = prefs.getBoolean("inside", false);
     saver = prefs.getBoolean("saver", true);
     size = prefs.getInt("size", 220);
@@ -159,7 +168,9 @@ public class FloatService extends Service {
     link = new FloatLink(this, new People());
     audio = getSystemService(AudioManager.class);
     audio.registerAudioPlaybackCallback(sounds, clock);
+    weather = new FloatWeather(windows);
     room.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
+    room.addView(weather, new FrameLayout.LayoutParams(-1, -1));
     place = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL);
     Rect whole = bounds();
     x = prefs.getInt("x", whole.width() - px(size) - px(8));
@@ -234,6 +245,53 @@ public class FloatService extends Service {
     if (live != null) live.say("turn " + steps * STEP);
     sheet.turnTo(angle);
     if (live == null) standsOn(sheet.foot());
+  }
+
+  /** Over every app, or only on the home screen. */
+  boolean always() { return always || !Home.mayAsk(this); }
+
+  void setAlways(boolean next) {
+    always = next;
+    prefs.edit().putBoolean("always", always).apply();
+    if (!always && !Home.mayAsk(this)) {
+      closeCard();
+      startActivity(Home.settings(this));
+      Toast.makeText(this, R.string.float_allow, Toast.LENGTH_LONG).show();
+    }
+    looking.run();
+  }
+
+  /** Asks again and again while it matters: Android tells nobody when an app opens. */
+  private final Runnable looking = new Runnable() {
+    @Override public void run() {
+      clock.removeCallbacks(this);
+      if (asleep || always) { cover(false); return; }
+      if (Home.mayAsk(FloatService.this)) cover(!home.shows());
+      clock.postDelayed(this, 700);
+    }
+  };
+
+  private void cover(boolean now) {
+    if (covered == now) return;
+    covered = now;
+    Log.i("NearoFloat", now ? "covered" : "uncovered");
+    if (now) { closeCard(); hideBubble.run(); }
+    show(!asleep && !covered);
+    if (!asleep && !covered) minute.run();
+  }
+
+  private void show(boolean on) {
+    room.setVisibility(on ? View.VISIBLE : View.GONE);
+    weather();
+    if (live == null) return;
+    if (on) { live.resumeTimers(); live.onResume(); } else { live.onPause(); live.pauseTimers(); }
+  }
+
+  /** The cabin has a window for it. */
+  private void weather() {
+    boolean window = look.equals("cabin");
+    weather.show(window ? "clear" : link.weather(), !asleep && !covered);
+    weather.fit(roomWidth, roomHeight, foot);
   }
 
   /** Taps go to what is behind, until the notification's button brings them back. */
@@ -327,7 +385,7 @@ public class FloatService extends Service {
     @Override public void signedOut() { end(); }
 
     @Override public void reacted(int seat, String kind) {
-      if (asleep || !REACTIONS.containsKey(kind)) return;
+      if (asleep || covered || !REACTIONS.containsKey(kind)) return;
       if (live != null) live.say("react " + seat + " " + kind);
       showBubble(seat, REACTIONS.get(kind));
     }
@@ -340,10 +398,11 @@ public class FloatService extends Service {
   }
 
   private void showScene() {
-    if (asleep) return;
+    if (asleep || covered) return;
+    weather();
     renew();
     if (files.hash() == null) return; // the icon stays until the site has answered
-    String scene = link.scene(time());
+    String scene = link.scene(time(), look.equals("cabin"));
     if (saver) { showPicture(scene); return; }
     if (live == null) openLive(scene);
     else if (!scene.equals(shown)) live.say("scene " + scene);
@@ -501,10 +560,9 @@ public class FloatService extends Service {
       clock.removeCallbacks(minute);
       link.close(1000);
     }
-    room.setVisibility(now ? View.GONE : View.VISIBLE);
-    if (live != null) {
-      if (now) { live.onPause(); live.pauseTimers(); } else { live.resumeTimers(); live.onResume(); }
-    }
+    if (!now && !always && Home.mayAsk(this)) covered = !home.shows();
+    show(!now && !covered);
+    looking.run();
     if (now) return;
     cannot = null;
     link.open(Floating.token(this));
@@ -523,7 +581,7 @@ public class FloatService extends Service {
   private void fit() {
     place.width = px(size) * roomWidth / NORMAL;
     place.height = place.width * roomHeight / roomWidth;
-    if (!held) y = ground();
+    if (!held && sits) y = ground();
     place.x = x;
     place.y = lift < 0 ? y : lift;
     float most = getSystemService(InputManager.class).getMaximumObscuringOpacityForTouch();
@@ -536,25 +594,29 @@ public class FloatService extends Service {
     manager.updateViewLayout(room, place);
   }
 
-  /** Where they sit: on the bottom edge, or on the phone's own buttons. */
+  /** How far down they are when they sit: on the bottom edge, or on the phone's own buttons. */
   private int ground() { return bounds().height() - (buttonsShown ? barBelow() : 0) - Math.round(place.height * foot); }
 
   /** The picture may leave some room empty below them. */
   private void standsOn(float next) {
     if (next <= 0 || Math.abs(next - foot) < .004f) return;
     foot = next;
+    weather();
     apply();
   }
 
   private void keepOnScreen() {
     fit();
     x = Math.max(-place.width / 8, Math.min(bounds().width() - place.width * 7 / 8, x));
+    y = Math.max(0, Math.min(ground(), y));
     fit();
   }
 
-  /** Let go: they drop back to the edge. */
+  /** Let go: they stay there, or sit down when the edge is near. */
   private void letDrop() {
+    sits = y > ground() - px(56);
     keepOnScreen();
+    if (!sits) { held = false; apply(); return; }
     drop = ValueAnimator.ofInt(y, ground());
     drop.setDuration(260);
     drop.setInterpolator(new AccelerateInterpolator());
@@ -610,10 +672,11 @@ public class FloatService extends Service {
         case MotionEvent.ACTION_MOVE -> {
           if (pinching) {
             if (event.getPointerCount() < 2) return true;
-            int before = place.width;
+            int before = place.width, high = place.height;
             size = (int) Math.max(SMALLEST, Math.min(LARGEST, startSize * span(event) / startSpan));
             fit();
             x += (before - place.width) / 2; // grows around its middle
+            y += (high - place.height) / 2;
             apply();
             return true;
           }
@@ -627,11 +690,11 @@ public class FloatService extends Service {
         case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           boolean drop = moved && !pinching && event.getActionMasked() == MotionEvent.ACTION_UP && overBin(event);
           showBin(false);
-          if (drop) { x = startX; held = false; putAway(); return true; }
+          if (drop) { x = startX; y = startY; held = false; putAway(); return true; }
           if (moved || pinching) {
             if (!pinching && event.getActionMasked() == MotionEvent.ACTION_UP) follow(event); // a quick flick ends past its last move
             if (pinching) { keepOnScreen(); apply(); } else letDrop();
-            prefs.edit().putInt("x", x).putInt("size", size).apply();
+            prefs.edit().putInt("x", x).putInt("y", y).putBoolean("sits", sits).putInt("size", size).apply();
           } else if (event.getActionMasked() == MotionEvent.ACTION_UP && (card != null || cardClosed < event.getDownTime())) {
             performClick(); // unless this same tap, outside the card, has just closed it
           }
@@ -657,8 +720,8 @@ public class FloatService extends Service {
   // ---- the ✕ to drop it on
   private static final int BIN = 64;
 
-  /** High up, far from where they sit, so that nobody puts them away by accident. */
-  private int binAt() { return bounds().height() * 3 / 10; }
+  /** At the top, far from where they sit, so that nobody puts them away by accident. */
+  private int binAt() { return bounds().height() / 9; }
 
   private boolean overBin(MotionEvent event) {
     Rect whole = bounds();
@@ -735,6 +798,7 @@ public class FloatService extends Service {
       .setSmallIcon(R.drawable.notification)
       .setContentTitle(who)
       .setContentIntent(open)
+      .setGroup("float") // or Android folds it up with the one of the music, buttons and all
       .setShowWhen(false)
       .setOngoing(true);
     if (through) button(notice, R.string.float_touch, TOUCH_AGAIN);

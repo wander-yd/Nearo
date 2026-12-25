@@ -1,4 +1,5 @@
 import { createRoom, modes, radios, seats as seatDefaults, graphicPresets, graphics } from '/room/room.js';
+import { LIFTS } from '/room/places.js';
 import { createDay, midnight, since, totals } from '/day.js';
 import { createDayWheel } from '/day-wheel.js';
 import { cleanLook, cleanSaved, presets, shirts } from '/looks.js';
@@ -8,16 +9,18 @@ import { album, cleanAlbum, keepAlbum } from '/album.js';
 import { mountFocusPanel } from '/focus-panel.js';
 import { cleanTurn, noTurn, overAt, quiet, restAfter, rests, stateOf, turnFor } from '/turns.js';
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
+import { airChoices, cleanAir } from '/air.js';
 import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
 import { createFilm } from '/film.js';
-import { createAlarm, createSounds } from '/sounds.js';
+import { createAlarm, createSounds, firstStations } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
 import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
+import { applyChange, changeOf, cleanTaste } from '/taste.js';
 import { createPhoneMusic } from '/phone-music.js';
-import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
+import { cleanAct, cleanCustom, cleanStatus, emojiFor, fromWords, fitsFocus, groups, ownDoes, poseOf, statuses } from '/status.js';
 import { setupReadingKey } from '/reading-key.js';
 import { setupFriends } from '/friends.js';
 import { ahead, askApp, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
@@ -201,11 +204,64 @@ async function api(path, { method = 'GET', body, auth = true, timeout = 8000 } =
 }
 
 function setToken(next) {
+  if (next !== token) forgetTaste();
   token = next;
   try {
     if (next) localStorage.setItem(tokenKey, next);
     else localStorage.removeItem(tokenKey);
   } catch {}
+}
+
+// ---- Songs you like, stations and the last song, the same on all your devices. tasteKey: what the account had when
+// this browser last heard from it, so only what changed here since then is sent.
+const tasteKey = 'body-doubling:taste';
+let taste = null; // { came(music), send() }, once there are sounds
+let cameTaste; // what came before that
+function forgetTaste() {
+  try { localStorage.removeItem(tasteKey); } catch {}
+}
+const noTaste = cleanTaste(null, 0);
+function knownTaste() {
+  try { return cleanTaste(JSON.parse(localStorage.getItem(tasteKey)), Infinity); } catch { return noTaste; }
+}
+// On a new device the stations are the ones everybody starts with, nobody's choice.
+const startTaste = { ...noTaste, stations: firstStations };
+function syncTaste(sounds) {
+  let timer = 0, sending = false;
+  // base: what the news was made from; whatever changed here since then stays.
+  function take(music, base) {
+    const news = cleanTaste(music, Infinity), mine = changeOf(base, sounds.taste());
+    try { localStorage.setItem(tasteKey, JSON.stringify(news)); } catch { return; }
+    sounds.takeTaste(applyChange(news, mine));
+  }
+  function send() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const now = sounds.taste(), change = token && changeOf(knownTaste(), now);
+      if (!change || sending) return;
+      sending = true;
+      const mine = token;
+      try {
+        const response = await api('/api/me/music', { method: 'PUT', body: change });
+        if (response.ok && token === mine) take(await response.json(), now);
+        else if (response.status === 401) setToken(null);
+        sending = false;
+        if (response.ok) send(); // what changed meanwhile
+      } catch { sending = false; } // goes along with the next change
+    }, 1500);
+  }
+  const came = music => {
+    if (sending) return;
+    if (music) take(music, localStorage.getItem(tasteKey) ? knownTaste() : startTaste);
+    send();
+  };
+  // Another device may have been used while this page was not connected.
+  async function ask() {
+    if (!token) return;
+    const response = await api('/api/me/music').catch(() => null);
+    if (response?.ok) came((await response.json()).music);
+  }
+  return { send, came, ask };
 }
 
 function quietly(promise) {
@@ -335,6 +391,8 @@ async function syncAccount() {
   } else {
     pushLook(storedLook());
   }
+  if (taste) taste.came(data.music);
+  else cameTaste = data.music ?? null;
   const remoteName = cleanName(data.name);
   if (remoteName) {
     myName = remoteName;
@@ -846,8 +904,9 @@ if (location.pathname === '/pair' || location.pathname === '/google') {
 await syncAccount();
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', gym: 'statusGym', yoga: 'statusYoga', sleep: 'statusSleep', out: 'statusOut' };
+const statusLabels = Object.fromEntries(Object.keys(statuses).map(kind => [kind, 'status' + kind[0].toUpperCase() + kind.slice(1)]));
 // person: { status, custom } as sent by the server, or your own.
+const actText = ({ act, own }) => statusText({ status: act ?? 'write', custom: own }); // the same for a focus
 function statusText({ status, custom }) {
   const kind = cleanStatus(status, custom), own = kind === 'custom' && cleanCustom(custom);
   return own ? { kind, emoji: own.emoji, words: own.words, text: own.words || own.emoji } : { kind, emoji: statuses[kind], words: '', text: t(statusLabels[kind]) };
@@ -1189,12 +1248,13 @@ let retry = 1000;
 
 // ---- How the room looks and turns on this device.
 const viewKey = 'body-doubling:view';
-const viewSettings = { mode: 'step', near: false, ...graphicPresets.balanced, custom: { detail: 'standard', motion: 'few', fire: 'on' } }; // custom: their own mix, kept while a preset is on
+const viewSettings = { mode: 'step', near: false, lift: 0, ...graphicPresets.balanced, custom: { detail: 'standard', motion: 'few', fire: 'on' } }; // custom: their own mix, kept while a preset is on
 const knownParts = kept => Object.fromEntries(Object.entries(graphics).filter(([part, choices]) => choices.includes(kept?.[part])).map(([part]) => [part, kept[part]]));
 try {
   const kept = JSON.parse(localStorage.getItem(viewKey));
   if (modes.includes(kept?.mode)) viewSettings.mode = kept.mode;
   if (typeof kept?.near === 'boolean') viewSettings.near = kept.near;
+  if (kept?.lift >= LIFTS[0] && kept.lift <= LIFTS.at(-1)) viewSettings.lift = Number(kept.lift);
   Object.assign(viewSettings, kept?.saving ? graphicPresets.saving : knownParts(kept)); // saving: how it was kept before there were presets
   Object.assign(viewSettings.custom, knownParts(kept?.custom));
 } catch {}
@@ -1216,7 +1276,16 @@ if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
 let settled = false; // whether the rest of this file is ready: who you are and who your friend is
 const phoneMusic = createPhoneMusic();
 const tunes = createTunes(() => soundPanel?.draw());
-const sounds = createSounds(() => { if (settled) endShare(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
+const sounds = createSounds(() => { if (settled) { endShare(); handSounds(); } taste?.send(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
+// The desktop program plays what was chosen on the computer. It hears of every change while both are open.
+let handed = '';
+function handSounds() {
+  if (!deskOpen || !/Windows/.test(navigator.userAgent) || ws?.readyState !== WebSocket.OPEN) return;
+  const now = JSON.stringify({ sounds: sounds.hand() });
+  if (now === handed) return;
+  handed = now;
+  ws.send(now);
+}
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -1310,7 +1379,7 @@ function hearTime(state, now) {
   else nextRound();
 }
 
-const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, drew: () => { bubbles.place(); seeKind(); } });
+const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, lifted: lift => changeView({ lift }), drew: () => { bubbles.place(); seeKind(); } });
 // The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
 let floating = false;
 if (window.nearoFloat) {
@@ -1327,6 +1396,7 @@ const partsNow = () => Object.fromEntries(Object.keys(graphics).map(part => [par
 const presetNow = () => Object.keys(graphicPresets).find(name => Object.entries(graphicPresets[name]).every(([part, choice]) => viewSettings[part] === choice)) ?? 'custom';
 function showViewSettings() {
   for (const button of document.querySelectorAll('[data-turn]')) button.setAttribute('aria-pressed', String(button.dataset.turn === viewSettings.mode));
+  for (const button of document.querySelectorAll('[data-lift]')) button.setAttribute('aria-pressed', String(Number(button.dataset.lift) === viewSettings.lift));
   setText(byId('turn-value'), t({ step: 'turnStep', smooth: 'turnSmooth', four: 'turnFour' }[viewSettings.mode]));
   const preset = presetNow();
   for (const button of document.querySelectorAll('[data-preset]')) button.setAttribute('aria-pressed', String(button.dataset.preset === preset));
@@ -1354,8 +1424,9 @@ byId('graphics-panel').addEventListener('click', event => {
   }
 });
 byId('turn-panel').addEventListener('click', event => {
-  const mode = event.target.closest('[data-turn]')?.dataset.turn;
+  const { turn: mode, lift } = event.target.closest('button')?.dataset ?? {};
   if (mode) changeView({ mode });
+  if (lift) changeView({ lift: Number(lift) });
 });
 showViewSettings();
 
@@ -1380,17 +1451,18 @@ function showIcon(el, emoji) {
   el.dataset.emoji = emoji;
 }
 for (const el of document.querySelectorAll('.card-acts .card-icon')) showIcon(el, el.dataset.emoji);
-// ---- The light, the weather and time of day outside, and the radio. Only on this device.
+// ---- The light, the weather and time of day outside, and the radio. The light and the radio are only on this device.
 const airKey = 'body-doubling:air';
-const airChoices = { weather: ['clear', 'rain', 'snow'], time: ['auto', 'day', 'evening', 'night'], radio: radios };
-const air = { light: 100, weather: 'clear', time: 'auto', radio: radios[0] };
+const airParts = { ...airChoices, radio: radios };
+const air = { light: 100, weather: 'clear', time: 'auto', radio: radios[0], at: 0 }; // at: when the weather or the time was last chosen, by the shared clock
 try {
   const kept = JSON.parse(localStorage.getItem(airKey));
   if (kept?.light >= 0 && kept.light <= 100) air.light = Number(kept.light);
-  for (const part of Object.keys(airChoices)) if (airChoices[part].includes(kept?.[part])) air[part] = kept[part];
+  for (const part of Object.keys(airParts)) if (airParts[part].includes(kept?.[part])) air[part] = kept[part];
+  air.at = Number.isSafeInteger(kept?.at) ? kept.at : air.weather !== 'clear' || air.time !== 'auto' ? 1 : 0; // 1: chosen before this was kept
 } catch {}
 const airButtons = [...stage.querySelectorAll('.seg [data-weather], .seg [data-time], .seg [data-radio]')], lightInput = byId('light');
-const airPart = button => Object.keys(airChoices).find(part => part in button.dataset);
+const airPart = button => Object.keys(airParts).find(part => part in button.dataset);
 function showAir() {
   lightInput.value = air.light;
   lightInput.style.setProperty('--at', air.light + '%');
@@ -1402,8 +1474,20 @@ function changeAir(next) {
   showAir();
   render();
 }
+// Your other devices, the small room over other apps included, show the same.
+function tellAir() {
+  if (air.at && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ air: { weather: air.weather, time: air.time, at: air.at } }));
+}
+function hearAir(news) {
+  const next = cleanAir(news, Infinity);
+  if (next && next.at > air.at) changeAir(next);
+}
 lightInput.addEventListener('input', () => changeAir({ light: Number(lightInput.value) }));
-for (const button of airButtons) button.addEventListener('click', () => changeAir({ [airPart(button)]: button.dataset[airPart(button)] }));
+for (const button of airButtons) button.addEventListener('click', () => {
+  const part = airPart(button);
+  changeAir({ [part]: button.dataset[part], ...(part in airChoices && { at: Date.now() + clockOff }) });
+  if (part in airChoices) tellAir();
+});
 // What you see outside is what you hear.
 const weatherSounds = { rain: 'rain', snow: 'breeze' };
 for (const button of airButtons) if (button.dataset.weather) button.addEventListener('click', () => {
@@ -1461,6 +1545,33 @@ decorPanel.addEventListener('click', event => {
   render();
 });
 
+// ---- The yard: both are there or neither is. The server says where, and then both are seen walking.
+let yard = false, umbrella = true;
+const umbrellaGo = byId('umbrella');
+const yardGo = byId('yard-go'), yardNote = byId('yard-note');
+function showYard(focusing) {
+  setText(byId('yard-name'), t(yard ? 'yardBack' : 'yardOut'));
+  yardGo.querySelector('use').setAttribute('href', yard ? '#i-cabin' : '#i-fir');
+  yardGo.disabled = focusing;
+  umbrellaGo.hidden = !yard;
+  umbrellaGo.setAttribute('aria-checked', String(umbrella));
+  const note = focusing ? 'yardFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
+  yardNote.hidden = !note;
+  if (note) setText(yardNote, t(note));
+}
+yardGo.addEventListener('click', () => {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ yard: !yard }));
+  closeSheet(true);
+});
+
+umbrellaGo.addEventListener('click', () => {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  umbrella = !umbrella; // each has their own, and the other one sees it
+  ws.send(JSON.stringify({ umbrella }));
+  render();
+});
+
 function timeOfDay(date = new Date()) {
   if (air.time !== 'auto') return air.time;
   const hour = date.getHours();
@@ -1470,7 +1581,7 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', gym: 'saidGym', yoga: 'saidYoga', sleep: 'saidSleep', out: 'saidOut' };
+const saidLabels = Object.fromEntries(Object.keys(statuses).map(kind => [kind, 'said' + kind[0].toUpperCase() + kind.slice(1)]));
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 let cafe = null; // the café of this home while it is open: { count, friend }, friend when the other one is there
 const shown = [null, null]; // per seat, for the room
@@ -1483,25 +1594,26 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, decor, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, decor, seats: shown.map((who, i) => ({ ...who, umbrella: i === seat ? umbrella : friend?.umbrella !== false })) });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
 // status matters only while idle: a running timer or break shows instead.
-function updateSeat(index, { name, state, status, time = '', later = false }) {
+function updateSeat(index, { name, state, status, meanwhile, time = '', later = false }) {
   const { scene, hit, name: nameEl, status: statusEl, left } = seats[index];
   const idle = state === 'idle';
   const pose = idle && status.kind === 'phone' ? 'phone' : state;
   if (scene.dataset.state !== pose) scene.dataset.state = pose;
-  shown[index] = poseOf(state, status);
+  shown[index] = poseOf(state, status, meanwhile);
+  const doing = state === 'focus' ? actText(meanwhile) : { emoji: bubbleFor[state], words: '' };
   const drinking = Date.now() < drinksUntil[index];
-  bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: bubbleFor[state], label: t(state), later }
-    : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.text, later }); // just being here needs no bubble
-  const text = (idle ? status.text : t(state)) + (later ? ' · ' + t('later') : '');
+  bubbles.say(index, drinking ? { emoji: '🥤', later, brief: true } : !idle ? { emoji: doing.emoji, words: doing.words, label: t(state), later }
+    : status.kind === 'here' ? {} : { emoji: status.emoji, words: status.words, label: status.kind === 'custom' ? '' : status.text, later }); // just being here needs no bubble
+  const text = (idle ? status.text : t(state) + (doing.words && ' · ' + doing.words)) + (later ? ' · ' + t('later') : '');
   setText(nameEl, name);
   setText(statusEl, text);
   // 💬 stands for no emoji, and just being here has none.
-  showIcon(seats[index].icon, !idle ? bubbleFor[state] : status.kind === 'here' || status.emoji === '💬' ? '' : status.emoji);
+  showIcon(seats[index].icon, !idle ? doing.emoji : status.kind === 'here' || status.emoji === '💬' ? '' : status.emoji);
   if (hit.ariaLabel !== name + ' · ' + text) hit.ariaLabel = name + ' · ' + text;
   seats[index].sub.hidden = seats[index].gone.hidden = true;
   seats[index].seat.classList.remove('is-pet');
@@ -1582,19 +1694,20 @@ function render() {
   setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
   more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
-  setText(byId('now-emoji'), mine.emoji);
-  setText(byId('now-label'), mine.kind === 'custom' ? mine.words : mine.text);
+  const shows = state === 'focus' ? actText(turn) : mine;
+  setText(byId('now-emoji'), shows.emoji);
+  setText(byId('now-label'), shows.kind === 'custom' ? shows.words : shows.text);
   // Only you see how long. Time spent in a focus and its break does not count.
   const since = Math.max(myStatus.since, overAt(turn));
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
-  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, time: myTime });
+  const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, meanwhile: turn, time: myTime });
   syncWakeLock(state === 'focus' || films.live());
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' && !friend.up ? clock(friend.end - now) : '';
   const friendName = cleanName(friend?.name) || cleanName(gone?.name) || lastFriendName();
   const friendText = friendHere
-    ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), time: friendLeft, later: friendWaits(now) })
+    ? updateSeat(1 - seat, { name: friendName || t('friend'), state: friendState, status: statusText(friend), meanwhile: friend, time: friendLeft, later: friendWaits(now) })
     : updatePet(1 - seat, state, friendName) ?? t('nobody');
   // While you pick an animal, it is there to see, even if your friend is in: on your screen only.
   if (openSheet === lookPanel && lookChoices.petting) shown[1 - seat] = { cat: myPet().animal, style: styleOf(myPet()), asleep: false, plans: '', visiting: friendHere };
@@ -1623,6 +1736,7 @@ function render() {
   phase.hidden = !together.hidden;
   const focusing = state === 'focus' || (friendHere && friendState === 'focus');
   showDecor(focusing);
+  showYard(focusing);
   updateScene(focusing);
   photos.float(seats[1 - seat].scene, seats[seat].scene);
   films.draw();
@@ -1872,7 +1986,7 @@ function keepOwn(list) {
 }
 
 // ---- Pictures of yourself doing each thing, made from the room in the look you wear.
-const doing = [...Object.keys(statuses), 'read', 'drink'];
+const doing = Object.keys(statuses);
 let pictureLook = '';
 const pictureOf = {}; // what they do -> the picture, or null where there is none
 function fillTile(tile) {
@@ -1890,12 +2004,12 @@ function drawTiles() {
   room.portraits(doing.map(does => ({ who: { look: worn, does }, done: picture => {
     if (pictureLook !== look) return;
     pictureOf[does] = picture;
-    for (const tile of byId('status-panel').querySelectorAll(`[data-does=${does}]`)) fillTile(tile);
+    for (const tile of stage.querySelectorAll(`[data-does=${does}]`)) fillTile(tile);
   } })));
 }
 function faceFor(tile, emoji) {
-  const pose = ownPose(emoji);
-  tile.dataset.does = pose === 'sit' ? '' : pose;
+  const does = ownDoes(emoji);
+  tile.dataset.does = does === 'here' ? '' : does;
   tile.dataset.emoji = emoji;
   fillTile(tile);
 }
@@ -1904,42 +2018,121 @@ function faceFor(tile, emoji) {
 let editing = null; // the one being changed; null for a new one
 let chosenEmoji = '', emojiByHand = false;
 function drawOwn() {
-  ownRow.replaceChildren(...own.map((one, i) => {
-    const button = document.createElement('button'), face = document.createElement('span'), words = document.createElement('span');
-    button.dataset.status = 'custom';
-    button.dataset.own = i;
-    button.translate = false;
-    face.className = 'tile-picture doing';
-    face.ariaHidden = 'true';
-    faceFor(face, one.emoji);
-    words.className = 'label';
-    words.textContent = one.words;
-    button.append(face, words);
-    return button;
-  }));
+  ownRow.replaceChildren(...own.map(one => tileOf('custom', one)));
   if (own.length < OWN) {
     ownRow.insertAdjacentHTML('beforeend', '<button id="own-new" class="tile-new"><span class="tile-picture" aria-hidden="true">+</span><span class="label"></span></button>');
     ownRow.lastChild.lastChild.textContent = t('statusNew');
   }
   pressStatus(stateOf(turn, Date.now()) === 'idle');
 }
+// Everything to choose from, under tabs. The panel serves two ends: what you are doing now, and what
+// you do during a focus, either the one that runs or, coming from the focus panel, the next (picking).
+let picking = false, group = 'recent', drawnFor = null;
+const forFocus = () => picking || stateOf(turn, Date.now()) === 'focus';
+const actKey = 'body-doubling:act';
+let myAct = cleanAct(), recent = { now: ['here', 'rest', 'laptop', 'eat', 'phone', 'read', 'game', 'out'], focus: ['write', 'code', 'read', 'laptop', 'draw', 'music', 'gym', 'yoga'].map(act => ({ act, own: null })) };
+try {
+  const kept = JSON.parse(localStorage.getItem(actKey));
+  myAct = cleanAct(kept);
+  const now = kept.now.filter(kind => Object.hasOwn(statuses, kind)), focus = kept.focus.map(cleanAct);
+  if (now.length === 8 && focus.length === 8) recent = { now, focus };
+} catch {}
+const sameAct = (a, b) => a.act === b.act && (a.act !== 'custom' || same(a.own, b.own));
+// What was used last comes first, but nothing moves while it can be seen anyway.
+function remember(list, one, seen, equal = Object.is) {
+  const at = list.findIndex(other => equal(other, one));
+  return at >= 0 && at < seen ? list : [one, ...list.filter((_, i) => i !== at)].slice(0, 8);
+}
+const keepActs = () => { try { localStorage.setItem(actKey, JSON.stringify({ ...myAct, ...recent })); } catch {} };
+const shortLabels = { phone: 'tilePhone', laptop: 'tileLaptop', out: 'tileOut' };
+function tileOf(kind, custom) {
+  const button = document.createElement('button'), face = document.createElement('span'), label = document.createElement('span');
+  button.dataset.status = kind;
+  face.className = 'tile-picture doing';
+  face.ariaHidden = 'true';
+  label.className = 'label';
+  if (custom) {
+    button.dataset.own = own.findIndex(one => same(one, custom));
+    button.translate = false;
+    faceFor(face, custom.emoji);
+    label.textContent = custom.words;
+  } else {
+    face.dataset.does = kind;
+    fillTile(face);
+    label.textContent = t(shortLabels[kind] ?? statusLabels[kind]);
+  }
+  button.append(face, label);
+  return button;
+}
+function drawGroup() {
+  const focus = forFocus();
+  drawnFor = focus;
+  const list = group === 'recent' ? (focus ? recent.focus : recent.now.map(act => ({ act }))) : Object.keys(groups[group] ?? {}).filter(kind => !focus || fitsFocus(kind)).map(act => ({ act }));
+  statusRow.replaceChildren(...list.map(({ act, own }) => tileOf(act, own)));
+  statusRow.scrollTop = 0;
+}
+// The ones used last, on the focus panel, and the way to all of them.
+const focusActs = document.querySelector('[data-focus=acts]');
+function drawActs() {
+  const all = document.createElement('button');
+  all.id = 'all-acts';
+  all.className = 'tile-new';
+  all.innerHTML = '<span class="tile-picture" aria-hidden="true">⋯</span><span class="label"></span>';
+  all.lastChild.textContent = t('allActs');
+  focusActs.replaceChildren(...recent.focus.slice(0, 3).map(one => {
+    const button = tileOf(one.act, one.own);
+    button.setAttribute('aria-pressed', String(sameAct(one, myAct)));
+    return button;
+  }), all);
+}
+focusActs.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.id !== 'all-acts') return choose(button.dataset.status, recent.focus[[...focusActs.children].indexOf(button)].own, true);
+  showSheet('status', start);
+  picking = true;
+  openStatus();
+  byId('status-panel').focus({ preventScroll: true });
+});
+const backToFocus = () => { showSheet('focus', start); byId('focus-panel').focus({ preventScroll: true }); };
+byId('status-back').addEventListener('click', backToFocus);
+function choose(kind, custom = null, next = forFocus()) {
+  if (!next) {
+    if (kind !== 'custom') { recent.now = remember(recent.now, kind, 8); keepActs(); }
+    return pickStatus(kind, custom ?? undefined);
+  }
+  myAct = cleanAct({ act: kind, own: custom });
+  recent.focus = remember(recent.focus, myAct, 3, sameAct);
+  keepActs();
+  if (stateOf(turn, Date.now()) === 'focus') {
+    turn = { ...turn, ...myAct };
+    choseAt = Date.now();
+    publish();
+    render();
+  } else if (picking) backToFocus();
+  else drawActs();
+}
 function pressStatus(idle) {
+  const focus = forFocus(), one = focus ? (picking ? myAct : turn) : { act: myStatus.kind, own: myStatus.custom };
+  if (drawnFor !== focus) drawGroup();
   for (const button of byId('status-pick').querySelectorAll('[data-status]')) {
-    const pressed = idle && button.dataset.status === myStatus.kind && (myStatus.kind !== 'custom' || same(own[button.dataset.own], myStatus.custom));
+    const pressed = (focus || idle) && button.dataset.status === one.act && (one.act !== 'custom' || same(own[button.dataset.own], one.own));
     if (button.getAttribute('aria-pressed') !== String(pressed)) {
       button.setAttribute('aria-pressed', String(pressed));
       button.querySelector('.edit')?.remove();
-      if (pressed && button.dataset.own) button.insertAdjacentHTML('beforeend', '<svg class="i edit" aria-hidden="true"><use href="#i-pen"/></svg>');
+      if (pressed && button.dataset.own && button.closest('#own-row')) button.insertAdjacentHTML('beforeend', '<svg class="i edit" aria-hidden="true"><use href="#i-pen"/></svg>');
     }
   }
 }
-function showStatusTab(mine) {
+function showGroup(name) {
+  group = name;
   ownForm.hidden = true;
   byId('status-pick').hidden = false;
-  statusRow.hidden = mine;
-  ownRow.hidden = !mine;
-  byId('status-tab-all').setAttribute('aria-selected', String(!mine));
-  byId('status-tab-own').setAttribute('aria-selected', String(mine));
+  statusRow.hidden = name === 'own';
+  ownRow.hidden = name !== 'own';
+  for (const tab of byId('status-tabs').children) tab.setAttribute('aria-selected', String(tab.dataset.group === name));
+  if (name !== 'own') drawGroup();
+  pressStatus(stateOf(turn, Date.now()) === 'idle');
 }
 function chooseEmoji(emoji) {
   chosenEmoji = emoji;
@@ -1958,7 +2151,8 @@ function writeOwn(one) {
 }
 function openStatus() {
   drawOwn();
-  showStatusTab(myStatus.kind === 'custom');
+  byId('status-back').hidden = !picking;
+  showGroup(!forFocus() && myStatus.kind === 'custom' ? 'own' : 'recent');
   drawTiles();
 }
 
@@ -1984,7 +2178,7 @@ function pickStatus(kind, custom = myStatus.custom) {
 }
 statusRow.addEventListener('click', event => {
   const kind = event.target.closest('button')?.dataset.status;
-  if (kind) pickStatus(kind);
+  if (kind) choose(kind, own[event.target.closest('button').dataset.own]);
 });
 ownRow.addEventListener('click', event => {
   const button = event.target.closest('button');
@@ -1992,11 +2186,13 @@ ownRow.addEventListener('click', event => {
   if (button.id === 'own-new') return writeOwn(null);
   const one = own[button.dataset.own];
   if (button.getAttribute('aria-pressed') === 'true') writeOwn(one); // the one you are on: change it
-  else pickStatus('custom', one);
+  else choose('custom', one);
 });
-byId('status-tab-all').addEventListener('click', () => showStatusTab(false));
-byId('status-tab-own').addEventListener('click', () => showStatusTab(true));
-byId('own-back').addEventListener('click', () => { showStatusTab(true); byId('status-tab-own').focus({ preventScroll: true }); });
+byId('status-tabs').addEventListener('click', event => {
+  const name = event.target.closest('button')?.dataset.group;
+  if (name) showGroup(name);
+});
+byId('own-back').addEventListener('click', () => { showGroup('own'); byId('status-tab-own').focus({ preventScroll: true }); });
 ownForm.addEventListener('click', event => {
   const emoji = event.target.closest('button[data-emoji]')?.dataset.emoji;
   if (!emoji) return;
@@ -2008,18 +2204,22 @@ byId('own-remove').addEventListener('click', () => {
   const gone = editing;
   keepOwn(own.filter(one => !same(one, gone)));
   if (myStatus.kind === 'custom' && same(myStatus.custom, gone)) pickStatus('here', null);
-  showStatusTab(true);
+  recent.focus = recent.focus.map(one => (one.act === 'custom' && same(one.own, gone) ? cleanAct() : one)).filter((one, i, all) => all.findIndex(other => sameAct(one, other)) === i);
+  for (const act of Object.keys(statuses)) if (recent.focus.length < 8 && fitsFocus(act) && !recent.focus.some(one => one.act === act)) recent.focus.push({ act, own: null });
+  if (myAct.act === 'custom' && same(myAct.own, gone)) { if (forFocus() && !picking) choose('write'); else myAct = cleanAct(); }
+  keepActs();
+  showGroup('own');
 });
 ownForm.addEventListener('submit', event => {
   event.preventDefault();
-  if (!ownWords.value.trim()) return ownWords.focus();
-  const custom = cleanCustom({ emoji: chosenEmoji, words: ownWords.value });
+  if (!ownWords.value.trim() && chosenEmoji === '💬') return ownWords.focus(); // an emoji alone will do, but this one says nothing
+  const custom = fromWords(ownWords.value, chosenEmoji);
   if (!custom) return ownWords.focus();
   const at = editing ? own.findIndex(one => same(one, editing)) : -1, others = own.filter(one => !same(one, editing) && !same(one, custom));
   others.splice(Math.max(0, at), 0, custom);
   keepOwn(others);
-  pickStatus('custom', custom);
-  showStatusTab(true);
+  choose('custom', custom);
+  showGroup('own');
   byId('status-tab-own').focus({ preventScroll: true }); // the keyboard goes away
 });
 
@@ -2101,13 +2301,13 @@ function noteDay() {
   day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
-const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', gym: '#b8483a', yoga: '#2fa3b5', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', gym: '#b8483a', yoga: '#2fa3b5', sleep: '#5560c4', out: '#7a9440', write: '#1f8a78', read: '#a8713a', drink: '#b08a52', draw: '#c74fa8', game: '#6d4fd0', guitar: '#c9632f', clean: '#5f9ab0', water: '#4f9a3c', bath: '#4fb3d9', code: '#d9502e', knit: '#d0588a', nap: '#7688c9', music: '#b58a1e', here: '#8a7868', walk: '#8fae3c' };
 function describeDay(kind) {
   if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
   let custom = null;
   if (kind.startsWith(ownDay)) try { custom = JSON.parse(kind.slice(ownDay.length)); } catch {}
   const { kind: known, emoji, words, text } = statusText({ status: custom ? 'custom' : kind, custom });
-  return { label: known === 'custom' ? words : text, emoji, colour: dayColours[known], order: Object.keys(dayColours).indexOf(known) };
+  return { label: text, emoji, colour: dayColours[known], order: Object.keys(dayColours).indexOf(known) };
 }
 const dayPanel = byId('day-panel');
 function showFocused() {
@@ -2191,10 +2391,14 @@ function wear(next) {
   render();
 }
 
+let opened = false; // whether this page was connected before
 let met = false; // whether we know since connecting who was here, so a face shows surprise only at a real arrival
 function connect() {
   if (!settled) {
     settled = true;
+    taste = syncTaste(sounds);
+    if (cameTaste !== undefined) taste.came(cameTaste);
+    else taste.send();
     endShare();
     soundPanel.draw();
   }
@@ -2206,10 +2410,13 @@ function connect() {
   ws = token ? new WebSocket(url, ['nearo', token]) : new WebSocket(url);
   ws.addEventListener('open', () => {
     photos.load();
+    if (opened) taste.ask().catch(() => {});
+    opened = true;
     retry = 1000;
     met = false;
     films.connected();
     publish();
+    tellAir();
     if (myShare) tellShare();
   });
   ws.addEventListener('message', event => {
@@ -2223,14 +2430,20 @@ function connect() {
         closeCard(false);
       }
       const came = met && !friend?.online && message.friend?.online;
+      yard = message.yard === true;
+      umbrella = message.umbrella !== false;
+      room.go(yard, met); // already there when the page opens
       met = true;
+      if (deskOpen !== (message.desk === true)) handed = '';
       deskOpen = message.desk === true;
+      handSounds();
       friend = message.friend;
       if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
       hearSame();
       radio.classList.toggle('shared', Boolean(friend?.share));
       soundPanel.draw();
       if (message.decor) decor = cleanDecor(message.decor);
+      hearAir(message.air);
       gone = message.left ?? null;
       cafe = message.cafe ?? null;
       if (came) room.react(seat, 'surprised');
@@ -2252,6 +2465,10 @@ function connect() {
       putOn(look);
       if (openSheet === lookPanel) lookChoices.draw();
       render();
+    } else if (message.type === 'music') { // from any of your devices
+      taste?.came(message.music);
+    } else if (message.type === 'took') {
+      sounds.took(message.part);
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
     } else if (message.type === 'film') {
@@ -2302,20 +2519,20 @@ function setTurn(next, goOn = false, noted = false) {
 }
 function begin(rhythm, onHour) {
   noteDay();
-  setTurn(turnFor(rhythm, Date.now(), onHour), Boolean(focusPanel.again()), true);
+  setTurn({ ...turnFor(rhythm, Date.now(), onHour), ...myAct }, Boolean(focusPanel.again()), true);
   closeSheet();
   if (isPhone) showNotice('hint');
 }
 function joinFriend() {
   if (!friend || friend.up || friend.end <= Date.now()) return;
-  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest, from: friend.from ?? 0 });
+  setTurn({ end: friend.end, up: 0, rest: friend.rest ?? noTurn.rest, from: friend.from ?? 0, ...myAct });
   closeSheet();
 }
 // Called while a break runs out by itself: publish() here, render() is under way.
 function nextRound() {
   const round = again && focusPanel.again();
   if (!round) return;
-  turn = turnFor(round[0], Date.now(), round[1]);
+  turn = { ...turnFor(round[0], Date.now(), round[1]), ...myAct };
   choseAt = Date.now();
   publish();
 }
@@ -2611,6 +2828,7 @@ function showSheet(name, from) {
   if (openSheet === lookPanel) dress(true, from?.dataset.side);
   if (openSheet === dayPanel) dayWheel.draw();
   if (openSheet.id === 'status-panel') openStatus();
+  if (openSheet.id === 'focus-panel') { drawActs(); drawTiles(); }
   if (name === 'album') {
     showAlbum();
     photos.fillGrid();
@@ -2626,6 +2844,7 @@ function showSheet(name, from) {
 function closeSheet(refocus) {
   if (!openSheet) return;
   if (openSheet === lookPanel) dress(false);
+  picking = false;
   if (openSheet.id === 'cam-panel') films.leave();
   openSheet.hidden = true;
   openSheet = null;

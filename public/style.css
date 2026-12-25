@@ -76,7 +76,8 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 /* The canvas and what floats over it are placed by room.js, in the middle of this box. */
 .scene-wrap { position: absolute; inset: 84px 0; display: grid; grid-template: 100% / 100%; place-items: center; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .scene-wrap:active { cursor: grabbing; }
-.scene-wrap canvas { display: block; max-width: none; pointer-events: none; }
+.scene-wrap canvas { display: block; max-width: none; pointer-events: none; transition: opacity .35s; }
+.scene-wrap.dark canvas { opacity: 0; }
 /* Hidden controls also cannot be reached by the keyboard; any key brings them back. */
 :is(.bar button, #join, #cafe-go, #ask-pair, #old-room, .room-tools) { transition: opacity .2s; }
 #stage:not(.awake) :is(.bar button, #join, #cafe-go, #ask-pair, #old-room, .room-tools) { opacity: 0; visibility: hidden; }
@@ -94,7 +95,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 #start { flex: none; width: 52px; min-height: 52px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
 #start .i { fill: currentColor; }
 #stage:not([data-state=focus]) .stop, #stage:not([data-state=break]) .skip, :is([data-state=focus], [data-state=break]) .play { display: none; }
-[data-state=focus] #now { display: none; }
+.mini [data-state=focus] #now { display: none; }
 .clock { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding-inline: 8px; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .awake .clock:not(:has(#timer:not([hidden]))) { padding: 0; }
 /* Beside the time: a cup during a break, a link while you two focus together. */
@@ -201,9 +202,9 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .paint span { width: 36px; height: 36px; border-radius: 50%; border: 2px solid #8d7a68; background: linear-gradient(135deg, var(--one) 62%, var(--two) 62%); }
 .paint[aria-pressed=true] span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .paint[aria-pressed=true]:not(:focus-visible) { outline: none; }
-#decor-note { margin: 14px 0 0; color: #c9b8a7; font-size: .9rem; }
+#decor-note, #yard-note { margin: 14px 0 0; color: #c9b8a7; font-size: .9rem; }
+:is(#decor-panel :disabled, #yard-go:disabled) { opacity: .45; }
 #decor-3d { margin-top: 10px; }
-#decor-panel :disabled { opacity: .45; }
 [data-sofa=purple] { --one: #8a5a9a; --two: #56748c; }
 [data-sofa=green] { --one: #4f7f72; --two: #56748c; }
 [data-sofa=cream] { --one: #dccba6; --two: #b0654a; }
@@ -216,6 +217,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 /* The same with words alone, beside its name. */
 .part { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 60px; padding: 6px 8px 6px 16px; }
 .part + .part { border-top: 1px solid #4b3e32; }
+.card.parts.lifts { margin-top: 12px; }
 .sheet .part h3 { margin: 0; font-size: 1rem; font-weight: 400; color: inherit; }
 .seg.words::before { inset: 0; }
 .seg.wide { width: auto; margin-top: 12px; }
@@ -301,6 +303,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .tiles .rhythm > span:last-child { align-self: stretch; display: grid; place-items: center; background: #5d4d40; font-size: .9rem; }
 .tiles .rhythm[aria-pressed=true]:not(:focus-visible) { box-shadow: 0 0 0 2px var(--panel), 0 0 0 5px #ebc28b; }
 .sheet .tiles .rhythm-new { grid-template-rows: 1fr; background: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
+[data-focus=acts] { margin-bottom: 14px; }
 .focus-switches { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
 .sheet .focus-switches button { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 50px; padding: 8px 10px; border-radius: 16px; font-size: .9rem; font-weight: 700; text-align: start; white-space: nowrap; }
 .focus-switches button:disabled { opacity: .7; cursor: default; }
@@ -322,6 +325,8 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 
 /* The sound panel. */
 .sound-tabs { display: grid; grid-template-columns: 1fr 1fr 56px; }
+#status-tabs { grid-template-columns: repeat(5, auto); }
+.sheet #status-tabs button { padding-inline: 4px; }
 .sheet .sound-tabs button { display: grid; place-items: center; background: none; color: #c9b8a7; border-bottom: 3px solid #ffffff22; border-radius: 0; font-size: 1rem; }
 .sheet .sound-tabs [aria-selected=true] { color: #f5e8d5; border-color: #ebc28b; font-weight: 700; }
 #sounds [hidden] { display: none; }

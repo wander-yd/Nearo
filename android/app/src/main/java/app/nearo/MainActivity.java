@@ -80,8 +80,9 @@ public class MainActivity extends Activity {
     settings.setDomStorageEnabled(true);
     // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
     // from 4 on, pausing other music apps; from 5 on, the room over other apps;
-    // from 6 on, a scanner and Google for signing in.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/7");
+    // from 6 on, a scanner and Google for signing in; from 8 on, music that goes on behind other apps.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/8");
+    settings.setMediaPlaybackRequiresUserGesture(false); // the next song, and the buttons of the phone
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
     // Fingerprint sign-in; the site vouches for this app in assetlinks.json.
@@ -325,7 +326,7 @@ public class MainActivity extends Activity {
         if (end > System.currentTimeMillis()) TimerEnd.schedule(this, end);
         else if (picking == null) {
           Shot.file(this).delete(); // the page has long read it
-          Update.installIfReady(this);
+          if (!Playing.isOn()) Update.installIfReady(this); // installing would stop the music
         }
       } catch (NumberFormatException unknown) { /* the page did not answer */ }
     });

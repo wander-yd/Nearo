@@ -11,6 +11,9 @@
   <string name="float_size">Size</string>
   <string name="float_opacity">Opacity</string>
   <string name="float_through">Tap through</string>
+  <string name="float_always">Always on top</string>
+  <string name="float_allow">Allow Nearo here, so that it can tell when you are on the home screen</string>
+  <string name="playing_room">Sounds</string>
   <string name="float_left">Turn left</string>
   <string name="float_right">Turn right</string>
   <string name="float_wave">Wave</string>

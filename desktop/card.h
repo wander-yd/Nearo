@@ -30,30 +30,36 @@ static D2D1_COLOR_F colour(UINT32 rgb, float solid = 1) { return D2D1::ColorF(rg
 
 // An emoji drawn small and shown larger, so that it has pixels like the room (as in public/bubbles.js).
 static const int DOTS = 14;
+static ComPtr<IWICBitmap> large; // where each is drawn, with its font: kept while the card shows, as making them is slow
+static ComPtr<ID2D1RenderTarget> largeInk;
+static ComPtr<IDWriteTextFormat> largeFont;
 static const std::vector<DWORD> &dotsOf(const wstring &emoji) {
   static std::map<wstring, std::vector<DWORD>> drawn;
   auto &dots = drawn[emoji];
   if (!dots.empty()) return dots;
+  if (emoji == L"💬") { // the font's own is a pale blob on paper
+    const char *rows[] = { "..............", ".############.", "#oooooooooooo#", "#oooooooooooo#", "#oooooooooooo#", "#oo##o##o##oo#", "#oo##o##o##oo#", "#oooooooooooo#", "#oooooooooooo#", ".####ooo#####.", "....#oo#......", "....#o#.......", "....##........", ".............." };
+    for (auto row : rows) for (int x = 0; x < DOTS; x++) dots.push_back(row[x] == '#' ? 0xff4a3240 : row[x] == 'o' ? 0xfffffaf0 : 0);
+    return dots;
+  }
   const int FINE = 4, SIDE = DOTS * FINE;
   ComPtr<IWICImagingFactory> factory;
-  ComPtr<IWICBitmap> large;
-  ComPtr<ID2D1RenderTarget> ink;
-  ComPtr<IDWriteTextFormat> format;
   ComPtr<ID2D1SolidColorBrush> brush;
   std::vector<BYTE> from((size_t)SIDE * SIDE * 4);
   dots.assign((size_t)DOTS * DOTS, 0);
-  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))
+  if (!largeFont && (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))
     || FAILED(factory->CreateBitmap(SIDE, SIDE, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &large))
-    || FAILED(paper->CreateWicBitmapRenderTarget(large.Get(), D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &ink))
-    || FAILED(letters->CreateTextFormat(L"Segoe UI Emoji", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 43, L"zh-Hant", &format))) return dots;
-  format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-  format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-  format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    || FAILED(paper->CreateWicBitmapRenderTarget(large.Get(), D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &largeInk))
+    || FAILED(letters->CreateTextFormat(L"Segoe UI Emoji", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 43, L"zh-Hant", &largeFont)))) { largeFont.Reset(); return dots; }
+  ID2D1RenderTarget *ink = largeInk.Get();
+  largeFont->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+  largeFont->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  largeFont->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
   ink->CreateSolidColorBrush(colour(0x3a2730), &brush);
   ink->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
   ink->BeginDraw();
   ink->Clear(D2D1::ColorF(0, 0, 0, 0));
-  ink->DrawText(emoji.c_str(), (UINT32)emoji.size(), format.Get(), D2D1::RectF(0, 0, (float)SIDE, (float)SIDE), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+  ink->DrawText(emoji.c_str(), (UINT32)emoji.size(), largeFont.Get(), D2D1::RectF(0, 0, (float)SIDE, (float)SIDE), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
   if (FAILED(ink->EndDraw()) || FAILED(large->CopyPixels(nullptr, SIDE * 4, (UINT)from.size(), from.data()))) return dots;
   for (int y = 0; y < DOTS; y++) for (int x = 0; x < DOTS; x++) {
     int sum[4] = {};
@@ -208,8 +214,8 @@ static void layOut(ID2D1RenderTarget *ink) {
 
   // what is open over it
   const bool statusSheet = strip && ready && opened == STATUSES && mine != FOCUSING, timeSheet = strip && ready && opened == TIMES && mine != FOCUSING;
-  const float sheetWidth_ = statusSheet ? 2 * IN_ + 4 * 50 + 3 * GAP : timeSheet ? 2 * IN_ + 3 * 56 + 2 * GAP : 0;
-  const float sheetHeight_ = statusSheet ? 2 * IN_ + 2 + 2 * 42 + GAP + (me.emoji.empty() ? 0 : GAP + 30) : timeSheet ? 2 * IN_ + 2 + 42 + GAP + 30 : 0;
+  const float sheetWidth_ = statusSheet ? 2 * IN_ + 6 * 46 + 5 * GAP : timeSheet ? 2 * IN_ + 3 * 56 + 2 * GAP : 0;
+  const float sheetHeight_ = statusSheet ? 2 * IN_ + 2 + 4 * 42 + 3 * GAP + (me.emoji.empty() ? 0 : GAP + 30) : timeSheet ? 2 * IN_ + 2 + 42 + GAP + 30 : 0;
 
   const float W = std::max({ aboveWidth, stripWidth, sheetWidth_ });
   float y = 0;
@@ -225,14 +231,14 @@ static void layOut(ID2D1RenderTarget *ink) {
     const float next = y + sheetHeight_ + GAP;
     y += IN_;
     if (statusSheet) {
-      for (int i = 0; i < 8; i++) {
-        float x = left + i % 4 * (50 + GAP), top = y + i / 4 * (42 + GAP);
-        pen.tile(STATUS_1 + i, D2D1::RectF(x, top, x + 50, top + 42), Pen::LIGHT, mine == IDLE && me.status == statuses[i].kind);
-        pen.emoji(statuses[i].emoji, x + 25, top + 13);
-        pen.text(statuses[i].name, D2D1::RectF(x, top + 23, x + 50, top + 39), 11.5f, INK, true, true);
+      for (int i = 0; i < (int)std::size(statuses); i++) {
+        float x = left + i % 6 * (46 + GAP), top = y + i / 6 * (42 + GAP);
+        pen.tile(STATUS_1 + i, D2D1::RectF(x, top, x + 46, top + 42), Pen::LIGHT, mine == IDLE && me.status == statuses[i].kind);
+        pen.emoji(statuses[i].emoji, x + 23, top + 13);
+        pen.text(statuses[i].name, D2D1::RectF(x, top + 23, x + 46, top + 39), 11.5f, INK, true, true);
       }
       if (!me.emoji.empty()) {
-        const float top = y + 2 * (42 + GAP), wide = std::min(150.f, Pen::wide(me.words, 13)), x = (left + right_ - wide - 26) / 2;
+        const float top = y + 4 * (42 + GAP), wide = std::min(150.f, Pen::wide(me.words, 13)), x = (left + right_ - wide - 26) / 2;
         pen.tile(OWN_STATUS, D2D1::RectF(left, top, right_, top + 30), Pen::LIGHT, mine == IDLE && me.status == L"custom");
         pen.emoji(me.emoji, x + 10, top + 14);
         pen.text(me.words, D2D1::RectF(x + 26, top, x + 26 + wide, top + 28), 13, INK, false, true);
@@ -307,7 +313,7 @@ static void layOutBubble(ID2D1RenderTarget *ink) {
   others.swap(buttons);
   const bool open_ = opened == MATE && bothHere(), thought = !matePresent;
   const Timer theirs = matePresent ? timerOf(mate) : IDLE;
-  wstring emoji = theirs == FOCUSING ? (mate.away ? L"📱" : L"📖") : theirs == RESTING ? L"☕" : mate.status == L"custom" ? mate.emoji : statusNamed(mate.status).emoji;
+  wstring emoji = theirs == FOCUSING ? (mate.away ? L"📱" : mate.act.empty() ? L"📖" : actEmoji(mate)) : theirs == RESTING ? L"☕" : mate.status == L"custom" ? mate.emoji : statusNamed(mate.status).emoji;
   const bool talks = !open_ && emoji == L"💬" && !mate.words.empty(); // that picture says nothing, so the words do
   const float words = talks ? std::min(100.f, Pen::wide(mate.words, 12)) : 0;
   const float W = open_ ? 2 * IN_ + 2 * 34 + GAP : talks ? words + 16 : 32, H = open_ ? ROW : 28;
@@ -402,6 +408,11 @@ static void drawCard() {
   present(card, at, cardWidth, cardHeight, layOut);
   drawBubble();
 }
+static void raiseCard() { // the room moved, changed or came to the front: both follow it
+  if (!cardShown) return;
+  drawCard();
+  for (HWND one : { card, bubble }) SetWindowPos(one, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
 static void showCard(bool on) {
   if (on && !cardShown) {
     cardShown = true;
@@ -411,7 +422,7 @@ static void showCard(bool on) {
     cardShown = false; under = 0; opened = CLOSED;
     ShowWindow(card, SW_HIDE);
     drawBubble();
-    paper.Reset(); letters.Reset(); // memory that is only needed while it shows
+    largeFont.Reset(); largeInk.Reset(); large.Reset(); paper.Reset(); letters.Reset(); // memory that is only needed while it shows
   }
 }
 static void announce(const wstring &what) { news = what; newsUntil = GetTickCount64() + 6000; if (cardShown) drawCard(); }
