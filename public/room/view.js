@@ -72,6 +72,8 @@ export function seat(index, who, where, blend = false) {
 export const showPot = on => { pot.visible = on; yard?.yardPot(on); };
 // Someone's coat and shoes by the door.
 export const showOutdoor = (index, on) => { outdoor[index].visible = on; };
+// Whether they put their umbrella up when it rains or snows in the yard.
+export const showUmbrella = (index, on) => { sitting[index].umbrella = on; };
 
 // The radio on the cabinet, one of `radios` in places.js.
 export const showRadio = chosen => { for (const [name, model] of Object.entries(radioModels)) model.visible = name === chosen; };
@@ -242,7 +244,7 @@ export function draw({ angle, near, around, width, height, rough = false, shadow
   front.position.set(5 + 7.6 * Math.cos(angle + .2), 5.5, 5 + 7.6 * Math.sin(angle + .2));
   if (yard) sitting.forEach((place, i) => {
     const { who, is } = place;
-    yard.shelter(i, place.spot, who ? overHead({ at: [0, 0, 0], turn: 0 }, is)[1] - (is.cat ? -.15 : .35) : 0, place, who?.root.position.z ?? 0, !place.name || is?.cat);
+    yard.shelter(i, place.spot, who && place.umbrella !== false ? overHead({ at: [0, 0, 0], turn: 0 }, is)[1] - (is.cat ? -.15 : .35) : 0, place, who?.root.position.z ?? 0, !place.name || is?.cat);
   });
   sitting.forEach(place => snap(place, unit));
   scene.updateMatrixWorld(true);

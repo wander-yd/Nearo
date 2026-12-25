@@ -731,10 +731,11 @@ function broadcast(room) {
       seat: person.seat,
       decor: room.decor,
       yard: Boolean(room.yard),
+      umbrella: person.umbrella !== false,
       cafe,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), share: friend.share ?? null, ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), umbrella: friend.umbrella !== false, share: friend.share ?? null, ...statusOf(friend) }
         : null,
       mine: person.share ?? null, // your own shared song, with the title that was looked up
       left: friend || cafe?.friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
@@ -939,6 +940,11 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     // Both go out to the yard or back in together, and not while one of them focuses. Only in memory.
     if ('yard' in message) {
       if (typeof message.yard === 'boolean' && !focuses(room)) room.yard = message.yard;
+      return broadcast(room);
+    }
+    // Each puts their own umbrella up or away. In memory too, and up at first.
+    if ('umbrella' in message) {
+      if (typeof message.umbrella === 'boolean') person.umbrella = message.umbrella;
       return broadcast(room);
     }
     const { away = false, name, look, status, custom, later, ago } = message;

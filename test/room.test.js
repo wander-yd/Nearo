@@ -67,12 +67,20 @@ test('both go out to the yard and back in, and not during a focus', async () => 
   await a.click('#yard-go');
   await says(a, '回屋里');
   await says(b, '回屋里');
+  // Their own umbrella: the other one's stays up.
+  const up = page => page.getAttribute('#umbrella', 'aria-checked');
+  await openPanel(a, 'view');
+  await a.click('#umbrella');
+  assert.equal(await up(a), 'false');
+  assert.equal(await up(b), 'true');
   await a.reload();
   await friendHere(a);
   await says(a, '回屋里');
+  assert.equal(await up(a), 'false', 'still away after a reload');
   await openPanel(b, 'view');
   await b.click('#yard-go');
   await says(a, '去院子');
+  assert.ok(!await a.isVisible('#umbrella'));
   await startFocus(b);
   await until(a, 'the way out to rest', () => document.getElementById('yard-go').disabled);
   assert.equal(await a.textContent('#yard-note'), '专注结束后可以去');

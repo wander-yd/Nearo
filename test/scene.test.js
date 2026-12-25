@@ -127,6 +127,7 @@ const parts = {
     for (const weather of ['rain', 'snow']) {
       view.setWeather(weather); view.breathe(2); seen['only ' + weather] = shot();
       for (const pose of ['sit', 'focus', 'cook', 'out']) add('umbrella ' + weather + pose, { look: presets.black, pose }); // dry
+      view.showUmbrella(0, false); view.showUmbrella(1, false); add('umbrella away ' + weather, { look: presets.black, pose: 'sit' }); view.showUmbrella(0, true); view.showUmbrella(1, true);
       add('an animal in ' + weather, { cat: 'cat' });
     }
     view.seat(0, null); view.seat(1, null); view.setWeather('clear');

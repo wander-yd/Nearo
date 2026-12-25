@@ -1443,12 +1443,15 @@ decorPanel.addEventListener('click', event => {
 });
 
 // ---- The yard: both are there or neither is. The server says where, and then both are seen walking.
-let yard = false;
+let yard = false, umbrella = true;
+const umbrellaGo = byId('umbrella');
 const yardGo = byId('yard-go'), yardNote = byId('yard-note');
 function showYard(focusing) {
   setText(byId('yard-name'), t(yard ? 'yardBack' : 'yardOut'));
   yardGo.querySelector('use').setAttribute('href', yard ? '#i-cabin' : '#i-fir');
   yardGo.disabled = focusing;
+  umbrellaGo.hidden = !yard;
+  umbrellaGo.setAttribute('aria-checked', String(umbrella));
   const note = focusing ? 'yardFocus' : byId('scene').dataset.kind === 'pictures' ? 'yardStored' : '';
   yardNote.hidden = !note;
   if (note) setText(yardNote, t(note));
@@ -1457,6 +1460,13 @@ yardGo.addEventListener('click', () => {
   if (ws?.readyState !== WebSocket.OPEN) return;
   ws.send(JSON.stringify({ yard: !yard }));
   closeSheet(true);
+});
+
+umbrellaGo.addEventListener('click', () => {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  umbrella = !umbrella; // each has their own, and the other one sees it
+  ws.send(JSON.stringify({ umbrella }));
+  render();
 });
 
 function timeOfDay(date = new Date()) {
@@ -1481,7 +1491,7 @@ function updateScene(lampOn) {
   stage.dataset.weather = air.weather;
   const now = new Date();
   // The hands move every five minutes: at this size nobody sees less, and each move is a new picture.
-  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, decor, seats: shown });
+  room.show({ time, weather: air.weather, clock: now.getHours() * 60 + Math.floor(now.getMinutes() / 5) * 5, lampOn: air.light > 10 && (lampOn || time !== 'day'), light: air.light / 100, radio: air.radio, decor, seats: shown.map((who, i) => ({ ...who, umbrella: i === seat ? umbrella : friend?.umbrella !== false })) });
 }
 
 // person: { name, tag, state, status, time, later }. The tag is the short name over their head.
@@ -2217,6 +2227,7 @@ function connect() {
       }
       const came = met && !friend?.online && message.friend?.online;
       yard = message.yard === true;
+      umbrella = message.umbrella !== false;
       room.go(yard, met); // already there when the page opens
       met = true;
       deskOpen = message.desk === true;
