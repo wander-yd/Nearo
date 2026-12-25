@@ -407,6 +407,11 @@ static void drawCard() {
   present(card, at, cardWidth, cardHeight, layOut);
   drawBubble();
 }
+static void raiseCard() { // the room moved, changed or came to the front: both follow it
+  if (!cardShown) return;
+  drawCard();
+  for (HWND one : { card, bubble }) SetWindowPos(one, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
 static void showCard(bool on) {
   if (on && !cardShown) {
     cardShown = true;

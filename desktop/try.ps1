@@ -165,9 +165,9 @@ $shell = New-Object -ComObject Shell.Application; $shell.ToggleDesktop(); Start-
 $shell.ToggleDesktop(); Start-Sleep 2; Write-Host "RESULT the windows are back, it is behind: $(-not (Under $midX $low))"
 Start-Process $exe 'nearo:show'; Start-Sleep 2; $lifted = Under $midX $low; Start-Sleep 9; Write-Host "RESULT called from the page: in front $lifted, then behind $(-not (Under $midX $low))"
 Get-Process notepad* | Stop-Process; Start-Sleep 1; [void](Under $midX $low); RightClick; Start-Sleep 1; [void](Panel); On-Panel 250 398; Click; [void](Panel); Picture 'front'; On-Panel 100 79; Click; Write-Host "RESULT in front again: $(Settings)"
-[System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); [void][Win]::SetCursorPos(5, 5); [void](Friend 'say?status=gym'); Start-Sleep 3; Picture 'gym'; Hover; Start-Sleep 1; Picture 'gymcard'
-[void](Friend 'say?status=custom&words=vibe%20coding'); Start-Sleep 1; Picture 'owncard'; [void][Win]::SetCursorPos(5, 5); Start-Sleep 3; Picture 'ownbubble'
-[void](Friend 'say?act=code'); Start-Sleep 3; Picture 'act'; Hover; Start-Sleep 1; Picture 'actcard'; [void](Friend 'say?status=here')
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); [void][Win]::SetCursorPos(5, 5); [void](Friend 'say?status=gym'); Hover; Start-Sleep 9; Picture 'gymcard'
+[void](Friend 'say?status=custom&words=vibe%20coding'); Start-Sleep 9; Picture 'owncard'
+[void](Friend 'say?act=code'); Start-Sleep 9; Picture 'actcard'; [void](Friend 'say?status=here')
 Stop-Process $p; Start-Sleep 1
 
 # ---- Nearo's own sounds: there are no speakers here, so what would be heard goes into a file

@@ -99,6 +99,7 @@ static int emptyBelow(int height) { // clear rows under the picture, so its feet
 }
 static void paint();
 static void raisePanel();
+static void raiseCard();
 static bool menuOpen = false; // the panel is open
 static int sliding = 0;       // the slider on it being dragged
 static HWND deepest;                 // never shown, below every other window: tells when the desktop itself was called up
@@ -129,6 +130,7 @@ static void place() {
   SetWindowPos(window, depth(), x, y, w, h, SWP_NOACTIVATE);
   if (controller && !painter) controller->put_Bounds({ 0, 0, w, h });
   if (plain) paint();
+  raiseCard();
   raisePanel();
 }
 static void rememberPlace() {
@@ -559,6 +561,7 @@ static void stayInPlace() {
     if (!GetClassNameW(other, kind, 40) || (wcscmp(kind, L"Shell_TrayWnd") && wcscmp(kind, L"Shell_SecondaryTrayWnd"))) continue;
     if (!IsWindowVisible(other) || !GetWindowRect(other, &bar) || !IntersectRect(&both, &mine, &bar)) continue;
     SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    raiseCard();
     return;
   }
 }
