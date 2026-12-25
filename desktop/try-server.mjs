@@ -1,5 +1,5 @@
 // For try.ps1: a real Nearo on port 3998 with two paired people, and the friend's side of it.
-// Port 3999 takes plain requests: /code, /token, /seen, /heard, /say?status=eat&shirt=2&react=wave, /turn?in=10&rest=20 or ago=900 (seconds), /leave, /pet, /paint?how=blue or broken, /restart, /up
+// Port 3999 takes plain requests: /code, /token, /seen, /heard, /say?status=eat&shirt=2&react=wave, /turn?in=10&rest=20 or ago=900 (seconds), /hand?song=lofi-b&playing=1&stay=5, /leave, /pet, /paint?how=blue or broken, /restart, /up
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -47,6 +47,17 @@ const does = {
     if (asked.get('status')) state.status = asked.get('status');
     if (asked.get('shirt')) state.look.shirt = Number(asked.get('shirt'));
     ws.send(JSON.stringify(state));
+  },
+  // Andrew's page hands over other sounds.
+  async hand(asked) {
+    const page = new WebSocket(site.replace('http', 'ws') + '/r/' + room + '?id=' + hex32(), ['nearo', mine.token]);
+    await new Promise(done => page.on('open', done));
+    page.send(JSON.stringify({ sounds: { music: asked.get('song'), room: [{ file: 'rain-soft', level: 1 }, { file: 'ear-cat-purr', level: 1 }], playing: { music: asked.get('playing') === '1' } } }));
+    let took = '';
+    page.on('message', text => { const news = JSON.parse(text); if (news.type === 'took') took += news.part + ' '; });
+    await sleep(Number(asked.get('stay') ?? 0) * 1000 + 500);
+    page.close();
+    return { took };
   },
   leave() { wanted = false; state.status = 'sleep'; ws.send(JSON.stringify(state)); setTimeout(() => ws.close(), 300); },
   // Andrew's page starts a focus that ends in so many seconds, or one that has been counting up for so many.

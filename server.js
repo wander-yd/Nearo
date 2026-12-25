@@ -15,6 +15,7 @@ import { cleanShare, songLink } from './public/share.js';
 import { gather, isList } from './public/tunes.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
+import { cleanHanded } from './public/sounds.js';
 import { buildPage } from './desktop/build-page.mjs';
 
 const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
@@ -974,6 +975,12 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
         if (!devices(other).length && other.floats) other.missed = kind; // for when they look at their phone again
       }
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
+      return;
+    }
+    // The page on a computer hands its sounds to the desktop program there, which says when it plays them. Nothing is kept.
+    if ('sounds' in message) {
+      if (place === 'desk' && person.ws) send(person.ws, { type: 'took', part: message.sounds?.took === 'music' ? 'music' : 'room' });
+      if (place === 'ws' && person.desk) send(person.desk, { type: 'sounds', sounds: cleanHanded(message.sounds) });
       return;
     }
     // A song shown to the other one. Only in memory, and gone when the page closes.
