@@ -842,7 +842,7 @@ if (location.pathname === '/pair' || location.pathname === '/google') {
 await syncAccount();
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', gym: 'statusGym', yoga: 'statusYoga', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
 function statusText({ status, custom }) {
   const kind = cleanStatus(status, custom), own = kind === 'custom' && cleanCustom(custom);
@@ -1451,7 +1451,7 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
+const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', gym: 'saidGym', yoga: 'saidYoga', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 let cafe = null; // the café of this home while it is open: { count, friend }, friend when the other one is there
 const shown = [null, null]; // per seat, for the room
@@ -1620,12 +1620,9 @@ function showCafe(room) {
   if (cafeGo.hidden && invited) stir();
   cafeGo.hidden = !invited || !room;
 }
-for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // whatever they were doing here is over
-  if (myStatus.kind === 'here') return;
+for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // the café starts with what you do here
   noteDay();
-  myStatus = { ...myStatus, kind: 'here', since: Date.now() };
-  try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
-  publish();
+  try { sessionStorage.removeItem('nearo:cafe-status'); } catch {}
 });
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
@@ -1823,7 +1820,11 @@ function friendStateAt(now) {
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
-let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
+let choseAt = 0; // when something was last chosen on this page or at the café, for when the desktop program is open too
+try {
+  choseAt = Number(sessionStorage.getItem('nearo:cafe-chose')) || 0;
+  sessionStorage.removeItem('nearo:cafe-chose');
+} catch {}
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
@@ -2076,7 +2077,7 @@ function noteDay() {
   day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
-const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', gym: '#b8483a', yoga: '#2fa3b5', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
 function describeDay(kind) {
   if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
   let custom = null;
