@@ -266,3 +266,25 @@ test('a page hands its sounds to the desktop, which says when it plays them', as
   assert.deepEqual((await desk.wait('nothing it can play', m => m.type === 'sounds' && !m.sounds.music)).sounds.room, []);
   desk.ws.close(); page.ws.close();
 });
+
+test('"just the two of us" brings a tub for whoever takes a bath, and an armchair for the other one', async () => {
+  const { files } = buildPage(), page = await newUser(browser);
+  await page.route('http://desk.test/**', route => {
+    const name = new URL(route.request().url()).pathname, body = files[name];
+    return route.fulfill(body === undefined ? { status: 404 } : { contentType: name.endsWith('.js') ? 'text/javascript' : 'text/html', body });
+  });
+  const does = kind => ({ look: null, state: 'idle', kind }), scene = (...seats) => JSON.stringify({ time: 'day', lampOn: false, decor: null, seats });
+  await page.goto('http://desk.test/index.html?look=duo&saver=0&key=k&opacity=1&angle=1.57&scene=' + encodeURIComponent(scene(does('rest'), does('eat'))));
+  await page.waitForFunction(() => window.told?.includes('ready'), null, { timeout: 60_000 });
+  const there = async (...seats) => {
+    await page.evaluate(text => hear('scene ' + text), scene(...seats));
+    return page.evaluate(async () => { const { pieces } = await import('/room/furniture.js'); return Object.keys(pieces).filter(name => pieces[name].visible).join(); });
+  };
+  assert.equal(await there(does('bath'), does('eat')), 'chair');
+  assert.equal(await there(does('bath'), does('bath')), '');
+  assert.equal(await there({ pet: true, mine: null, asleep: false, plans: '' }, does('bath')), 'chair');
+  assert.equal(await there(does('laptop'), does('laptop')), 'desk');
+  assert.equal(await there(does('rest'), does('eat')), 'sofa');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
