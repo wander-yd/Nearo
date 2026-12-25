@@ -33,6 +33,8 @@
   <string name="status_cook">Cook</string>
   <string name="status_phone">Phone</string>
   <string name="status_laptop">Laptop</string>
+  <string name="status_gym">Work out</string>
+  <string name="status_yoga">Yoga</string>
   <string name="status_sleep">Bed</string>
   <string name="status_out">Out</string>
 </resources>

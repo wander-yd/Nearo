@@ -24,10 +24,10 @@ import java.util.function.IntConsumer;
 class FloatCard extends ScrollView {
   static final int PAPER = 0xff2f2823, BUTTON = 0xff40372f, CHOSEN = 0xffebc38d, TEXT = 0xfff5e9d8, DARK = 0xff2b2118;
   private final List<Runnable> refreshers = new ArrayList<>();
-  private static final String[] KINDS = { "here", "rest", "eat", "cook", "phone", "laptop", "sleep", "out" }; // as in public/status.js
-  private static final String[] ICONS = { "🙂", "🛋️", "🍜", "🍲", "📱", "💻", "🌙", "🧳" };
+  private static final String[] KINDS = { "here", "rest", "eat", "cook", "phone", "laptop", "gym", "yoga", "sleep", "out" }; // as in public/status.js
+  private static final String[] ICONS = { "🙂", "🛋️", "🍜", "🍲", "📱", "💻", "💪", "🧘", "🌙", "🧳" };
   private static final int[] NAMES = { R.string.status_here, R.string.status_rest, R.string.status_eat, R.string.status_cook,
-    R.string.status_phone, R.string.status_laptop, R.string.status_sleep, R.string.status_out };
+    R.string.status_phone, R.string.status_laptop, R.string.status_gym, R.string.status_yoga, R.string.status_sleep, R.string.status_out };
   private final Runnable outside;
   private final FloatService room;
   private final LinearLayout all, main, looks; // looks: the second page, with size and look
@@ -78,7 +78,7 @@ class FloatCard extends ScrollView {
     focus.addView(until);
     for (int i = 0; i < KINDS.length; i++) {
       String kind = KINDS[i];
-      choice(i < 4 ? first : second, ICONS[i], NAMES[i], true, () -> !state(room.link.me).equals("break") && room.link.me.status.equals(kind), () -> room.link.choose(kind));
+      choice(i < KINDS.length / 2 ? first : second, ICONS[i], NAMES[i], true, () -> !state(room.link.me).equals("break") && room.link.me.status.equals(kind), () -> room.link.choose(kind));
     }
     refreshers.add(() -> {
       boolean busy = state(room.link.me).equals("focus");
