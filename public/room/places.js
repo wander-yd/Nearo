@@ -30,10 +30,11 @@ export const radios = ['tapes', 'boombox', 'wooden'];
 // Without a wall it stands free along wall 1 and can be tapped from every side.
 // seen: how far the view can turn from straight in front of the wall, either way, before
 // something else on the wall is in the way.
+// inside: not in the yard.
 export const objects = {
   fire: { wall: 1, at: [1.5, .95, plan.fire], size: [1.7, 1.5] },
-  clock: { wall: 1, at: [1.18, 4.75, plan.fire], size: [1.8, 1.8] },
-  album: { wall: 1, at: [.13, 4.1, 4.88], size: [2.24, 1.74], seen: [-1, 1.15] }, // the two of you, between the chimney and the shelves
+  clock: { inside: true, wall: 1, at: [1.18, 4.75, plan.fire], size: [1.8, 1.8] },
+  album: { inside: true, wall: 1, at: [.13, 4.1, 4.88], size: [2.24, 1.74], seen: [-1, 1.15] }, // the two of you, between the chimney and the shelves
   radio: { at: [.72, 2.2, plan.radio.at[1]], size: [2.05, 1.7, .85] }, // holds every one of `radios`, on its cabinet
 };
 
@@ -50,17 +51,18 @@ export const spots = {
   fireLeft: { at: [2.8, 0, 1.2], turn: -.15, standing: true },
   fireRight: { at: [2.7, 0, 3.95], turn: -2.5, standing: true },
   // ready to go out, by the shoes
-  outLeft: { at: [7.6, 0, 5.9], turn: .3, standing: true },
-  outRight: { at: [7.6, 0, 7.6], turn: .3, standing: true },
+  outLeft: { at: [7.9, 0, 5.4], turn: .3, standing: true },
+  outRight: { at: [7.95, 0, 7.6], turn: .3, standing: true },
   // room to exercise, beside each other as the room is first seen
   fitLeft: { at: [7.65, 0, 7.25], turn: .75, standing: true },
   fitRight: { at: [8.3, 0, 4.35], turn: .75, standing: true },
 };
 export const CAT = .35; // the cat curls up further back
 // Where each seat's person goes for each pose, so two people never share a spot.
+// On the free floor by the door the first person stays in front and the second behind, whatever each does.
 const goes = [
-  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft', out: 'outLeft', gym: 'fitLeft', yoga: 'fitLeft' },
-  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight', out: 'outRight', gym: 'fitRight', yoga: 'fitRight' },
+  { sit: 'chair', rest: 'sofaLeft', eat: 'sofaLeft', phone: 'chair', laptop: 'deskLeft', focus: 'deskLeft', cook: 'fireLeft', out: 'outRight', walk: 'fitLeft', gym: 'fitLeft', yoga: 'fitLeft', draw: 'fitLeft', clean: 'fitLeft', water: 'fitLeft', bath: 'fitLeft', code: 'deskLeft', nap: 'deskLeft' },
+  { sit: 'sofaRight', rest: 'sofaRight', eat: 'sofaRight', phone: 'sofaRight', laptop: 'deskRight', focus: 'deskRight', cook: 'fireRight', out: 'outLeft', walk: 'fitRight', gym: 'fitRight', yoga: 'fitRight', draw: 'fitRight', clean: 'fitRight', water: 'fitRight', bath: 'fitRight', code: 'deskRight', nap: 'deskRight' },
 ];
 export const spotFor = (index, who) => goes[index][who?.pose] ?? goes[index].sit; // cats and empty seats: the usual spot
 export const atDesk = spot => spot.startsWith('desk');
@@ -70,9 +72,13 @@ export const atDesk = spot => spot.startsWith('desk');
 export const TILE = { width: 80, height: 80 };
 export const tiles = {
   here: { pose: 'sit', middle: [0, 1.75, .2] }, rest: { pose: 'rest', middle: [0, 1.75, .45] }, eat: { pose: 'eat', middle: [0, 1.75, .45] },
-  cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop' },
-  sleep: { pose: 'sleep', time: 'evening', middle: [.35, 1.75, 0] }, out: { pose: 'out', middle: [.25, 1.7, -.2], from: DIAGONAL }, read: { pose: 'read' }, drink: { pose: 'drink' },
-  gym: { pose: 'gym', middle: [0, 1.75, 0] }, yoga: { pose: 'yoga', middle: [0, 1.6, 0] },
+  cook: { pose: 'cook', from: DIAGONAL }, phone: { pose: 'phone' }, laptop: { pose: 'laptop', middle: [0, 1.4, .5] },
+  sleep: { pose: 'sleep', time: 'evening', middle: [.35, 1.75, 0] }, out: { pose: 'out', middle: [.25, 1.7, -.2], from: DIAGONAL }, read: { pose: 'read', middle: [.4, 1.45, 0] }, drink: { pose: 'drink' },
+  gym: { pose: 'gym', middle: [0, 1.75, 0] }, yoga: { pose: 'yoga', middle: [0, 1.6, 0] }, write: { pose: 'focus', middle: [0, 1.4, .5] },
+  draw: { pose: 'draw', middle: [.35, 1.6, -.2], from: DIAGONAL }, game: { pose: 'game', middle: [.4, 1.55, 0] }, guitar: { pose: 'guitar', middle: [.4, 1.55, 0] },
+  clean: { pose: 'clean', middle: [.1, 1.15, .1] }, water: { pose: 'water', middle: [.3, 1.35, .3] }, bath: { pose: 'bath', middle: [0, 1.55, 0] },
+  code: { pose: 'code', middle: [0, 1.5, .4] }, music: { pose: 'music', middle: [.2, 1.8, 0] }, knit: { pose: 'knit', middle: [.4, 1.55, 0] }, nap: { pose: 'nap', middle: [0, 1.4, .5] },
+  walk: { pose: 'walk', middle: [0, 1.7, 0] },
 };
 // The angle that shows the face of whoever is on this spot.
 export const facing = spot => TAU / 4 - spots[spot].turn + (spots[spot].turn ? 2 : -2) * STEP;
@@ -83,18 +89,22 @@ export const seats = [{ look: presets.black }, { look: presets.white }];
 // Pixels per unit of length, before the picture is enlarged.
 const UNIT = 12.4 * Math.sqrt(1.5);
 export const FULL = { width: 232, height: 226 }; // the whole room at any angle fits in this
+export const LIFTS = [-15, 0, 15]; // looking from lower, as usual or higher, in degrees; the outer two are the limits
+const USUAL = Math.asin(1 / Math.sqrt(3)); // about 35 degrees above the floor
+export const fullHeight = lift => FULL.height + Math.max(0, lift) * 2.4; // from higher up the floor reaches further up and down
 export const SHEET = { width: 244, height: 236, across: 8, angles: 40 }; // one stored picture
 
 // near: closer to the two people. around: closer, with this spot or this [x, height, y] in the middle.
-export function camera(angle, near, around) {
-  const c = Math.cos(angle), s = Math.sin(angle), l = Math.sqrt(1.5), at = Array.isArray(around) ? around : around && spots[around].at;
+// lift: how many degrees higher than usual, see LIFTS.
+export function camera(angle, near, around, lift = 0) {
+  const c = Math.cos(angle), s = Math.sin(angle), high = Math.sin(USUAL + lift * TAU / 360), flat = Math.cos(USUAL + lift * TAU / 360), at = Array.isArray(around) ? around : around && spots[around].at;
   return {
     target: at ? [at[0], Array.isArray(around) ? at[1] : 2.05, at[2]] : near ? [5.4, 1.7, 4.6] : [5, 2.25, 5],
     zoom: near || around ? 1.6 : 1,
     unit: UNIT * (near || around ? 1.6 : 1),
-    toward: [c / l, Math.SQRT1_2 / l, s / l],
+    toward: [c * flat, high, s * flat],
     right: [s, 0, -c],
-    up: [-c * Math.SQRT1_2 / l, 1 / l, -s * Math.SQRT1_2 / l],
+    up: [-c * high, flat, -s * high],
   };
 }
 

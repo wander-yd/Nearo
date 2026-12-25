@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { cleanCustom, cleanStatus, emojiFor, ownPose } from '../public/status.js';
+import { cleanCustom, cleanStatus, emojiFor, fromWords, ownDoes } from '../public/status.js';
 import { closePanel, launch, mySeat, newUser, openPanel, output, pickLook, pickStatus as pick, roomPath, roomReady, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
@@ -37,7 +37,7 @@ test('a status reaches the friend and the room list, without how long it has las
 
   for (const [kind, label, emoji, pose] of [
     ['gym', '健身', '💪', 'idle'], ['yoga', '瑜伽', '🧘', 'idle'],
-    ['rest', '休息', '🛋️', 'idle'], ['eat', '吃东西', '🍜', 'idle'], ['cook', '煮饭', '🍲', 'idle'], ['phone', '玩手机', '📱', 'phone'], ['laptop', '用电脑', '💻', 'idle'],
+    ['walk', '走走', '🚶', 'idle'], ['rest', '休息', '🛋️', 'idle'], ['eat', '吃东西', '🍜', 'idle'], ['cook', '煮饭', '🍲', 'idle'], ['phone', '玩手机', '📱', 'phone'], ['laptop', '用电脑', '💻', 'idle'],
   ]) {
     await pick(a, kind);
     assert.equal(await a.getAttribute(`[data-status=${kind}]`, 'aria-pressed'), 'true');
@@ -134,9 +134,25 @@ test('own statuses are cleaned: 20 characters, one emoji, nothing else', () => {
   assert.equal(cleanStatus('toString'), 'here');
 });
 
+test('an emoji alone is a status, picked or typed', async () => {
+  assert.deepEqual(['🔥', ' 🔥 🐱', '🔥 hot'].map(words => fromWords(words, '💬')), [{ emoji: '🔥', words: '' }, { emoji: '🔥', words: '🐱' }, { emoji: '💬', words: '🔥 hot' }]);
+  const path = roomPath(), a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  const seat = await mySeat(a);
+  const use = async act => { await openPanel(a, 'status'); await a.click('#status-tab-own'); await a.click('#own-new'); await act(); await a.click('#own-form .primary'); };
+  const shows = emoji => until(b, emoji + ' and nothing else', ([i, emoji]) => ['emoji', 'words', 'label'].map(part => document.querySelector(`#seat${i}-scene .bubble-${part}`).textContent).join('|') === emoji + '||', [seat, emoji]);
+  await use(() => a.click('.emojis [data-emoji="🥰"]'));
+  await shows('🥰');
+  await use(() => a.fill('#own-words', '🐸'));
+  await shows('🐸');
+  assert.equal(await a.locator('#own-row [data-own]').count(), 2);
+});
+
 test('your own words find their emoji and what you are seen doing', () => {
-  for (const [words, emoji] of [['shower', '🛁'], ['洗澡', '🛁'], ['reading a book', '📚'], ['看書', '📚'], ['Coffee', '☕'], ['喝茶', '☕'], ['健身', '💪'], ['yoga', '🧘'], ['跑步', '🏃'], ['party', '💬'], ['', '💬']]) assert.equal(emojiFor(words), emoji, words);
-  assert.deepEqual(['📚', '☕', '🧘', '🛁'].map(ownPose), ['read', 'drink', 'yoga', 'sit']);
+  for (const [words, emoji] of [['shower', '🛁'], ['洗澡', '🛁'], ['reading a book', '📚'], ['看書', '📚'], ['Coffee', '☕'], ['喝茶', '☕'], ['健身', '💪'], ['yoga', '🧘'], ['跑步', '🏃'], ['散步', '🚶'], ['🔥', '🔥'], ['party', '💬'], ['', '💬']]) assert.equal(emojiFor(words), emoji, words);
+  assert.deepEqual(['📚', '☕', '🧘', '🛁', '🔥'].map(ownDoes), ['read', 'drink', 'yoga', 'bath', 'here']);
 });
 
 test('statuses you wrote are all kept, and can be changed and removed', async () => {
@@ -372,7 +388,7 @@ test('the clock shows only for a focus and its break, then the status comes back
 
   await startFocus(page);
   await page.waitForSelector('#timer:visible');
-  assert.ok(await page.isHidden('#now'), 'no status button while focusing');
+  assert.equal(await page.textContent('#now-label'), '写字', 'during a focus the button says what you do meanwhile');
   await toBreak(page);
   await until(page, 'break', () => document.getElementById('phase').textContent === '休息中');
   assert.ok(await page.isVisible('#timer') && await page.isVisible('#now'));
