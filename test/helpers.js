@@ -1,4 +1,5 @@
 // Shared test helpers: a real server per test file and isolated browser users.
+import { groups } from '../public/status.js';
 import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -175,10 +176,12 @@ export async function toBreak(page) {
   await shiftTurn(page, { end: -1000 });
   await until(page, 'on a break', () => document.getElementById('stage').dataset.state === 'break');
 }
+// The tab something stands under.
+export const groupOf = kind => Object.keys(groups).find(name => Object.hasOwn(groups[name], kind)) ?? 'own';
 export async function pickStatus(page, kind) {
   await openPanel(page, 'status');
-  await page.click(kind === 'custom' ? '#status-tab-own' : '#status-tab-all');
-  await page.click(`#status-pick [data-status=${kind}]`);
+  await page.click(`#status-tabs [data-group=${groupOf(kind)}]`);
+  await page.click(`#status-pick [data-status=${kind}]:visible`);
   await closePanel(page);
 }
 

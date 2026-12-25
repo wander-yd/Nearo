@@ -25,15 +25,15 @@ jobs:
         run: |
           mkdir out
           rc /nologo /fo out\nearo.res nearo.rc
-          cl /nologo /std:c++20 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include main.cpp out\nearo.res /Foout\ /Fe:out\Nearo.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib bcrypt.lib d2d1.lib dwrite.lib windowsapp.lib
+          cl /nologo /std:c++20 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include main.cpp out\nearo.res /Foout\ /Fe:out\Nearo.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib bcrypt.lib d2d1.lib dwrite.lib mfplat.lib mfreadwrite.lib mfuuid.lib windowsapp.lib
       - name: An older and a newer version, signed with a key only for this run
         shell: cmd
         working-directory: desktop
         run: |
           node try-key.mjs
           cl /nologo /std:c++20 /utf-8 /O1 /EHsc /MT try-player.cpp /Foout\player- /Fe:out\player.exe /link /SUBSYSTEM:WINDOWS user32.lib ole32.lib windowsapp.lib
-          cl /nologo /std:c++20 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include /DBUILD=1 /FItry-key.h main.cpp out\nearo.res /Foout\old- /Fe:out\old.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib bcrypt.lib d2d1.lib dwrite.lib windowsapp.lib
-          cl /nologo /std:c++20 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include /DBUILD=9999 /FItry-key.h main.cpp out\nearo.res /Foout\new- /Fe:out\new.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib bcrypt.lib d2d1.lib dwrite.lib windowsapp.lib
+          cl /nologo /std:c++20 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include /DBUILD=1 /FItry-key.h main.cpp out\nearo.res /Foout\old- /Fe:out\old.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib bcrypt.lib d2d1.lib dwrite.lib mfplat.lib mfreadwrite.lib mfuuid.lib windowsapp.lib
+          cl /nologo /std:c++20 /utf-8 /O1 /W3 /EHsc /MT /I. /Isdk\Microsoft.Web.WebView2\build\native\include /DBUILD=9999 /FItry-key.h main.cpp out\nearo.res /Foout\new- /Fe:out\new.exe /link /SUBSYSTEM:WINDOWS sdk\Microsoft.Web.WebView2\build\native\x64\WebView2LoaderStatic.lib user32.lib gdi32.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib version.lib dcomp.lib psapi.lib windowscodecs.lib crypt32.lib winhttp.lib bcrypt.lib d2d1.lib dwrite.lib mfplat.lib mfreadwrite.lib mfuuid.lib windowsapp.lib
           node publish.mjs out\new.exe out\try-key.pem 9999
       - name: A Nearo of its own to talk to
         shell: pwsh

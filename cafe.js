@@ -64,6 +64,7 @@ export function createCafes({ version, most, cleanName, send, moved, atHome }) {
       const now = Date.now();
       if (now - since > 10_000) { since = now; count = 0; }
       if (++count > MOST_MESSAGES) return ws.terminate();
+      if (bytes.length > 1024) return ws.close(1009); // only cameras at home need more
       let message;
       try { message = JSON.parse(bytes); } catch { return; }
       if (message && typeof message === 'object') hear(message);

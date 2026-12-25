@@ -94,6 +94,18 @@ export function cleanSounds(kept) {
   };
 }
 
+// What a page hands to the desktop program on the same computer: what to play, and what plays in the page now.
+// The program doesn't know the files, so each comes with its times. A song from your own files stays here.
+export function cleanHanded(from) {
+  const files = Object.values(kinds).flat(), song = songs.includes(from?.music) || isTune(from?.music) || isRadio(from?.music) ? from.music : null;
+  const room = Array.isArray(from?.room) ? from.room.filter(one => files.includes(one?.file) && typeof one.level === 'number' && one.level >= 0 && one.level <= 1.5).slice(0, files.length) : [];
+  return {
+    music: song && { song, loop: loops[song] ?? 0 },
+    room: room.map(({ file, level }) => ({ song: file, level, loop: loops[file] ?? 0, gap: loops[file] ? 0 : file === kinds.cat[0] ? .4 : 2.5 })),
+    playing: Object.fromEntries(parts.map(part => [part, from?.playing?.[part] === true])),
+  };
+}
+
 // changed: called whenever the panel should be drawn again. mine: your own music, see my-songs.js.
 // failed: called when a song of your own cannot be played.
 // clock: the time that both devices share.
@@ -113,6 +125,8 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   // A song heard together: { song, at }, at is when it began. Everyone plays it from the same place.
   let pair = null;
   try { pair = JSON.parse(sessionStorage.getItem(pairKey)); } catch {}
+  let two = false, apart = 0; // whether the other one hears the same now
+  const canShare = song => songs.includes(song) || isTune(song);
   let through = 0; // the break that someone wanted music in
   let hush = 0, hushed = null; // until when the music is silent for a break, and which part is: 'music', or 'room' without any
   const paused = new Map(); // where a song of Nearo's stopped for a break
@@ -141,12 +155,15 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   const own = folder => mine.list().filter(song => Boolean(song.path) === folder).map(song => 'own:' + song.id);
   const album = song => (isRadio(song) ? set.radios : isTune(song) ? tunes.list(styleOf(song)).map(tune => tune.song) : isOwn(song) ? own(song.startsWith('own:folder/')) : songs);
   let more = null; // the list of songs like one that was liked, for when this one is over
-  function after(song, step) {
+  // chosen: someone skipped, instead of the song being over.
+  function after(song, step, chosen = false) {
     const all = album(song), at = all.indexOf(song), wanted = song => !set.never.includes(numberOf(song));
     // Two who listen together get the same songs, whatever each of them likes.
-    if (isTune(song) && !pair) {
+    if (isTune(song) && (!two || chosen)) {
       const alike = step > 0 && more ? tunes.list(more).find(tune => wanted(tune.song)) : null;
       if (alike) { more = null; return alike.song; }
+      const others = set.order === 'mix' ? all.filter(other => other !== song && wanted(other)) : [];
+      if (others.length) return others[Math.floor(Math.random() * others.length)];
       for (let i = 1; i <= all.length; i++) {
         const next = all[(at + step * i + all.length * i) % all.length];
         if (wanted(next)) return next;
@@ -157,9 +174,11 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     return all[at < 0 ? 0 : (at + step + all.length) % all.length] ?? null;
   }
 
+  // What plays when a song is over.
+  const following = song => (!two && set.order === 'one' ? song : after(song, 1));
   // Songs from Jamendo that two hear together follow each other at the same moments: the next begins when this one is over.
   function catchUp() {
-    for (let tune; isTune(pair?.song) && (tune = tunes.find(pair.song)) && place(pair.song) >= tune.seconds - .5;) pair = { song: after(pair.song, 1), at: pair.at + tune.seconds * 1000 };
+    for (let tune; isTune(pair?.song) && (tune = tunes.find(pair.song)) && place(pair.song) >= tune.seconds - .5;) pair = { song: following(pair.song), at: pair.at + tune.seconds * 1000 };
     if (pair) set.song = pair.song;
   }
 
@@ -369,9 +388,9 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
         if (wrong) failed();
         if (pair && !wrong && misses < 5) {
           const { seconds } = tunes.find(file);
-          pair = { song: after(file, 1), at: pair.at + seconds * 1000 };
+          pair = { song: following(file), at: pair.at + seconds * 1000 };
           set.song = pair.song;
-        } else if (misses < Math.min(all.length, 5)) set.song = !wrong && set.order === 'one' && !isTune(file) ? file : after(file, 1);
+        } else if (misses < Math.min(all.length, 5)) set.song = wrong ? after(file, 1) : following(file);
         else { misses = 0; playing.music = false; }
         update();
       });
@@ -395,7 +414,11 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   }, 3000);
   function sync() {
     if (pair && playing.music && set.song === pair.song && !beds.has('song')) catchUp();
-    if (pair && (!playing.music || set.song !== pair.song)) { pair = null; keep(); }
+    // Whoever shows what they hear goes on showing it with the next song they pick.
+    if (pair && (!playing.music || set.song !== pair.song)) {
+      pair = playing.music && canShare(set.song) ? { song: set.song, at: Math.round(clock()) } : null;
+      keep();
+    }
     hushed = !hush ? null : playing.music && set.song ? 'music' : 'room';
     const wanted = new Map();
     if (playing.room && hushed !== 'room') for (const kind of mix().on) wanted.set(kind, [fileOf(kind), levelOf(kind) * 1.4]);
@@ -411,9 +434,26 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       if (!bed) lay(name, file, level);
       else if (bed.level !== level) { bed.level = level; bed.sound.level(level); }
     }
+    tellPhone();
     changed();
   }
   const update = () => { keep(); sync(); };
+
+  // The phone's app keeps what plays here going behind other apps, with buttons of its own.
+  let last = null; // what they paused, or what played last
+  function tellPhone() {
+    const music = playing.music && Boolean(set.song) && set.song !== 'phone', room = playing.room && mix().on.length > 0;
+    if (music || room) last = { music, room };
+    const waits = last?.music && set.song && set.song !== 'phone' || last?.room && mix().on.length > 0;
+    phone?.mine(music ? 'music' : room ? 'room' : waits ? 'paused' : 'off', button => {
+      if (button === 'next' || button === 'previous') {
+        if (!set.song || set.song === 'phone') return;
+        set.song = after(set.song, button === 'next' ? 1 : -1);
+        playing.music = Boolean(set.song);
+      } else for (const part of parts) if (last?.[part] && !(part === 'music' && set.song === 'phone')) playing[part] = button === 'play';
+      update();
+    });
+  }
 
   // Any tap lets the browser play what is waiting.
   for (const event of ['pointerup', 'keydown']) document.addEventListener(event, () => {
@@ -424,6 +464,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     if (!document.hidden && live.size) context.suspend().then(() => context.resume()).catch(() => {});
   });
   if (playing.music || playing.room) sync();
+  else tellPhone();
   // What the phone says. Nearo's own sounds count as playing there, so then only silence tells something;
   // and while the music rests it is quiet, but not stopped.
   phone?.listen(on => {
@@ -442,10 +483,18 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
   return {
     // What the panel shows.
     state: () => ({
-      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, stations: set.stations, radios: set.radios, liked: set.liked, never: set.never, order: set.order, together: pair && { ...pair }, volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
+      playing: { ...playing }, hush: hushed && playing[hushed] ? { part: hushed, until: hush } : null, quiet: cleanQuiet(set), focusing, song: set.song, stations: set.stations, radios: set.radios, liked: set.liked, never: set.never, order: set.order, together: pair && { ...pair }, two: Boolean(pair) && two, canShare: playing.music && canShare(set.song), volume: { ...set.volume }, alerts: set.alerts, actions: set.actions,
       mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
+    // For the desktop program, see cleanHanded.
+    hand: () => ({ music: set.song, room: mix().on.map(kind => ({ file: fileOf(kind), level: levelOf(kind) * 1.4 })), playing: { music: playing.music && set.song !== 'phone', room: playing.room } }),
+    // The desktop program plays this part now, so it stops here.
+    took(part) {
+      if (!parts.includes(part) || !playing[part] || part === 'music' && set.song === 'phone') return;
+      playing[part] = false;
+      update();
+    },
     toggle(kind) {
       const bed = ownMix(), on = bed.on.includes(kind);
       bed.on = on ? bed.on.filter(name => name !== kind) : [...bed.on, kind];
@@ -553,9 +602,14 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       playing.music = true;
       update();
     },
+    // Whether the other one hears the same. Their next song begins a moment before or after yours, so it takes a while to count as apart.
+    both(same) {
+      if (same) { clearTimeout(apart); apart = 0; two = true; }
+      else if (two) apart ||= setTimeout(() => { apart = 0; two = false; changed(); }, 10_000);
+    },
     skip(step) {
       if (set.song === 'phone') return press(step > 0 ? 'next' : 'previous');
-      set.song = set.song ? after(set.song, step) : songs.at(step > 0 ? 0 : -1);
+      set.song = set.song ? after(set.song, step, true) : songs.at(step > 0 ? 0 : -1);
       playing.music = true;
       update();
     },

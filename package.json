@@ -8,7 +8,9 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test --test-concurrency=4 \"test/!(scene).test.js\" && node --test test/scene.test.js",
+    "test": "npm run test:pages && npm run test:room",
+    "test:pages": "node --test --test-concurrency=4 \"test/!(scene).test.js\"",
+    "test:room": "node --test test/scene.test.js",
     "pictures": "node scripts/room-pictures.js",
     "cafe-pictures": "node scripts/cafe-pictures.js",
     "character": "node scripts/character-sheet.js"
