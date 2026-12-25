@@ -61,6 +61,7 @@ test('two people always share one room, whoever opens whose link', async () => {
   await b.goto(linkA);
   await b.waitForURL(/\/r\//);
   assert.equal(b.url(), room, 'opening the same link again');
+  await roomReady(b); // it lists its room while starting
   const rooms = await b.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:rooms')).map(entry => entry.path));
   assert.deepEqual(rooms, [new URL(room).pathname], 'the room is listed once');
 
