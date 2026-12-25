@@ -2,7 +2,7 @@
 // (a stand-in for Google's pages). Needs Postgres, like accounts.test.js.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import { launch, newUser, openPanel, roomPath, roomReady, setMyName, startServer, until } from './helpers.js';
 
@@ -14,10 +14,18 @@ let server, browser, google;
 const pages = [];
 
 // Google's two pages: one sends the person back with a code, the other trades it.
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const base64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+// The token that the phone's list of accounts gives the Android app.
+function phoneToken(nonce, change = {}, key = privateKey) {
+  const text = base64({ alg: 'RS256', kid: 'one' }) + '.' + base64({ iss: 'https://accounts.google.com', aud: clientId, sub: fake.sub, email: fake.sub + '@example.com', nonce, exp: Date.now() / 1000 + 600, ...change });
+  return text + '.' + sign('RSA-SHA256', Buffer.from(text), key).toString('base64url');
+}
 const fake = { sub: '', change: {}, codes: new Map() };
 function startGoogle() {
   const http = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/keys') return response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'one', alg: 'RS256', use: 'sig' }] }));
     if (url.pathname === '/auth') {
       const asked = Object.fromEntries(url.searchParams);
       const back = new URL(asked.redirect_uri);
@@ -46,7 +54,7 @@ before(async () => {
   google = await startGoogle();
   server = await startServer({ env: {
     DATABASE_URL: database, GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: 'test-secret',
-    GOOGLE_AUTH_URL: google.url + '/auth', GOOGLE_TOKEN_URL: google.url + '/token',
+    GOOGLE_AUTH_URL: google.url + '/auth', GOOGLE_TOKEN_URL: google.url + '/token', GOOGLE_KEYS_URL: google.url + '/keys',
   } });
   browser = await launch();
 });
@@ -263,6 +271,83 @@ test('the Android app offers only the code until it can do more', { skip }, asyn
     await page.click('#pair-view [data-lang=en]');
     assert.equal(await page.textContent('#pair-view h1'), 'Sign in to Nearo');
   }
+});
+
+// A page in the Android app; answer(message) says what the app replies.
+async function inApp(answer) {
+  const page = await device({ userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/140.0 Mobile NearoApp/6' });
+  await page.exposeFunction('appAnswers', answer);
+  await page.addInitScript(() => {
+    window.nearoSignIn = { async postMessage(text) { const data = await appAnswers(text); this.onmessage({ data }); } };
+  });
+  return page;
+}
+
+test('the Android app signs in with the phone\'s Google account', { skip }, async () => {
+  fake.sub = 'fay-' + run;
+  let change = {}, said = '';
+  const phone = await inApp(message => {
+    const [what, client, nonce] = message.split(' ');
+    assert.deepEqual([what, client], ['google', clientId]);
+    return said || 'token ' + phoneToken(nonce, change);
+  });
+  await phone.goto(server.url + '/pair');
+  for (const [answer, message] of [['none', '没有完成'], ['failed', '没有登录成功']]) {
+    said = answer;
+    await phone.click('#signin-google');
+    await phone.waitForSelector(`#pair-status:has-text("${message}")`);
+  }
+  said = '';
+  await phone.click('#signin-google');
+  await phone.click('#google-first');
+  await phone.waitForURL(/\/r\//);
+  await until(phone, 'an account', () => localStorage.getItem('body-doubling:token'));
+
+  const web = await device(); // the same account as with Google's page in a browser
+  await web.goto(server.url + '/pair');
+  await web.click('#signin-google');
+  await web.waitForURL(/\/r\//);
+  assert.equal(await stored(web, 'self'), await stored(phone, 'self'));
+
+  const other = await inApp(message => 'token ' + phoneToken(message.split(' ')[2])); // adds it to an account of its own
+  await room(other);
+  fake.sub = 'gus-' + run;
+  await openSignIns(other);
+  await other.click('#add-google');
+  await other.waitForSelector('#signin-list:has-text("gus-")');
+});
+
+test('a token from the app counts only when Google signed it for this sign-in, once', { skip }, async () => {
+  fake.sub = 'hal-' + run;
+  const post = (path, body) => fetch(server.url + path, { method: 'POST', body: JSON.stringify(body) });
+  const start = async () => (await post('/api/google/start', { app: true })).json();
+  const stranger = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+  for (const make of [nonce => phoneToken(nonce, {}, stranger), nonce => phoneToken(nonce, { aud: 'another-app' }), nonce => phoneToken(nonce, { iss: 'https://example.com' }), nonce => phoneToken(nonce, { exp: 1 }), () => phoneToken('another'),
+    nonce => base64({ alg: 'none' }) + '.' + phoneToken(nonce).split('.')[1] + '.', () => 'nonsense']) {
+    const { nonce, state } = await start();
+    assert.equal((await post('/api/google/finish', { token: make(nonce), state })).status, 400);
+  }
+  const { nonce, state } = await start(), token = phoneToken(nonce);
+  assert.equal((await post('/api/google/finish', { token, state })).status, 200);
+  assert.equal((await post('/api/google/finish', { token, state })).status, 400);
+});
+
+test('the Android app scans the code on another device', { skip }, async () => {
+  const one = await device();
+  await room(one, 'Ivy ' + run);
+  const { code } = await (await fetch(server.url + '/api/pair', { method: 'POST', headers: { Authorization: 'Bearer ' + await stored(one, 'token') } })).json();
+  let answer = 'code';
+  const phone = await inApp(message => { assert.equal(message, 'scan'); return answer; });
+  await phone.goto(server.url + '/pair');
+  await phone.click('#signin-scan');
+  await phone.waitForSelector('#pair-status:has-text("不正确")'); // some other QR code
+  answer = 'code ' + code;
+  await phone.screenshot({ path: 'test-output/signin-app.png' });
+  await phone.click('#signin-scan');
+  await phone.waitForURL(/\/r\//);
+  assert.equal(await stored(phone, 'self'), await stored(one, 'self'));
+  await one.goto(server.url + '/pair');
+  assert.equal(await one.isHidden('#signin-scan'), true);
 });
 
 test('no console errors', { skip }, () => {
