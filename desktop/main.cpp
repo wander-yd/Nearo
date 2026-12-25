@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 10 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 11 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -527,6 +527,7 @@ static void choose(int id) {
 }
 #include "panel.h"
 #include "weather.h"
+#include "icons.h"
 
 // ---- the mouse
 // With "through" on, clicks reach what is behind, unless Ctrl is held.
@@ -805,7 +806,7 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     case WM_APP + 2: if (!hidden) { liftedUntil = GetTickCount64() + 8000; place(); announce(T(L"在這裡 👋")); play(seat, L"wave"); } return 0; // the page asked for it
     case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) openPanel(true); return 0;
     case WM_TIMER:
-      if (w == 1) { static int n = 0; watchMouse(); watchCard(); showWeather(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInPlace(); }
+      if (w == 1) { static int n = 0; watchMouse(); watchCard(); showWeather(); showIcons(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInPlace(); }
       if (w == 2) { watchFullScreen(); everySecond(); }
       if (w == 3) { KillTimer(hwnd, 3); sinceTime = usedTime(); since = GetTickCount64(); }
       return 0;

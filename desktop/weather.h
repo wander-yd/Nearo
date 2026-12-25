@@ -2,6 +2,8 @@
 // cloud with rain or snow, in the room's own pixels, as in android/.../FloatWeather.java.
 #pragma once
 
+struct Icon { HWND window = nullptr; wstring shown; double x = 0, y = 0; bool on = false; };
+static Icon icons[2]; // over the heads, see icons.h
 static HWND cloud; // on a window of its own that belongs to the room's, so it always stays just in front of it
 static const char *cloudRows[] = { // edge, light, shade
   "..............eeeeee....................",
@@ -48,21 +50,27 @@ static std::vector<DWORD> drawWeather(int beat) {
     fill(left + at * times, row * times, times, times, one == 'e' ? 0x59627a : one == 's' ? 0xb4bfd2 : 0xe6ebf4);
   return dots;
 }
-// Just in front of the room, so that whatever covers the room covers the weather too.
-static void keepCloudClose() {
+// Just in front of the room, so that whatever covers the room covers the weather and the icons too.
+static void keepCompanyClose() {
   static int waits = 0;
-  HWND next = GetWindow(window, GW_HWNDPREV);
-  while (next && next != cloud && !IsWindowVisible(next)) next = GetWindow(next, GW_HWNDPREV);
+  std::vector<HWND> company;
+  for (HWND one : { cloud, icons[0].window, icons[1].window }) if (one && IsWindow(one)) company.push_back(one);
+  if (company.empty()) return;
+  auto ours = [&](HWND one) { return std::find(company.begin(), company.end(), one) != company.end(); };
   const bool top = GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST;
-  if (next == cloud && top == bool(GetWindowLongPtrW(cloud, GWL_EXSTYLE) & WS_EX_TOPMOST)) { waits = 0; return; }
+  size_t close = 0;
+  for (HWND next = GetWindow(window, GW_HWNDPREV); next && (ours(next) || !IsWindowVisible(next)); next = GetWindow(next, GW_HWNDPREV))
+    if (ours(next) && top == bool(GetWindowLongPtrW(next, GWL_EXSTYLE) & WS_EX_TOPMOST)) close++;
+  if (close == company.size()) { waits = 0; return; }
   if (waits++ % 8) return; // not again and again, should something always come between
   const UINT only = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-  if (top) {
-    SetWindowPos(cloud, HWND_TOPMOST, 0, 0, 0, 0, only);
-    for (next = GetWindow(window, GW_HWNDPREV); next == cloud;) next = GetWindow(next, GW_HWNDPREV);
-    if (next) SetWindowPos(cloud, next, 0, 0, 0, 0, only);
+  if (top) for (HWND one : company) {
+    SetWindowPos(one, HWND_TOPMOST, 0, 0, 0, 0, only);
+    HWND next = GetWindow(window, GW_HWNDPREV);
+    while (next && ours(next)) next = GetWindow(next, GW_HWNDPREV);
+    if (next) SetWindowPos(one, next, 0, 0, 0, 0, only);
   } else {
-    SetWindowPos(cloud, HWND_BOTTOM, 0, 0, 0, 0, only);
+    for (size_t i = company.size(); i--;) SetWindowPos(company[i], HWND_BOTTOM, 0, 0, 0, 0, only);
     SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, only);
   }
 }
@@ -79,7 +87,6 @@ static void showWeather() { // every 60 ms
     shown.clear();
     if (!cloud) return;
   }
-  if (IsWindowVisible(cloud)) keepCloudClose();
   if (!saver && ++ticks % 3 == 0) beat++; // in power saving it stands still, like everything else
   RECT r;
   GetWindowRect(window, &r);
@@ -106,5 +113,5 @@ static void showWeather() { // every 60 ms
   }
   DeleteDC(memory);
   ReleaseDC(nullptr, screen);
-  if (!IsWindowVisible(cloud)) { keepCloudClose(); ShowWindow(cloud, SW_SHOWNOACTIVATE); }
+  if (!IsWindowVisible(cloud)) { keepCompanyClose(); ShowWindow(cloud, SW_SHOWNOACTIVATE); }
 }
