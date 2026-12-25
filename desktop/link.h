@@ -277,6 +277,7 @@ struct Person {
 };
 static Person me, mate;
 static wstring decor; // how the home is furnished, as JSON, or empty
+static wstring weather = L"clear", daylight = L"auto"; // as chosen in Nearo, see public/air.js
 static bool mateHere = false, matePresent = false, pageOpen = false, firstNews = true, unsent = false;
 static bool mateLeft = false; // they said what they were off to do, in `mate`
 static long long leftAt = 0, clockOff = 0;
@@ -361,6 +362,13 @@ static void readPerson(const JsonObject &from, Person &who) {
   if (from.HasKey(L"later")) who.later = yesIn(from, L"later");
 }
 static void readDecor(const JsonObject &from) { if (JsonObject one = partOf(from, L"decor")) decor = one.Stringify(); }
+static void readAir(const JsonObject &from) {
+  JsonObject air = partOf(from, L"air");
+  if (!air) return;
+  const wstring falls = textIn(air, L"weather"), time = textIn(air, L"time");
+  weather = falls == L"rain" || falls == L"snow" ? falls : L"clear";
+  daylight = time == L"day" || time == L"evening" || time == L"night" ? time : L"auto";
+}
 static wstring turnOf(const Person &who) { return L"\"end\":" + std::to_wstring(who.end) + L",\"up\":" + std::to_wstring(who.up) + L",\"rest\":" + std::to_wstring(who.rest) + L",\"from\":" + std::to_wstring(who.from); }
 static wstring customOf(const Person &who) { return who.emoji.empty() ? L"null" : L"{\"emoji\":" + inQuotes(who.emoji) + L",\"words\":" + inQuotes(who.words) + L"}"; }
 
@@ -369,13 +377,13 @@ static wstring mineFile() { return folder + L"\\me.json"; }
 static void keepMine() {
   static wstring kept;
   wstring text = L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + customOf(me) + L",\"name\":" + inQuotes(me.name)
-    + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"pet\":" + (me.pet.empty() ? L"null" : me.pet) + L",\"decor\":" + (decor.empty() ? L"null" : decor) + L",\"mate\":" + inQuotes(mate.name) + L"}";
+    + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"pet\":" + (me.pet.empty() ? L"null" : me.pet) + L",\"decor\":" + (decor.empty() ? L"null" : decor) + L",\"mate\":" + inQuotes(mate.name) + L",\"air\":{\"weather\":" + inQuotes(weather) + L",\"time\":" + inQuotes(daylight) + L"}}";
   if (text != kept && writeFile(mineFile(), utf8(text))) kept = text;
 }
 static void backAgain() { if (me.status == L"sleep" || me.status == L"out") me.status = L"here"; } // starting it means you are here
 static void readMine() {
   JsonObject kept = nullptr;
-  if (JsonObject::TryParse(wide(readFile(mineFile())), kept)) { readPerson(kept, me); mate.name = textIn(kept, L"mate"); readDecor(kept); }
+  if (JsonObject::TryParse(wide(readFile(mineFile())), kept)) { readPerson(kept, me); mate.name = textIn(kept, L"mate"); readDecor(kept); readAir(kept); }
   if (me.status.empty()) me.status = L"here";
   me.later = true;
   backAgain();

@@ -159,7 +159,7 @@ Stop-Process $player; Start-Sleep 3; [void](Panel); Write-Host "RESULT panel whe
 Stop-Process $p; Start-Sleep 1
 # ---- behind other windows, on the desktop
 Start-Process notepad; Start-Sleep 3
-Try-It 'behind' "look=floor`r`nsaver=1`r`nfront=0" 12
+[void](Friend 'air?weather=snow&time=night'); Try-It 'behind' "look=floor`r`nsaver=1`r`nfront=0" 12
 Room; $pad = (Get-Process notepad* | Where-Object MainWindowHandle | Select-Object -First 1).MainWindowHandle
 [void][Win]::MoveWindow($pad, $r.L - 40, $r.T - 40, 560, 560, $true); [void][Win]::SetForegroundWindow($pad); Start-Sleep 1
 Write-Host "RESULT behind the other window: $(-not (Under $midX $low))"; Picture 'behindpad'
@@ -169,7 +169,7 @@ Start-Process $exe 'nearo:show'; Start-Sleep 2; $lifted = Under $midX $low; Star
 Get-Process notepad* | Stop-Process; Start-Sleep 1; [void](Under $midX $low); RightClick; Start-Sleep 1; [void](Panel); On-Panel 250 398; Click; [void](Panel); Picture 'front'; On-Panel 100 79; Click; Write-Host "RESULT in front again: $(Settings)"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); [void][Win]::SetCursorPos(5, 5); [void](Friend 'say?status=gym'); Hover; Start-Sleep 9; Picture 'gymcard'
 [void](Friend 'say?status=custom&words=vibe%20coding'); Start-Sleep 9; Picture 'owncard'
-[void](Friend 'say?act=code'); Start-Sleep 9; Picture 'actcard'; [void](Friend 'say?status=here')
+[void](Friend 'air?weather=clear'); [void](Friend 'say?act=code'); Start-Sleep 9; Picture 'actcard'; [void](Friend 'say?status=here')
 Stop-Process $p; Start-Sleep 1
 
 # ---- Nearo's own sounds: there are no speakers here, so what would be heard goes into a file
@@ -201,6 +201,10 @@ On-Panel 256 314; Click; Start-Sleep 9; [void](Panel); Picture 'soundradio'; Wri
 [void](Panel); On-Panel 256 354; Click; Start-Sleep 10; Write-Host "RESULT rain and the cat: $([Heard]::Last($heard_, 8))"; On-Panel 256 354; Click
 On-Panel 256 314; Click; Start-Sleep 2; [void](Friend 'turn?in=4&rest=10'); Start-Sleep 3; $was = [Heard]::Last($heard_, 1); Start-Sleep 6; $n = Size; Start-Sleep 1; $still = $n -eq (Size); Start-Sleep 10; Write-Host "RESULT before a break $was, in it nothing $still, after it $([Heard]::Last($heard_, 1))"
 Stop-Process $p; Start-Sleep 1
+[void](Friend 'air?weather=rain'); Try-It 'rainycabin' "look=cabin" 14
+Stop-Process $p; Start-Sleep 1
+Try-It 'rainyfloor' "look=floor" 14
+Room; Write-Host "RESULT the rain lets the mouse through: $(Under $midX $low)"; Stop-Process $p; Start-Sleep 1
 Try-It 'duo' "look=duo" 14
 Room; [void](Under ($r.L + 330) ($r.T + 180)); Start-Sleep 1; Picture 'duocard'
 Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
