@@ -1583,12 +1583,9 @@ function showCafe(room) {
   if (cafeGo.hidden && invited) stir();
   cafeGo.hidden = !invited || !room;
 }
-for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // whatever they were doing here is over
-  if (myStatus.kind === 'here') return;
+for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // the café starts with what you do here
   noteDay();
-  myStatus = { ...myStatus, kind: 'here', since: Date.now() };
-  try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
-  publish();
+  try { sessionStorage.removeItem('nearo:cafe-status'); } catch {}
 });
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
@@ -1786,7 +1783,11 @@ function friendStateAt(now) {
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
-let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
+let choseAt = 0; // when something was last chosen on this page or at the café, for when the desktop program is open too
+try {
+  choseAt = Number(sessionStorage.getItem('nearo:cafe-chose')) || 0;
+  sessionStorage.removeItem('nearo:cafe-chose');
+} catch {}
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
