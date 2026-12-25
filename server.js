@@ -15,6 +15,7 @@ import { cleanShare, songLink } from './public/share.js';
 import { gather, isList } from './public/tunes.js';
 import { cleanDecor } from './public/decor.js';
 import { cleanTurn, stateOf } from './public/turns.js';
+import { cleanHanded } from './public/sounds.js';
 import { buildPage } from './desktop/build-page.mjs';
 
 const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
@@ -50,6 +51,7 @@ const sources = Object.entries({
   '/album.js': ['album.js', 'text/javascript'],
   '/bubbles.js': ['bubbles.js', 'text/javascript'],
   '/photos.js': ['photos.js', 'text/javascript'],
+  '/film.js': ['film.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
   '/sounds.js': ['sounds.js', 'text/javascript'],
@@ -118,6 +120,17 @@ const personId = /^[a-f0-9]{32}$/;
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
 const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0 });
+// Live pictures go straight from one browser to the other. The server only knows whether someone's camera
+// is on and whether they watch, and hands over what the two browsers say to find each other (film.js).
+const LONGEST = 1024, LONGEST_FILM = 16_384; // bytes of a message
+const filmOf = person => ({ cam: person.cam ?? null, watch: person.watch ?? null });
+function cleanFilm(film) {
+  const { n, side, sdp, ice } = film ?? {};
+  if (!Number.isSafeInteger(n) || n < 0 || !['cam', 'eye'].includes(side)) return null;
+  if (typeof sdp === 'string' && sdp.startsWith('v=0')) return { n, side, sdp };
+  if (typeof ice?.candidate !== 'string' || ice.candidate.length > 500) return null;
+  return { n, side, ice: { candidate: ice.candidate, sdpMid: typeof ice.sdpMid === 'string' ? ice.sdpMid.slice(0, 20) : null, sdpMLineIndex: Number.isSafeInteger(ice.sdpMLineIndex) ? ice.sdpMLineIndex : null } };
+}
 const statusOf = person => ({ status: person.status ?? 'here', custom: person.custom ?? null });
 
 // Who else is in each of the asker's rooms, for the room list.
@@ -674,7 +687,7 @@ const server = createServer((request, response) => {
   response.end(zipped ? file[3] : file[0]);
 });
 
-const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const sockets = new WebSocketServer({ noServer: true, maxPayload: LONGEST_FILM });
 const cafes = createCafes({
   version, most: maxRooms, cleanName, send,
   moved: home => { if (rooms.has(home)) broadcast(rooms.get(home)); },
@@ -767,7 +780,7 @@ function broadcast(room) {
       cafe,
       now, // both devices time shared moments by this clock
       friend: friend
-        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), umbrella: friend.umbrella !== false, share: friend.share ?? null, ...statusOf(friend) }
+        ? { ...turnOf(friend), seat: friend.seat, away: Boolean(friend.away), online: online(friend, now), name: friend.name ?? '', look: friend.look ?? null, later: Boolean(friend.later), umbrella: friend.umbrella !== false, share: friend.share ?? null, ...filmOf(friend), ...statusOf(friend) }
         : null,
       mine: person.share ?? null, // your own shared song, with the title that was looked up
       left: friend || cafe?.friend ? null : [...said.get(person.code) ?? []].findLast(([id]) => id !== person.id)?.[1] ?? null,
@@ -921,6 +934,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
   if (!small) {
     person.phone = phone;
     person.away = false;
+    person.cam = person.watch = null; // each page starts with its camera off
   }
   room.set(id, person);
   if (closed && !small) cafes.wentHome(code, account);
@@ -937,6 +951,21 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     let message;
     try { message = JSON.parse(bytes); } catch { return; }
     if (!message || typeof message !== 'object') return;
+    if ('film' in message) {
+      const film = closed && !small && cleanFilm(message.film), now = Date.now();
+      if (!film) return;
+      if (now - (person.filmed ?? 0) > 10_000) Object.assign(person, { filmed: now, films: 0 });
+      if (++person.films > 200) return; // a link needs about twenty
+      for (const other of room.values()) if (other !== person && other.ws) send(other.ws, { type: 'film', film });
+      return;
+    }
+    if (bytes.length > LONGEST) return ws.close(1009);
+    if ('cam' in message) {
+      if (!closed || small) return;
+      person.cam = ['on', 'away'].includes(message.cam) ? message.cam : null;
+      person.watch = ['small', 'large'].includes(message.watch) ? message.watch : null;
+      return broadcast(room);
+    }
     if ('react' in message) {
       const kind = message.react;
       if (!['wave', 'heart', 'drink', 'warm', 'toast'].includes(kind)) return;
@@ -949,6 +978,12 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
         if (!devices(other).length && other.floats) other.missed = kind; // for when they look at their phone again
       }
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
+      return;
+    }
+    // The page on a computer hands its sounds to the desktop program there, which says when it plays them. Nothing is kept.
+    if ('sounds' in message) {
+      if (place === 'desk' && person.ws) send(person.ws, { type: 'took', part: message.sounds?.took === 'music' ? 'music' : 'room' });
+      if (place === 'ws' && person.desk) send(person.desk, { type: 'sounds', sounds: cleanHanded(message.sounds) });
       return;
     }
     // A song shown to the other one. Only in memory, and gone when the page closes.
@@ -1012,7 +1047,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
   ws.on('close', reason => {
     if (person[place] !== ws) return;
     person[place] = null;
-    if (!small) person.share = null;
+    if (!small) person.share = person.cam = person.watch = null;
     person.seen = Date.now();
     if (place === 'float' && reason === 4000) person.floats = false; // switched off
     // Phones (iOS especially) may freeze before sending away; treat a mid-focus drop as away.

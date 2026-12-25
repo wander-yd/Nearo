@@ -10,6 +10,7 @@ import { cleanTurn, noTurn, overAt, quiet, restAfter, rests, stateOf, turnFor } 
 import { cleanDecor, parts as decorParts, setOf, sets } from '/decor.js';
 import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos } from '/photos.js';
+import { createFilm } from '/film.js';
 import { createAlarm, createSounds } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
@@ -1214,7 +1215,16 @@ if (!Object.hasOwn(musicApps, musicApp ?? '')) musicApp = null;
 let settled = false; // whether the rest of this file is ready: who you are and who your friend is
 const phoneMusic = createPhoneMusic();
 const tunes = createTunes(() => soundPanel?.draw());
-const sounds = createSounds(() => { if (settled) endShare(); soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
+const sounds = createSounds(() => { if (settled) { endShare(); handSounds(); } soundPanel?.draw(); }, mySongs, songFailed, () => Date.now() + clockOff, tunes, phoneMusic);
+// The desktop program plays what was chosen on the computer. It hears of every change while both are open.
+let handed = '';
+function handSounds() {
+  if (!deskOpen || !/Windows/.test(navigator.userAgent) || ws?.readyState !== WebSocket.OPEN) return;
+  const now = JSON.stringify({ sounds: sounds.hand() });
+  if (now === handed) return;
+  handed = now;
+  ws.send(now);
+}
 function tellShare() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ share: myShare }));
 }
@@ -1591,7 +1601,7 @@ function render() {
   noteDay();
   dayWheel.keepUp();
   if (waitingVersion) {
-    if (state !== 'focus' && !pipWindow && !openSheet && !photos.isOpen() && !sounds.ringing()) return reloadFor(waitingVersion);
+    if (state !== 'focus' && !pipWindow && !openSheet && !photos.isOpen() && !films.live() && !sounds.ringing()) return reloadFor(waitingVersion);
     if (notice.dataset.i18n !== 'updateLater') showNotice('updateLater');
   }
   // The timer shows only during a focus and its break; otherwise you are just together.
@@ -1613,7 +1623,7 @@ function render() {
   const since = Math.max(myStatus.since, overAt(turn));
   const myTime = state === 'idle' && myStatus.kind !== 'here' ? elapsed(now - since) : '';
   const myText = updateSeat(seat, { name: myName ? t('youNamed', myName) : t('you'), state, status: mine, time: myTime });
-  syncWakeLock(state === 'focus');
+  syncWakeLock(state === 'focus' || films.live());
   const friendState = friendStateAt(now);
   const friendHere = Boolean(friend) && (friend.online || friendState === 'phone');
   const friendLeft = friendState === 'focus' && !friend.up ? clock(friend.end - now) : '';
@@ -1651,6 +1661,7 @@ function render() {
   showYard(focusing);
   updateScene(focusing);
   photos.float(seats[1 - seat].scene, seats[seat].scene);
+  films.draw();
   bubbles.place();
   toastButton.hidden = !canToast(); // also while the card is open
   if (openCard >= 0) placeCard();
@@ -2055,11 +2066,11 @@ let seenBy = {};
 try { seenBy = JSON.parse(localStorage.getItem(seenKey)) ?? {}; } catch {}
 const seen = kind => {
   const kept = Object.hasOwn(seenBy, kind) ? seenBy[kind] : null;
-  return { room: kept?.room !== false, time: kept?.time !== false, later: kind === 'focus' && kept?.later !== false };
+  return { room: kept?.room !== false, time: kept?.time !== false, later: kind === 'focus' && kept?.later !== false, film: ['off', 'large'].includes(kept?.film) ? kept.film : 'small' };
 };
 const seenKind = () => (stateOf(turn, Date.now()) === 'focus' ? 'focus' : myStatus.kind);
 const plain = { box: byId('plain'), me: byId('plain-me'), mine: byId('plain-mine'), friend: byId('plain-friend'), theirs: byId('plain-theirs') };
-const seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], reactButton = document.querySelector('[data-see=now]'), reactText = byId('see-react');
+const filmSize = byId('film-size'), seeTitle = byId('see-title'), seeButtons = [...document.querySelectorAll('[data-see]')], reactButton = document.querySelector('[data-see=now]'), reactText = byId('see-react');
 
 function showWhatYouSee(state, status) {
   const now = seen(seenKind());
@@ -2072,6 +2083,8 @@ function showWhatYouSee(state, status) {
   reactButton.hidden = state !== 'focus';
   setText(reactText, t(now.later ? 'reactAfter' : 'reactNow'));
   setText(seeTitle, t('seeing', state === 'focus' ? t('focusing') : status.text));
+  filmSize.hidden = !sharing();
+  for (const button of filmSize.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.film === now.film));
   for (const button of seeButtons) button.setAttribute('aria-pressed', String(button.dataset.see === 'now' ? !now.later : now[button.dataset.see]));
 }
 function see(change) {
@@ -2082,12 +2095,14 @@ function see(change) {
   render();
 }
 byId('view-panel').addEventListener('click', event => {
+  const film = event.target.closest('[data-film]')?.dataset.film;
+  if (film) return see({ film });
   const button = event.target.closest('[data-see]'), part = button?.dataset.see;
   if (!part) return;
   const on = button.getAttribute('aria-pressed') !== 'true';
   see(part === 'now' ? { later: !on } : { [part]: on });
 });
-byId('all-off').addEventListener('click', () => see({ room: false, time: false, later: true }));
+byId('all-off').addEventListener('click', () => see({ room: false, time: false, later: true, film: 'off' }));
 byId('show-room').addEventListener('click', () => see({ room: true }));
 
 // Waves and hearts that arrived while you did not want to be disturbed. Kept in the
@@ -2229,6 +2244,7 @@ function connect() {
     photos.load();
     retry = 1000;
     met = false;
+    films.connected();
     publish();
     if (myShare) tellShare();
   });
@@ -2247,7 +2263,9 @@ function connect() {
       umbrella = message.umbrella !== false;
       room.go(yard, met); // already there when the page opens
       met = true;
+      if (deskOpen !== (message.desk === true)) handed = '';
       deskOpen = message.desk === true;
+      handSounds();
       friend = message.friend;
       if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
       hearSame();
@@ -2275,8 +2293,12 @@ function connect() {
       putOn(look);
       if (openSheet === lookPanel) lookChoices.draw();
       render();
+    } else if (message.type === 'took') {
+      sounds.took(message.part);
     } else if (message.type === 'pairing') {
       pairingChanged().catch(() => {});
+    } else if (message.type === 'film') {
+      films.hear(message.film);
     } else if (message.type === 'photos') {
       photos.load();
     } else if (message.type === 'react') {
@@ -2636,6 +2658,7 @@ function showSheet(name, from) {
     photos.fillGrid();
   }
   if (name === 'focus') focusPanel.open();
+  if (name === 'cam') films.look();
   if (from?.id === 'radio') soundPanel.show('songs');
   if (name === 'menu') showFocused();
   stage.classList.toggle('airing', ['view', 'decor', 'status', 'focus'].includes(name));
@@ -2645,6 +2668,7 @@ function showSheet(name, from) {
 function closeSheet(refocus) {
   if (!openSheet) return;
   if (openSheet === lookPanel) dress(false);
+  if (openSheet.id === 'cam-panel') films.leave();
   openSheet.hidden = true;
   openSheet = null;
   stage.classList.remove('sheeted', 'airing');
@@ -2663,6 +2687,22 @@ const photos = createPhotos({
   reacted: kind => playReaction(1 - seat, kind),
   changed: () => { showAlbumDoor(); if (started) render(); },
 });
+// ---- Live pictures of the two of you. Only at home, like the photos.
+const films = createFilm({
+  stage, t, notify, paired: sharing, isPhone,
+  friend: () => friend,
+  name: () => cleanName(friend?.name) || partnerName(),
+  size: () => seen(seenKind()).film,
+  setSize: film => see({ film }),
+  seat: () => (seen(seenKind()).room ? seats[1 - seat].scene : null),
+  send(data) {
+    if (ws?.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(data));
+    return true;
+  },
+  changed: () => { if (started) render(); },
+});
+byId('cam-go').addEventListener('click', () => { if (films.press()) closeSheet(true); });
 let started = false; // the room draws only once all of this file has run
 // The picture on the wall leads to today's photos, or straight to the album without anyone to share with.
 function showAlbumDoor() {
@@ -2727,7 +2767,7 @@ stage.addEventListener('click', event => {
   if (slipped && event.target.closest('#scene')) return; // turning the room
   const asleep = !awake();
   stir();
-  if (!asleep || event.target.closest('button[data-object], .hit, #photo-new, #photo-view')) return; // people, animals and things in the room answer at once, but a link that leaves Nearo waits
+  if (!asleep || event.target.closest('button[data-object], .hit, #photo-new, #photo-view, #cam, #their')) return; // people, animals and things in the room answer at once, but a link that leaves Nearo waits
   event.stopPropagation(); // the first tap only brings the buttons back
   event.preventDefault();
 }, true);
