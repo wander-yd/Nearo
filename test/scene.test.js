@@ -119,6 +119,21 @@ const parts = {
       view.setLight(time, true); view.setWeather(weather); view.breathe(beat); seen[[time, weather, beat].join(' ')] = shot();
     }
   },
+  'the yard': async (add, view, shot, seen) => {
+    const { presets } = await import('/looks.js');
+    const { objectCount } = await import('/room/shapes.js'), cabin = objectCount();
+    await view.showYard(true); seen.yard = shot();
+    if (objectCount() > cabin) throw new Error('the yard needs more numbers than the cabin');
+    for (const weather of ['rain', 'snow']) {
+      view.setWeather(weather); view.breathe(2); seen['only ' + weather] = shot();
+      for (const pose of ['sit', 'focus', 'cook', 'out']) add('umbrella ' + weather + pose, { look: presets.black, pose }); // dry
+      view.showUmbrella(0, false); view.showUmbrella(1, false); add('umbrella away ' + weather, { look: presets.black, pose: 'sit' }); view.showUmbrella(0, true); view.showUmbrella(1, true);
+      add('an animal in ' + weather, { cat: 'cat' });
+    }
+    view.seat(0, null); view.seat(1, null); view.setWeather('clear');
+    await view.showYard(false); view.breathe(1);
+    if (shot() !== seen.empty) seen['the cabin again'] = seen.empty; // fails below: it should look as at first
+  },
 };
 // Every hair with every height of fringe and face, in three parts because there are so many.
 for (const third of [0, 1, 2]) parts[`every fringe and face, ${third + 1} of 3`] = `async add => {
@@ -462,6 +477,30 @@ test('the café seats four, whatever they wear, in the same picture code', { tim
   });
   assert.equal(new Set(seen).size, seen.length, 'each person who sits down changes the picture');
   await writeFile(join(output, 'cafe.png'), Buffer.from(seen.at(-1).split(',')[1], 'base64'));
+  assert.deepEqual(page.errors, []);
+});
+
+test('the yard: out by the door together, and already there after a reload', { timeout: 120_000 }, async () => {
+  const page = await open(withGl, 'live');
+  const cabin = await page.evaluate(async () => (await import('/room/shapes.js')).objectCount());
+  const things = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#scene [data-object]')].map(thing => [thing.dataset.object, !thing.hidden])));
+  const outside = label => until(page, label, () => document.querySelector('#scene [data-object=clock]').hidden, undefined, 40_000);
+  assert.equal((await things()).clock, true);
+  await openPanel(page, 'view');
+  await page.click('#yard-go');
+  await outside('the yard');
+  const seen = await things();
+  assert.equal(seen.fire, true);
+  assert.equal(seen.album, false);
+  assert.ok(await colours(page) > 40);
+  assert.ok(await page.evaluate(async () => (await import('/room/shapes.js')).objectCount()) < cabin + 25, 'the yard uses the numbers of the cabin again');
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => new MutationObserver(() => { window.dimmed ||= document.getElementById('scene').classList.contains('dark'); }).observe(document.getElementById('scene'), { attributes: true })));
+  await page.reload();
+  await outside('the yard again');
+  assert.ok(!await page.evaluate(() => window.dimmed), 'nobody walks out again');
+  await openPanel(page, 'view');
+  await page.click('#yard-go');
+  await until(page, 'the cabin', () => !document.querySelector('#scene [data-object=clock]').hidden, undefined, 40_000);
   assert.deepEqual(page.errors, []);
 });
 

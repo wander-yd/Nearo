@@ -10,6 +10,7 @@ const CALM = 375; // between pictures while only the fire burns and people breat
 const FEELING = 3000; // how long a wave, a heart or a surprised face lasts
 const TOO_SLOW = { standard: 80, fine: 250 }; // milliseconds for one picture
 const QUARTER = TAU / 4;
+const DARK = 380; // milliseconds until the picture is gone, as in style.css
 // The stored pictures have only these hairstyles; the others borrow the closest one.
 const borrowed = { bob: 'short', pony: 'long', twin: 'long', bun: 'short', braids: 'long', curly: 'messy' };
 const stored = hair => borrowed[hair] ?? hair;
@@ -79,8 +80,37 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: s.mood && pose === 'sit' ? s.mood : pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
       live.seat(i, { look: s.look, pose, stands: (pose === 'read' || pose === 'toast') && !where.standing ? false : undefined, mood, gesture: walks || ['drink', 'sip', 'pet', 'toast'].includes(pose) ? undefined : gesture }, where, moves); // hands full on the way
     });
+    now.seats.forEach((s, i) => live.showUmbrella(i, Boolean(s.cat) || s.umbrella !== false));
     now.seats.forEach((s, i) => live.showOutdoor(i, s.plans !== 'out' && s.pose !== 'out')); // out in their own coat and shoes
     live.showPot(now.seats.some(s => s.pose === 'cook'));
+  }
+
+  // ---- between the cabin and the yard
+  let away = false, home = { yard: false, walk: false }, trip = null, lost = false; // away: the yard is what the 3D room shows
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  // Both go together: to the door, a short dark moment, and on to the same seats in the other place.
+  async function travel(yard) {
+    const shown = live; // may be gone for a while meanwhile
+    const walks = home.walk && idles() && !hidden() && settings.dressing == null;
+    if (walks) {
+      const t = Date.now(), legs = walkers.map((walker, i) => (yard ? walker.exit(['doorLeft', 'doorRight'][i], QUARTER, t, i * 250) : walker.exit(['yardLeft', 'yardRight'][i], Math.PI, t, i * 250)));
+      refresh();
+      await wait(Math.max(0, Math.max(...legs) - 250));
+    }
+    const dims = home.walk && !hidden();
+    if (dims) { wrap.classList.add('dark'); await wait(DARK); }
+    try { await shown.showYard(yard); away = yard; } catch (error) {
+      lost = true; // stays in the cabin
+      console.warn('No yard:', error.message);
+    }
+    if (walks) walkers.forEach((walker, i) => (away ? walker.enter(['yardLeft', 'yardRight'][i], 0, Date.now(), 200 + i * 500) : walker.enter(['doorLeft', 'doorRight'][i], -QUARTER, Date.now(), 200 + i * 500)));
+    nextBeat = 0;
+    refresh();
+    wrap.classList.remove('dark');
+  }
+  function follow() {
+    if (!live || trip || lost || home.yard === away) return;
+    trip = travel(home.yard).finally(() => { trip = null; follow(); });
   }
 
   // Which way to stand to face something and still show the face to whoever looks at the room.
@@ -141,7 +171,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       top.style.setProperty('--pixel', size * looking.zoom + 'px');
     });
     for (const thing of things) {
-      const box = around() || inMini() ? null : objectBox(looking, a, objects[thing.dataset.object]);
+      const box = around() || inMini() || away && !pictures && objects[thing.dataset.object].inside ? null : objectBox(looking, a, objects[thing.dataset.object]);
       thing.hidden = !box;
       if (!box) continue;
       Object.assign(thing.style, {
@@ -311,6 +341,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     refresh();
     wanted = [...asked]; // pictures asked for while there was no 3D room
     paint();
+    follow();
   }
   let starter = null;
   function begin() {
@@ -331,7 +362,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   let key = '';
   return {
     quarter,
-    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), decor (as in ../decor.js, or none for the usual), seats: [{ look, pose, free } or { cat: one of the animals in animals.js, asleep, plans, style, visiting }] }
+    // state: { time: 'day' | 'evening' | 'night', weather: 'clear' | 'rain' | 'snow', clock (minutes since midnight), lampOn, radio (one of `radios` in places.js), decor (as in ../decor.js, or none for the usual), seats: [{ look, pose, free, umbrella (false: not up in the yard) } or { cat: one of the animals in animals.js, asleep, plans, style, visiting }] }
     // plans: 'sleep' or 'out', what the friend who is away said they would do.
     // free: just here, so they may get up for a moment.
     show(state) {
@@ -344,6 +375,13 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       wrap.dataset.time = state.time;
       if (first) begin();
       else if (live) { apply(); refresh(); } else if (pictures) refresh();
+    },
+    // Where the home is now: in the yard or in the cabin. walk: they are seen going there.
+    go(yard, walk) {
+      if (yard === home.yard) return;
+      lost = false;
+      home = { yard, walk: walk && Boolean(live) };
+      follow();
     },
     // A few sips, then back to what they were doing.
     drink(index) {
