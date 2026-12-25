@@ -17,7 +17,7 @@ import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
 import { createPhoneMusic } from '/phone-music.js';
 import { cleanAct, cleanCustom, cleanStatus, emojiFor, fitsFocus, groups, ownDoes, poseOf, statuses } from '/status.js';
-import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
+import { ahead, askApp, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
 const langKey = 'body-doubling:lang';
@@ -400,6 +400,16 @@ async function goToGoogle(add) {
   location.href = url;
 }
 
+// The same with the phone's own list of accounts, in the Android app. Gives what is sent to /api/google/finish,
+// or the message to show.
+async function googleFromApp(add) {
+  const response = await post('/api/google/start', { add, app: true });
+  if (!response.ok) throw new Error(response.status);
+  const { client, nonce, state } = await response.json();
+  const [said, token] = await askApp(`google ${client} ${nonce}`);
+  return said === 'token' ? { token, state } : said === 'none' ? 'signInCancelled' : 'signInFail';
+}
+
 // This browser now belongs to the account: take over what it holds.
 async function arrive({ token: next, switched }) {
   const before = storedLook();
@@ -454,14 +464,15 @@ async function showSignIn() {
   };
   const refused = (response, unknown) => ({ 404: unknown, 429: 'signInBusy', 400: 'signInFail' })[response.status] ?? 'accountError';
 
-  const claim = () => attempt(async () => {
+  const claimed = async () => {
     const code = eightDigits(input.value);
     if (!code) return 'claimFail';
     const response = await post('/api/pair/claim', { code, ...bring() });
     if (response.status === 409) return void (location.href = '/invite#' + code); // an invite, not one of your own devices
     if (!response.ok) return response.status === 400 ? 'claimFail' : refused(response, 'claimFail');
     await finish(await response.json());
-  });
+  };
+  const claim = () => attempt(claimed);
   byId('pair-form').addEventListener('submit', event => {
     event.preventDefault();
     claim();
@@ -474,7 +485,27 @@ async function showSignIn() {
     if (!response.ok) return refused(response, 'passkeyUnknown');
     await finish(await response.json());
   }));
-  googleButton.addEventListener('click', () => attempt(() => goToGoogle(false)));
+  // Google said who it is: signs in, or asks what to do with a Google account that is new here.
+  const knownToGoogle = async response => {
+    if (!response.ok) return refused(response, 'signInFail');
+    const result = await response.json();
+    if (!result.ticket) return finish(result);
+    ticket = result.ticket;
+    byId('signin-ways').hidden = true;
+    byId('signin-new').hidden = false;
+    return 'asked';
+  };
+  googleButton.addEventListener('click', () => attempt(async () => {
+    if (!askApp) return goToGoogle(false);
+    const answer = await googleFromApp(false);
+    return typeof answer === 'string' ? answer : knownToGoogle(await post('/api/google/finish', { ...answer, ...bring() }, 20_000));
+  }));
+  byId('signin-scan').addEventListener('click', () => attempt(async () => {
+    const [said, code = ''] = await askApp('scan');
+    if (said !== 'code') return said === 'none' ? 'signInCancelled' : 'signInFail';
+    input.value = spaced(eightDigits(code) ?? '').trim();
+    return claimed();
+  }));
   byId('google-have').addEventListener('click', () => {
     byId('signin-new').hidden = true;
     byId('signin-ways').hidden = false;
@@ -496,6 +527,7 @@ async function showSignIn() {
     passkeyButton.textContent = t(passkeyButton.dataset.i18n);
     passkeyButton.hidden = !accountsOn || !passkeyFits;
     googleButton.hidden = !googleOn;
+    byId('signin-scan').hidden = !accountsOn || !askApp;
     if (!passkeyButton.hidden) options.prepare();
   };
 
@@ -518,13 +550,7 @@ async function showSignIn() {
       }
       if (!code) return 'signInCancelled';
       if (!response) return 'accountError';
-      if (!response.ok) return refused(response, 'signInFail');
-      const result = await response.json();
-      if (!result.ticket) return finish(result);
-      ticket = result.ticket;
-      byId('signin-ways').hidden = true;
-      byId('signin-new').hidden = false;
-      return 'asked';
+      return knownToGoogle(response);
     });
     if (!signingIn) showWays();
     return;
@@ -682,7 +708,18 @@ function setupSignIns() {
     } catch { say('accountError'); }
     signingIn = false;
   });
-  addGoogle.addEventListener('click', () => { say('linking'); goToGoogle(true).catch(() => say('accountError')); });
+  addGoogle.addEventListener('click', async () => {
+    if (signingIn) return;
+    say('linking');
+    try {
+      if (!askApp) return await goToGoogle(true);
+      const answer = await googleFromApp(true);
+      if (typeof answer === 'string') return say(answer);
+      const response = await post('/api/google/finish', answer, 20_000);
+      await load();
+      say(response.ok ? 'googleAdded' : response.status === 409 ? 'googleTaken' : 'signInFail');
+    } catch { say('accountError'); }
+  });
   byId('add-device').addEventListener('click', () => { location.href = '/?list#link'; });
   langListeners.push(draw);
 }
@@ -1586,12 +1623,9 @@ function showCafe(room) {
   if (cafeGo.hidden && invited) stir();
   cafeGo.hidden = !invited || !room;
 }
-for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // whatever they were doing here is over
-  if (myStatus.kind === 'here') return;
+for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // the café starts with what you do here
   noteDay();
-  myStatus = { ...myStatus, kind: 'here', since: Date.now() };
-  try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
-  publish();
+  try { sessionStorage.removeItem('nearo:cafe-status'); } catch {}
 });
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
@@ -1789,7 +1823,11 @@ function friendStateAt(now) {
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
-let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
+let choseAt = 0; // when something was last chosen on this page or at the café, for when the desktop program is open too
+try {
+  choseAt = Number(sessionStorage.getItem('nearo:cafe-chose')) || 0;
+  sessionStorage.removeItem('nearo:cafe-chose');
+} catch {}
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));

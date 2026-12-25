@@ -1,5 +1,6 @@
 // The café on the page: four stools, drawn in live 3D like the home (see ../room/room.js), or
 // one stored picture where a device cannot. Nobody walks here, so it is much simpler.
+import { start3d } from '../room/start3d.js';
 import { camera, overHead, project, spots, DIAGONAL, FULL, SHEET, STEP, TAU } from './room/places.js';
 
 const BEAT = 125, FRAME = 1000 / 30, QUARTER = TAU / 4, FEELING = 3000;
@@ -141,19 +142,14 @@ export function createPicture(wrap, settings, { clock = Date.now, drew = () => {
     live.setWeather(now.weather);
     live.setClock(now.clock);
   }
-  async function begin() {
-    try {
-      if (window.roomForce === 'pictures') return use(null); // for tests
-      const view = await import('./room/view.js'), rough = settings.detail === 'standard';
-      view.setLight(now.time, true);
-      if (!view.start(0, rough) || window.roomForce !== 'live' && view.measure(rough) > TOO_SLOW[settings.detail]) return use(null);
-      view.canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); use(null); });
-      view.canvas.addEventListener('webglcontextrestored', () => setTimeout(() => use(view)));
-      use(view);
-    } catch (error) {
-      console.warn('Showing the stored picture of the café:', error.message);
-      use(null);
-    }
+  function begin() {
+    start3d({
+      load: again => (again ? import(`./room/view.js${again}`) : import('./room/view.js')),
+      prepare: view => view.setLight(now.time, true),
+      rough: () => settings.detail === 'standard',
+      limit: () => TOO_SLOW[settings.detail],
+      use,
+    });
   }
   new ResizeObserver(refresh).observe(wrap);
   document.addEventListener('visibilitychange', refresh);

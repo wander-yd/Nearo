@@ -171,5 +171,5 @@ export function light(time) {
   for (const lamp of lamps) lamp.intensity = now.lamp;
 }
 
-export const outdoor = seats.map(() => group(scene)), pot = group(scene), radioModels = {};
+export const outdoor = seats.map(() => group(scene)), pot = group(scene), plant = group(scene), radioModels = {};
 export const flicker = () => {}, furnish = () => {};

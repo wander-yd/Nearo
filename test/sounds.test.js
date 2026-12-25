@@ -231,6 +231,49 @@ test('your own music plays one song after the other, stays after a reload and is
   assert.deepEqual(page.errors, []);
 });
 
+test('a song goes on from where it was on the next page, a loop and a file of your own', async () => {
+  const page = await enter();
+  await page.addInitScript(() => {
+    window.loops = []; // where each loop began
+    window.players = new Set();
+    const { start } = AudioBufferSourceNode.prototype, { play } = HTMLMediaElement.prototype;
+    AudioBufferSourceNode.prototype.start = function (when, offset = 0) { if (this.loop) loops.push(offset); return start.apply(this, arguments); };
+    HTMLMediaElement.prototype.play = function () { players.add(this); return play.apply(this, arguments); };
+  });
+  const again = async () => {
+    await page.reload();
+    await roomReady(page);
+    await openPanel(page, 'sound');
+    await page.click('#sound-tab-songs');
+  };
+  const at = () => page.evaluate(() => Math.max(0, ...[...players].map(player => player.currentTime)));
+  await again();
+  await page.click('[data-pick=song-chill]');
+  await until(page, 'the loop', () => loops.length > 0);
+  const first = await page.evaluate(() => loops[0]);
+  await sleep(2500);
+  await again();
+  await until(page, 'the loop again', () => loops.length > 0);
+  const later = await page.evaluate(() => loops[0]) - first;
+  assert.ok(later > 1.5 && later < 10, 'the loop went on after ' + later + ' seconds');
+
+  const chooser = page.waitForEvent('filechooser');
+  await page.click('[data-tape=mine]');
+  await (await chooser).setFiles([tone('Long.wav', 60)]);
+  await page.click('.song-list [data-pick] >> text=Long');
+  await until(page, 'the file', () => [...players].some(player => player.currentTime > 3));
+  await again();
+  await until(page, 'the file again', () => [...players].some(player => player.currentTime > 0));
+  const place = await at();
+  assert.ok(place > 2.5 && place < 20, 'the file went on after ' + place + ' seconds');
+  await pause(page, 'music').click(); // paused, it waits there
+  await again();
+  await pause(page, 'music').click();
+  await until(page, 'the file once more', () => [...players].some(player => player.currentTime > 0));
+  assert.ok(await at() >= place - .5, 'also after a pause');
+  assert.deepEqual(page.errors, []);
+});
+
 test('a folder of music shows a song that is added later', async t => {
   const page = await newProfile({ viewport: { width: 393, height: 851 } });
   t.after(() => page.context().close());

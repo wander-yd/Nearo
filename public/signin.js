@@ -38,11 +38,16 @@ const answer = (made, response) => ({
   response: { clientDataJSON: toText(made.response.clientDataJSON), ...response },
 });
 
-// Nearo's Android app shows the site in a web view: Google does not sign in
+// Nearo's Android app shows the site in a web view: Google's page does not sign in
 // there at all, and passkeys only work from the app's version 3.
 const agent = navigator.userAgent;
 const app = /NearoApp(?:\/(\d+))?/.exec(agent);
-export const googleFits = !app;
+// From version 6 the app can scan a QR code and show the phone's Google accounts (android/…/SignIn.java).
+export const askApp = window.nearoSignIn && (message => new Promise(resolve => {
+  nearoSignIn.onmessage = event => resolve(event.data.split(' '));
+  nearoSignIn.postMessage(message);
+}));
+export const googleFits = !app || Boolean(askApp);
 export const passkeyFits = 'PublicKeyCredential' in window && (!app || Number(app[1]) >= 3);
 // What the person knows it as on this device; ends the names of a few texts.
 export const passkeyKind = /iPhone|iPad/.test(agent) ? 'Face' : /Android/.test(agent) ? 'Finger' : 'Any';
