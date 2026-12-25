@@ -39,7 +39,11 @@ public class Rests extends BroadcastReceiver {
     prefs(context).edit().putBoolean("paused", false).apply();
   }
 
+  /** The same, from the floating room's process. */
+  static final String FORGET = "forget";
+
   @Override public void onReceive(Context context, Intent intent) {
+    if (FORGET.equals(intent.getAction())) { forget(context); return; }
     PendingResult result = goAsync();
     step(context.getApplicationContext(), result::finish);
   }

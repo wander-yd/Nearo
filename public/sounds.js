@@ -1,6 +1,6 @@
 // Every sound in Nearo and what plays it. Each person picks for themselves: the
 // choices stay in this browser, and only the alerts are on until someone turns them off.
-const key = 'body-doubling:sounds', playingKey = 'body-doubling:sounds-playing', pairKey = 'body-doubling:sounds-together';
+const key = 'body-doubling:sounds', playingKey = 'body-doubling:sounds-playing', pairKey = 'body-doubling:sounds-together', placeKey = 'body-doubling:sounds-place';
 
 export const firstStations = ['lofi', 'chillhop', 'jazz', 'piano', 'rock', 'metal'], mostStations = 10;
 
@@ -278,7 +278,21 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     audio.load(); // still within the tap; the song's address comes later
     return { audio, out: mixed ? context.createMediaElementSource(audio) : null };
   }
-  let left = null; // where it was paused: { song, at }
+  let left = null; // where a song that is no loop was paused: { song, at }
+  // From one page to the next, the cabin and the café, a song goes on from where it was.
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(placeKey));
+    sessionStorage.removeItem(placeKey);
+    if (kept?.song === set.song && kept.at > 0) {
+      if (loops[kept.song]) paused.set(kept.song, kept.at);
+      else left = { song: kept.song, at: kept.at };
+    }
+  } catch {}
+  addEventListener('pagehide', () => {
+    if (!set.song || isRadio(set.song)) return;
+    const at = beds.get('song')?.sound.at() || paused.get(set.song) || (left?.song === set.song && left.at);
+    try { if (at) sessionStorage.setItem(placeKey, JSON.stringify({ song: set.song, at })); } catch {}
+  });
   function stream(song, ended) {
     wake().catch(() => {});
     const tune = isTune(song), radio = isRadio(song), plain = radio || tune && walled, player = playerFor(!plain), { audio } = player, events = new AbortController(), { signal } = events, gain = context.createGain(), url = {};

@@ -134,6 +134,23 @@ export function setup() {
       room text PRIMARY KEY,
       decor jsonb NOT NULL
     );
+    -- Books from someone's own reading app. Its key can send books and nothing else, and is stored hashed.
+    CREATE TABLE IF NOT EXISTS books (
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      id text NOT NULL,
+      title text NOT NULL,
+      author text NOT NULL DEFAULT '',
+      percent real NOT NULL,
+      finished boolean NOT NULL,
+      last_read timestamptz NOT NULL,
+      PRIMARY KEY (account_id, id)
+    );
+    CREATE TABLE IF NOT EXISTS reading_keys (
+      id uuid PRIMARY KEY,
+      key_hash text NOT NULL UNIQUE,
+      account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
     -- CREATE INDEX locks out every change to its table, too.
     DO $$ BEGIN
       IF to_regclass('pairings_room') IS NULL THEN CREATE INDEX IF NOT EXISTS pairings_room ON pairings (room); END IF;
@@ -426,6 +443,71 @@ export async function removePhoto(accountId, id) {
   await query('DELETE FROM photos WHERE id = $2 AND account_id = $1', [accountId, id]);
 }
 
+// ---- Books: sent by a reading app with its own key, read by both while they are paired.
+const maxBooks = 2000; // per person
+
+// The key is only ever returned here.
+export async function createReadingKey(accountId) {
+  const key = 'nearo-read-' + newToken();
+  await query('INSERT INTO reading_keys (id, key_hash, account_id) VALUES ($1, $2, $3)', [randomUUID(), hash(key), accountId]);
+  return key;
+}
+
+export async function readingKeys(accountId) {
+  const { rows } = await query('SELECT id, created_at FROM reading_keys WHERE account_id = $1 ORDER BY created_at', [accountId]);
+  return rows.map(row => ({ id: row.id, added: row.created_at.getTime() }));
+}
+
+export async function removeReadingKey(accountId, id) {
+  await query('DELETE FROM reading_keys WHERE account_id = $1 AND id = $2', [accountId, id]);
+}
+
+export async function readerFor(key) {
+  if (typeof key !== 'string' || !key.startsWith('nearo-read-')) return null;
+  return (await query('SELECT account_id FROM reading_keys WHERE key_hash = $1', [hash(key)])).rows[0]?.account_id ?? null;
+}
+
+// books are checked by the server, see books.js. Older news about a book changes nothing.
+// Returns how many were saved, or null when there is no room for the new ones.
+export async function saveBooks(accountId, books) {
+  const { rows } = await query(`
+    WITH sent AS (SELECT * FROM jsonb_to_recordset($2::jsonb) AS s(id text, title text, author text, percent real, finished boolean, last_read timestamptz)),
+      room AS (SELECT (SELECT count(*) FROM books WHERE account_id = $1 AND id NOT IN (SELECT id FROM sent)) + (SELECT count(*) FROM sent) <= $3 AS enough),
+      saved AS (
+        INSERT INTO books (account_id, id, title, author, percent, finished, last_read)
+        SELECT $1, sent.* FROM sent, room WHERE room.enough
+        ON CONFLICT (account_id, id) DO UPDATE SET title = EXCLUDED.title, author = EXCLUDED.author,
+          percent = EXCLUDED.percent, finished = EXCLUDED.finished, last_read = EXCLUDED.last_read
+          WHERE EXCLUDED.last_read >= books.last_read
+        RETURNING id
+      )
+    SELECT (SELECT enough FROM room) AS enough, (SELECT count(*)::int FROM saved) AS saved
+  `, [accountId, JSON.stringify(books), maxBooks]);
+  return rows[0].enough ? rows[0].saved : null;
+}
+
+// Your own books, and of the paired one's only the title and how far they are.
+export async function books(accountId) {
+  const [mine, theirs] = await Promise.all([
+    query('SELECT id, title, author, percent, finished, last_read FROM books WHERE account_id = $1 ORDER BY last_read DESC, id', [accountId]),
+    query(`
+      SELECT b.title, b.percent, b.finished FROM (${activePair}) p
+      JOIN books b ON b.account_id = CASE WHEN p.a = $1 THEN p.b ELSE p.a END ORDER BY b.title, b.id
+    `, [accountId]),
+  ]);
+  return { mine: mine.rows.map(({ last_read: read, ...book }) => ({ ...book, lastRead: read.toISOString() })), theirs: theirs.rows };
+}
+
+async function moveBooks(from, to) {
+  await query(`
+    INSERT INTO books (account_id, id, title, author, percent, finished, last_read)
+    SELECT $2, id, title, author, percent, finished, last_read FROM books WHERE account_id = $1
+    ON CONFLICT (account_id, id) DO UPDATE SET title = EXCLUDED.title, author = EXCLUDED.author,
+      percent = EXCLUDED.percent, finished = EXCLUDED.finished, last_read = EXCLUDED.last_read
+      WHERE EXCLUDED.last_read > books.last_read
+  `, [from, to]);
+}
+
 // self is the creating device's private person id; every linked device takes it,
 // so they all share one personal link.
 export async function createAccount(name, rooms, self, look) {
@@ -541,8 +623,8 @@ export async function claimPairCode(code, from) {
 }
 
 // token is the device's own when it already had an account; that account's rooms
-// come along, and when no other device uses it, so do its personal links and
-// ways to sign in. Nothing is deleted. Returns the device's token.
+// come along, and when no other device uses it, so do its personal links, books
+// and ways to sign in. Nothing is deleted. Returns the device's token.
 async function joinAccount(accountId, { rooms, self, token }) {
   const before = await accountFor(token);
   if (before === accountId) return token;
@@ -556,9 +638,10 @@ async function joinAccount(accountId, { rooms, self, token }) {
   await query('UPDATE devices SET account_id = $2 WHERE token_hash = $1', [hash(token), accountId]);
   const left = await query('SELECT 1 FROM devices WHERE account_id = $1 LIMIT 1', [before]);
   if (!left.rows.length) {
-    for (const table of ['account_links', 'passkeys', 'google_logins']) {
+    for (const table of ['account_links', 'passkeys', 'google_logins', 'reading_keys']) {
       await query(`UPDATE ${table} SET account_id = $2 WHERE account_id = $1`, [before, accountId]);
     }
+    await moveBooks(before, accountId);
     await movePairing(before, accountId);
     await query('UPDATE accounts SET merged_into = $2 WHERE id = $1', [before, accountId]);
   }

@@ -18,7 +18,8 @@ import { createTunes } from '/tunes.js';
 import { applyChange, changeOf, cleanTaste } from '/taste.js';
 import { createPhoneMusic } from '/phone-music.js';
 import { cleanCustom, cleanStatus, emojiFor, ownPose, poseOf, statuses } from '/status.js';
-import { ahead, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
+import { setupReadingKey } from '/reading-key.js';
+import { ahead, askApp, createPasskey, googleFits, passkeyFits, passkeyKind, usePasskey } from '/signin.js';
 import { browserLanguage, languages, strings } from '/strings.js';
 
 const langKey = 'body-doubling:lang';
@@ -456,6 +457,16 @@ async function goToGoogle(add) {
   location.href = url;
 }
 
+// The same with the phone's own list of accounts, in the Android app. Gives what is sent to /api/google/finish,
+// or the message to show.
+async function googleFromApp(add) {
+  const response = await post('/api/google/start', { add, app: true });
+  if (!response.ok) throw new Error(response.status);
+  const { client, nonce, state } = await response.json();
+  const [said, token] = await askApp(`google ${client} ${nonce}`);
+  return said === 'token' ? { token, state } : said === 'none' ? 'signInCancelled' : 'signInFail';
+}
+
 // This browser now belongs to the account: take over what it holds.
 async function arrive({ token: next, switched }) {
   const before = storedLook();
@@ -510,14 +521,15 @@ async function showSignIn() {
   };
   const refused = (response, unknown) => ({ 404: unknown, 429: 'signInBusy', 400: 'signInFail' })[response.status] ?? 'accountError';
 
-  const claim = () => attempt(async () => {
+  const claimed = async () => {
     const code = eightDigits(input.value);
     if (!code) return 'claimFail';
     const response = await post('/api/pair/claim', { code, ...bring() });
     if (response.status === 409) return void (location.href = '/invite#' + code); // an invite, not one of your own devices
     if (!response.ok) return response.status === 400 ? 'claimFail' : refused(response, 'claimFail');
     await finish(await response.json());
-  });
+  };
+  const claim = () => attempt(claimed);
   byId('pair-form').addEventListener('submit', event => {
     event.preventDefault();
     claim();
@@ -530,7 +542,27 @@ async function showSignIn() {
     if (!response.ok) return refused(response, 'passkeyUnknown');
     await finish(await response.json());
   }));
-  googleButton.addEventListener('click', () => attempt(() => goToGoogle(false)));
+  // Google said who it is: signs in, or asks what to do with a Google account that is new here.
+  const knownToGoogle = async response => {
+    if (!response.ok) return refused(response, 'signInFail');
+    const result = await response.json();
+    if (!result.ticket) return finish(result);
+    ticket = result.ticket;
+    byId('signin-ways').hidden = true;
+    byId('signin-new').hidden = false;
+    return 'asked';
+  };
+  googleButton.addEventListener('click', () => attempt(async () => {
+    if (!askApp) return goToGoogle(false);
+    const answer = await googleFromApp(false);
+    return typeof answer === 'string' ? answer : knownToGoogle(await post('/api/google/finish', { ...answer, ...bring() }, 20_000));
+  }));
+  byId('signin-scan').addEventListener('click', () => attempt(async () => {
+    const [said, code = ''] = await askApp('scan');
+    if (said !== 'code') return said === 'none' ? 'signInCancelled' : 'signInFail';
+    input.value = spaced(eightDigits(code) ?? '').trim();
+    return claimed();
+  }));
   byId('google-have').addEventListener('click', () => {
     byId('signin-new').hidden = true;
     byId('signin-ways').hidden = false;
@@ -552,6 +584,7 @@ async function showSignIn() {
     passkeyButton.textContent = t(passkeyButton.dataset.i18n);
     passkeyButton.hidden = !accountsOn || !passkeyFits;
     googleButton.hidden = !googleOn;
+    byId('signin-scan').hidden = !accountsOn || !askApp;
     if (!passkeyButton.hidden) options.prepare();
   };
 
@@ -574,13 +607,7 @@ async function showSignIn() {
       }
       if (!code) return 'signInCancelled';
       if (!response) return 'accountError';
-      if (!response.ok) return refused(response, 'signInFail');
-      const result = await response.json();
-      if (!result.ticket) return finish(result);
-      ticket = result.ticket;
-      byId('signin-ways').hidden = true;
-      byId('signin-new').hidden = false;
-      return 'asked';
+      return knownToGoogle(response);
     });
     if (!signingIn) showWays();
     return;
@@ -674,6 +701,8 @@ async function showInvite() {
   open();
 }
 
+const dayName = time => new Date(time).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
+
 // The panel in the room's menu with the ways to get back to this account.
 function setupSignIns() {
   const say = key => { const status = byId('account-status'); status.dataset.i18n = key; status.textContent = t(key); };
@@ -704,9 +733,8 @@ function setupSignIns() {
       item.append(name, remove);
       return item;
     };
-    const day = added => new Date(added).toLocaleDateString(languages[lang][1], { year: 'numeric', month: 'short', day: 'numeric' });
     list.replaceChildren(
-      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', day(added)))),
+      ...(ways?.passkeys ?? []).map(({ id, added }) => row('passkey', id, t('passkeyOn', dayName(added)))),
       ...(ways?.google ?? []).map(({ id, email }) => row('google', id, t('googleOn', email))));
   };
   const load = async () => {
@@ -738,7 +766,18 @@ function setupSignIns() {
     } catch { say('accountError'); }
     signingIn = false;
   });
-  addGoogle.addEventListener('click', () => { say('linking'); goToGoogle(true).catch(() => say('accountError')); });
+  addGoogle.addEventListener('click', async () => {
+    if (signingIn) return;
+    say('linking');
+    try {
+      if (!askApp) return await goToGoogle(true);
+      const answer = await googleFromApp(true);
+      if (typeof answer === 'string') return say(answer);
+      const response = await post('/api/google/finish', answer, 20_000);
+      await load();
+      say(response.ok ? 'googleAdded' : response.status === 409 ? 'googleTaken' : 'signInFail');
+    } catch { say('accountError'); }
+  });
   byId('add-device').addEventListener('click', () => { location.href = '/?list#link'; });
   langListeners.push(draw);
 }
@@ -861,7 +900,7 @@ if (location.pathname === '/pair' || location.pathname === '/google') {
 await syncAccount();
 
 // ---- Statuses: what someone is doing while no timer runs.
-const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', sleep: 'statusSleep', out: 'statusOut' };
+const statusLabels = { here: 'statusHere', rest: 'statusRest', eat: 'statusEat', cook: 'statusCook', phone: 'statusPhone', laptop: 'statusLaptop', gym: 'statusGym', yoga: 'statusYoga', sleep: 'statusSleep', out: 'statusOut' };
 // person: { status, custom } as sent by the server, or your own.
 function statusText({ status, custom }) {
   const kind = cleanStatus(status, custom), own = kind === 'custom' && cleanCustom(custom);
@@ -1475,7 +1514,7 @@ function timeOfDay(date = new Date()) {
 }
 
 // What each person is seen doing. A status shows only while no timer runs.
-const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', sleep: 'saidSleep', out: 'saidOut' };
+const saidLabels = { rest: 'saidRest', eat: 'saidEat', cook: 'saidCook', phone: 'saidPhone', laptop: 'saidLaptop', gym: 'saidGym', yoga: 'saidYoga', sleep: 'saidSleep', out: 'saidOut' };
 let gone = null; // what the friend said when they left: { status, custom, at, name }
 let cafe = null; // the café of this home while it is open: { count, friend }, friend when the other one is there
 const shown = [null, null]; // per seat, for the room
@@ -1644,12 +1683,9 @@ function showCafe(room) {
   if (cafeGo.hidden && invited) stir();
   cafeGo.hidden = !invited || !room;
 }
-for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // whatever they were doing here is over
-  if (myStatus.kind === 'here') return;
+for (const door of [cafeRow, cafeGo]) door.addEventListener('click', () => { // the café starts with what you do here
   noteDay();
-  myStatus = { ...myStatus, kind: 'here', since: Date.now() };
-  try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
-  publish();
+  try { sessionStorage.removeItem('nearo:cafe-status'); } catch {}
 });
 
 const reactTimers = { wave: [0, 0], heart: [0, 0] };
@@ -1847,7 +1883,11 @@ function friendStateAt(now) {
   return friend?.away && state === 'focus' ? 'phone' : state;
 }
 
-let choseAt = 0; // when something was last chosen on this page, for when the desktop program is open too
+let choseAt = 0; // when something was last chosen on this page or at the café, for when the desktop program is open too
+try {
+  choseAt = Number(sessionStorage.getItem('nearo:cafe-chose')) || 0;
+  sessionStorage.removeItem('nearo:cafe-chose');
+} catch {}
 function publish() {
   try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
@@ -2100,7 +2140,7 @@ function noteDay() {
   day.note({ timerAt, turns: turn.end ? [turn.end, overAt(turn)] : [], status: kind === 'custom' ? ownDay + JSON.stringify(custom) : kind });
 }
 // Checked for colour-blind eyes: most kinds that follow each other stay apart. Some can't, so pieces carry their emoji too.
-const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
+const dayColours = { focus: '#00a888', rest: '#338ced', eat: '#d28e05', cook: '#9887ef', phone: '#e24d8b', laptop: '#e76624', custom: '#0aac23', gym: '#b8483a', yoga: '#2fa3b5', sleep: '#5560c4', out: '#7a9440', here: '#8a7868' };
 function describeDay(kind) {
   if (kind === 'focus') return { label: t('dayFocus'), emoji: bubbleFor.focus, colour: dayColours.focus, order: 0 };
   let custom = null;
@@ -2489,6 +2529,8 @@ if (accountsOn) {
 }
 
 setupSignIns();
+setupReadingKey({ byId, api, t, ensureAccount, dayName });
+configReady.then(() => { byId('reading-row').hidden = !accountsOn; });
 byId('invite').addEventListener('click', () => copyMyLink(showNotice, link));
 
 // Short messages over the room. These stay until something else is said; the rest fade.

@@ -1,6 +1,6 @@
 <resources>
+  <color name="float_notice">#202020</color> <!-- the icons in the notification -->
   <string name="float_name">Floating room</string>
-  <string name="float_stop">Close</string>
   <string name="float_on">Nearo is floating</string>
   <string name="float_touch">Touchable again</string>
   <string name="float_live">Live 3D</string>
@@ -16,13 +16,25 @@
   <string name="float_wave">Wave</string>
   <string name="float_heart">Send a heart</string>
   <string name="float_open">Open Nearo</string>
-  <string name="float_more">Settings</string>
+  <string name="float_away">The room is put away</string>
+  <string name="float_bring">Bring back</string>
+  <string name="float_put">Put away</string>
+  <string name="float_gone">away</string>
+  <string name="float_looks">Size and look</string>
+  <string name="float_back">Back</string>
+  <string name="float_music">Music</string>
+  <string name="float_play">Play</string>
+  <string name="float_pause">Pause</string>
+  <string name="float_previous">Previous song</string>
+  <string name="float_next">Next song</string>
   <string name="status_here">Here</string>
   <string name="status_rest">Rest</string>
   <string name="status_eat">Eat</string>
   <string name="status_cook">Cook</string>
   <string name="status_phone">Phone</string>
   <string name="status_laptop">Laptop</string>
+  <string name="status_gym">Work out</string>
+  <string name="status_yoga">Yoga</string>
   <string name="status_sleep">Bed</string>
   <string name="status_out">Out</string>
 </resources>
