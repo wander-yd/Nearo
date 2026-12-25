@@ -79,8 +79,9 @@ public class MainActivity extends Activity {
     settings.setJavaScriptEnabled(true);
     settings.setDomStorageEnabled(true);
     // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
-    // from 4 on, pausing other music apps; from 5 on, the room over other apps.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/5");
+    // from 4 on, pausing other music apps; from 5 on, the room over other apps;
+    // from 6 on, a scanner and Google for signing in.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/6");
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
     // Fingerprint sign-in; the site vouches for this app in assetlinks.json.
@@ -88,6 +89,7 @@ public class MainActivity extends Activity {
       WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
     }
     music = new Music(this, web, getString(R.string.site));
+    new SignIn(this, web, site);
     floating = new Floating(this, web, getString(R.string.site));
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());
