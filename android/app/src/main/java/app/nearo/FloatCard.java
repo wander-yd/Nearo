@@ -17,6 +17,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.function.IntConsumer;
 
 /** The panel that a tap on the room opens at the bottom of the screen. A tap anywhere else closes it. */
@@ -24,14 +25,27 @@ import java.util.function.IntConsumer;
 class FloatCard extends ScrollView {
   static final int PAPER = 0xff2f2823, BUTTON = 0xff40372f, CHOSEN = 0xffebc38d, TEXT = 0xfff5e9d8, DARK = 0xff2b2118;
   private final List<Runnable> refreshers = new ArrayList<>();
-  private static final String[] KINDS = { "here", "rest", "eat", "cook", "phone", "laptop", "gym", "yoga", "sleep", "out" }; // as in public/status.js
-  private static final String[] ICONS = { "🙂", "🛋️", "🍜", "🍲", "📱", "💻", "💪", "🧘", "🌙", "🧳" };
-  private static final int[] NAMES = { R.string.status_here, R.string.status_rest, R.string.status_eat, R.string.status_cook,
-    R.string.status_phone, R.string.status_laptop, R.string.status_gym, R.string.status_yoga, R.string.status_sleep, R.string.status_out };
+  private record Kind(String name, String icon, int text) { }
+  // As in public/status.js, by the tab they stand under.
+  private static final int[] GROUPS = { R.string.group_work, R.string.group_daily, R.string.group_fun };
+  private static final Kind[][] KINDS = {
+    { new Kind("write", "📖", R.string.status_write), new Kind("laptop", "💻", R.string.status_laptop), new Kind("code", "⌨️", R.string.status_code),
+      new Kind("read", "📚", R.string.status_read), new Kind("draw", "🎨", R.string.status_draw), new Kind("knit", "🧶", R.string.status_knit),
+      new Kind("clean", "🧹", R.string.status_clean), new Kind("water", "🪴", R.string.status_water) },
+    { new Kind("here", "🙂", R.string.status_here), new Kind("walk", "🚶", R.string.status_walk), new Kind("rest", "🛋️", R.string.status_rest),
+      new Kind("nap", "💤", R.string.status_nap), new Kind("eat", "🍜", R.string.status_eat), new Kind("drink", "☕", R.string.status_drink),
+      new Kind("cook", "🍲", R.string.status_cook), new Kind("sleep", "🌙", R.string.status_sleep), new Kind("out", "🧳", R.string.status_out) },
+    { new Kind("game", "🎮", R.string.status_game), new Kind("music", "🎧", R.string.status_music), new Kind("guitar", "🎸", R.string.status_guitar),
+      new Kind("gym", "💪", R.string.status_gym), new Kind("yoga", "🧘", R.string.status_yoga), new Kind("bath", "🛁", R.string.status_bath),
+      new Kind("phone", "📱", R.string.status_phone) },
+  };
+  private static final Set<String> STOPS = Set.of("here", "rest", "phone", "sleep", "out"); // not during a focus: they mean it stopped
+  private static final int ACROSS = 5;
   private final Runnable outside;
   private final FloatService room;
   private final LinearLayout all, main, looks; // looks: the second page, with size and look
   private LinearLayout into; // where the next row goes
+  private int tab; // of KINDS
 
   FloatCard(Context context, FloatService room, Runnable outside) {
     super(context);
@@ -69,24 +83,28 @@ class FloatCard extends ScrollView {
       for (View button : new View[] { wave, heart }) { button.setEnabled(link.mateHere && link.connected); button.setAlpha(button.isEnabled() ? 1 : .4f); }
     });
 
-    // Your own status, or until when you focus.
-    LinearLayout focus = row(), first = row(), second = row();
+    // What you do. During a focus also until when, and only what fits one.
+    LinearLayout focus = row();
     TextView until = new TextView(context);
     until.setTextColor(TEXT);
     until.setTextSize(15);
     until.setPadding(dp(8), dp(10), dp(8), dp(10));
     focus.addView(until);
-    for (int i = 0; i < KINDS.length; i++) {
-      String kind = KINDS[i];
-      choice(i < KINDS.length / 2 ? first : second, ICONS[i], NAMES[i], true, () -> !state(room.link.me).equals("break") && room.link.me.status.equals(kind), () -> room.link.choose(kind));
-    }
     refreshers.add(() -> {
-      boolean busy = state(room.link.me).equals("focus");
-      focus.setVisibility(busy ? VISIBLE : GONE);
-      first.setVisibility(busy ? GONE : VISIBLE);
-      second.setVisibility(busy ? GONE : VISIBLE);
-      until.setText(room.link.me.up > 0 ? "📖" : "📖  → " + DateFormat.getTimeFormat(context).format(new Date(room.link.me.end)));
+      FloatLink.Person me = room.link.me;
+      focus.setVisibility(busy() ? VISIBLE : GONE);
+      until.setText(me.up > 0 ? icon(me) : icon(me) + "  → " + DateFormat.getTimeFormat(context).format(new Date(me.end)));
     });
+    for (int group = 0; group < KINDS.length; group++) for (Kind kind : KINDS[group]) if (kind.name.equals(doing())) tab = group;
+    LinearLayout tabs = row();
+    for (int group = 0; group < KINDS.length; group++) {
+      int own = group;
+      TextView button = choice(tabs, "", GROUPS[group], true, () -> tab == own, () -> tab = own);
+      button.setText(GROUPS[group]);
+      button.setTextSize(13);
+      button.setMinHeight(dp(40));
+    }
+    for (int group = 0; group < KINDS.length; group++) { kinds(group, false); kinds(group, true); }
 
     LinearLayout music = row();
     ImageView note = new ImageView(context);
@@ -121,10 +139,10 @@ class FloatCard extends ScrollView {
     choice(modes, "🧊", R.string.float_live, true, () -> !room.saver, () -> room.setSaver(false));
     choice(modes, "🔋", R.string.float_saver, true, () -> room.saver, () -> room.setSaver(true));
 
-    LinearLayout kinds = row();
-    look(kinds, room, "🛋️", R.string.float_floor, "floor");
-    look(kinds, room, "🏠", R.string.float_cabin, "cabin");
-    look(kinds, room, "👥", R.string.float_duo, "duo");
+    LinearLayout shapes = row();
+    look(shapes, room, "🛋️", R.string.float_floor, "floor");
+    look(shapes, room, "🏠", R.string.float_cabin, "cabin");
+    look(shapes, room, "👥", R.string.float_duo, "duo");
 
     LinearLayout where = row();
     choice(where, "📌", R.string.float_always, true, () -> room.always(), () -> room.setAlways(!room.always()));
@@ -132,6 +150,27 @@ class FloatCard extends ScrollView {
     slider(R.string.float_size, FloatService.SMALLEST, FloatService.LARGEST, room.size, room::setSize);
     slider(R.string.float_opacity, 20, 100, room.opacity, room::setOpacity);
     redraw();
+  }
+
+  private boolean busy() { return state(room.link.me).equals("focus"); }
+
+  /** What is chosen now; nothing during a break or for one's own words. */
+  private String doing() { return busy() ? room.link.me.act : state(room.link.me).equals("break") ? "" : room.link.me.status; }
+
+  /** The buttons of one tab, for a focus or for the rest of the time. */
+  private void kinds(int group, boolean focus) {
+    List<LinearLayout> rows = new ArrayList<>();
+    LinearLayout row = null;
+    int at = 0;
+    for (Kind kind : KINDS[group]) {
+      if (focus && STOPS.contains(kind.name)) continue;
+      if (at++ % ACROSS == 0) {
+        rows.add(row = row());
+        row.setWeightSum(ACROSS); // the last ones are as wide as those above
+      }
+      choice(row, kind.icon, kind.text, true, () -> doing().equals(kind.name), () -> room.link.choose(kind.name));
+    }
+    refreshers.add(() -> { for (LinearLayout each : rows) each.setVisibility(tab == group && busy() == focus ? VISIBLE : GONE); });
   }
 
   private LinearLayout page(Context context) {
@@ -158,13 +197,17 @@ class FloatCard extends ScrollView {
 
   private static String icon(FloatLink.Person who) {
     switch (state(who)) {
-      case "focus": return who.away ? "📱" : "📖";
+      case "focus":
+        if (who.away) return "📱";
+        return who.act.equals("custom") && who.own != null ? (who.own.optString("emoji") + " " + who.own.optString("words")).trim() : icon(who.act, "📖");
       case "break": return "☕";
-      default:
-        if (who.status.equals("custom")) return who.emoji + " " + who.words;
-        for (int i = 0; i < KINDS.length; i++) if (KINDS[i].equals(who.status)) return ICONS[i];
-        return ICONS[0];
+      default: return who.status.equals("custom") ? (who.emoji + " " + who.words).trim() : icon(who.status, "🙂");
     }
+  }
+
+  private static String icon(String name, String other) {
+    for (Kind[] group : KINDS) for (Kind kind : group) if (kind.name.equals(name)) return kind.icon;
+    return other;
   }
 
   private interface Check { boolean on(); }

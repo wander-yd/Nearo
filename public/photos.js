@@ -13,7 +13,7 @@ const toldKey = 'body-doubling:photos-told'; // which hearts and waves on your p
 const app = /NearoApp(?:\/(\d+))?/.exec(navigator.userAgent);
 export const cameraFits = !app || Number(app[1] ?? 1) >= 2;
 // The app has no downloads of its own; it saves pictures when it offers to.
-const canSave = () => !app || Boolean(window.NearoSave);
+const canSave = () => !app || Boolean(window.nearoSave);
 export { forgetDevice };
 
 // The photo drawn again, smaller and upright. Drawing leaves behind everything the
@@ -351,7 +351,7 @@ export function createPhotos({ stage, api, t, notify, paired, friend, waits, now
     try {
       const url = await urlOf(photo.id), blob = await (await fetch(url)).blob();
       const file = new File([blob], 'nearo-' + new Date(photo.at).toISOString().slice(0, 16).replace(/[T:]/g, '-') + '.jpg', { type: 'image/jpeg' });
-      if (window.NearoSave) return window.NearoSave.photo(file.name, toBase64(await blob.arrayBuffer()));
+      if (window.nearoSave) return window.nearoSave.postMessage(JSON.stringify({ name: file.name, photo: toBase64(await blob.arrayBuffer()) }));
       if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
       Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
     } catch (error) { if (error.name !== 'AbortError') notify(t('photoFail')); }

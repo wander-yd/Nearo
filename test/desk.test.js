@@ -244,7 +244,8 @@ test('the switch for the floating room is there only in an app that can do it', 
     await inApp.evaluate(() => document.getElementById('floating').click());
     await until(inApp, now, now => document.getElementById('floating').getAttribute('aria-pressed') + ' ' + document.getElementById('floating-value').textContent === now, now);
   }
-  assert.deepEqual(await inApp.evaluate(() => said), ['ask', 'on a-token', 'off']);
+  await inApp.evaluate(() => document.querySelector('[data-lang=en]').click()); // the app writes in the same language
+  assert.deepEqual(await inApp.evaluate(() => said), ['lang zh-Hans', 'ask', 'on a-token', 'off', 'lang en']);
   await inApp.context().close();
 });
 

@@ -29,6 +29,7 @@ import java.util.Set;
  * It is off until the page's settings turn it on.
  *
  * The page gets window.nearoFloat: it sends "on <the account's token>", "off" or "ask", and hears "on" or "off".
+ * "lang <tag>" says which language Nearo is in, for everything the app itself writes.
  * To take the floating room out again: the Float*.java files, this one, its lines in MainActivity and the manifest.
  */
 public class Floating extends BroadcastReceiver {
@@ -49,6 +50,8 @@ public class Floating extends BroadcastReceiver {
         wanted = wish.substring(3);
         if (Settings.canDrawOverlays(activity)) begin();
         else activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + activity.getPackageName())));
+      } else if (wish.startsWith("lang ")) {
+        if (Language.choose(activity, wish.substring(5)) && isOn(activity)) send(activity, FloatService.WORDS);
       } else if (wish.equals("off")) {
         switchOff(activity);
         send(activity, FloatService.OFF);
