@@ -60,6 +60,14 @@ const does = {
     page.close();
     return { took };
   },
+  // Andrew chooses a status in Nearo.
+  async mine(asked) {
+    const page = new WebSocket(site.replace('http', 'ws') + '/r/' + room + '?id=' + hex32(), ['nearo', mine.token]);
+    await new Promise(done => page.on('open', done));
+    page.send(JSON.stringify({ end: 0, name: 'Andrew', status: asked.get('status'), later: true, ago: 0 }));
+    await sleep(500);
+    page.close();
+  },
   // Andrew's page on this computer is in this language.
   async lang(asked) {
     const page = new WebSocket(site.replace('http', 'ws') + '/r/' + room + '?id=' + hex32(), ['nearo', mine.token]);

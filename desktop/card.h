@@ -307,19 +307,25 @@ static void layOut(ID2D1RenderTarget *ink) {
 // Over the friend's head: what they are doing, or the wave and the heart. Greyer, with dots for a tail,
 // when they left and said what for.
 static bool bothHere() { return linked == ONLINE && matePresent && mate.online; }
+static wstring iconOf(const Person &who) { // what someone does, as in public/bubbles.js
+  const Timer timer = timerOf(who);
+  return timer == FOCUSING ? (who.away ? L"📱" : who.act.empty() ? L"📖" : actEmoji(who)) : timer == RESTING ? L"☕" : who.status == L"custom" ? who.emoji : statusNamed(who.status).emoji;
+}
+static void bubbleShape(const Pen &pen, float W, float H, bool thought) { // with its tail
+  pen.sheet(D2D1::RectF(0, 0, W, H), thought);
+  if (thought) { pen.box(D2D1::RectF(W / 2 - 3, H + 2, W / 2 + 2, H + 5), 0, EDGE); pen.box(D2D1::RectF(W / 2 + 1, H + 6, W / 2 + 4, H + 8), 0, EDGE); }
+  else for (int i = 0; i < 3; i++) pen.box(D2D1::RectF(W / 2 - 6 + 2 * i, H + 2 * i - .5f, W / 2 + 6 - 2 * i, H + 2 * i + 2), 0, EDGE);
+}
 static void layOutBubble(ID2D1RenderTarget *ink) {
   Pen pen = { ink };
   std::vector<Button> others;
   others.swap(buttons);
   const bool open_ = opened == MATE && bothHere(), thought = !matePresent;
-  const Timer theirs = matePresent ? timerOf(mate) : IDLE;
-  wstring emoji = theirs == FOCUSING ? (mate.away ? L"📱" : mate.act.empty() ? L"📖" : actEmoji(mate)) : theirs == RESTING ? L"☕" : mate.status == L"custom" ? mate.emoji : statusNamed(mate.status).emoji;
+  const wstring emoji = iconOf(mate);
   const bool talks = !open_ && emoji == L"💬" && !mate.words.empty(); // that picture says nothing, so the words do
   const float words = talks ? std::min(100.f, Pen::wide(mate.words, 12)) : 0;
   const float W = open_ ? 2 * IN_ + 2 * 34 + GAP : talks ? words + 16 : 32, H = open_ ? ROW : 28;
-  pen.sheet(D2D1::RectF(0, 0, W, H), thought);
-  if (thought) { pen.box(D2D1::RectF(W / 2 - 3, H + 2, W / 2 + 2, H + 5), 0, EDGE); pen.box(D2D1::RectF(W / 2 + 1, H + 6, W / 2 + 4, H + 8), 0, EDGE); }
-  else for (int i = 0; i < 3; i++) pen.box(D2D1::RectF(W / 2 - 6 + 2 * i, H + 2 * i - .5f, W / 2 + 6 - 2 * i, H + 2 * i + 2), 0, EDGE);
+  bubbleShape(pen, W, H, thought);
   if (open_) {
     const bool sent = GetTickCount64() - wavedAt < 3000;
     const wchar_t *what[] = { L"👋", L"❤️" };
@@ -340,6 +346,7 @@ static void layOutBubble(ID2D1RenderTarget *ink) {
 static bool bubbleWanted() { return hovering && linked == ONLINE && (bothHere() || !saidWhen().empty()); }
 
 static float cardScale() { return GetDpiForWindow(window) / 96.0f; }
+static LONG iconsTop = LONG_MAX; // where the icons over the heads begin, see icons.h
 static RECT roomDrawn(); // in main.cpp: where the room is, without the empty edges
 static bool headOf(int who, POINT &at); // in main.cpp: just above someone's head, on the screen
 static bool openPaper() {
@@ -350,8 +357,7 @@ static bool openPaper() {
   return paper && letters;
 }
 // Puts a drawing on a see-through window; its size is given as on a screen at 100%.
-static void present(HWND hwnd, POINT at, float width, float height, void (*draw)(ID2D1RenderTarget *)) {
-  float k = cardScale();
+static void present(HWND hwnd, POINT at, float width, float height, void (*draw)(ID2D1RenderTarget *), float k = cardScale(), BYTE solid = 255) {
   int w = (int)std::ceil(width * k), h = (int)std::ceil(height * k);
   BITMAPINFO bits = {};
   bits.bmiHeader = { sizeof bits.bmiHeader, w, -h, 1, 32, BI_RGB };
@@ -372,7 +378,7 @@ static void present(HWND hwnd, POINT at, float width, float height, void (*draw)
       GdiFlush();
       SIZE size_ = { w, h };
       POINT zero = {};
-      BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+      BLENDFUNCTION blend = { AC_SRC_OVER, 0, solid, AC_SRC_ALPHA };
       UpdateLayeredWindow(hwnd, screen, &at, &size_, memory, &zero, 0, &blend, ULW_ALPHA);
     }
     SelectObject(memory, before);
@@ -401,6 +407,7 @@ static void drawCard() {
   float k = cardScale();
   int w = (int)std::ceil(cardWidth * k), h = (int)std::ceil(cardHeight * k);
   RECT room = roomDrawn();
+  room.top = std::min(room.top, iconsTop); // the strip stands over them
   MONITORINFO info = { sizeof info };
   GetMonitorInfoW(MonitorFromRect(&room, MONITOR_DEFAULTTONEAREST), &info);
   POINT at = { std::clamp<LONG>((room.left + room.right - w) / 2, info.rcWork.left + 4, std::max<LONG>(info.rcWork.left + 4, info.rcWork.right - w - 4)), room.top - h - 2 };
@@ -413,6 +420,7 @@ static void raiseCard() { // the room moved, changed or came to the front: both 
   drawCard();
   for (HWND one : { card, bubble }) SetWindowPos(one, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
+static void dropPaper() { largeFont.Reset(); largeInk.Reset(); large.Reset(); paper.Reset(); letters.Reset(); } // memory that is only needed while drawing
 static void showCard(bool on) {
   if (on && !cardShown) {
     cardShown = true;
@@ -422,7 +430,7 @@ static void showCard(bool on) {
     cardShown = false; under = 0; opened = CLOSED;
     ShowWindow(card, SW_HIDE);
     drawBubble();
-    largeFont.Reset(); largeInk.Reset(); large.Reset(); paper.Reset(); letters.Reset(); // memory that is only needed while it shows
+    dropPaper();
   }
 }
 static void announce(const wstring &what) { news = what; newsUntil = GetTickCount64() + 6000; if (cardShown) drawCard(); }
