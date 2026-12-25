@@ -96,6 +96,18 @@ export function cleanSounds(kept) {
   };
 }
 
+// What a page hands to the desktop program on the same computer: what to play, and what plays in the page now.
+// The program doesn't know the files, so each comes with its times. A song from your own files stays here.
+export function cleanHanded(from) {
+  const files = Object.values(kinds).flat(), song = songs.includes(from?.music) || isTune(from?.music) || isRadio(from?.music) ? from.music : null;
+  const room = Array.isArray(from?.room) ? from.room.filter(one => files.includes(one?.file) && typeof one.level === 'number' && one.level >= 0 && one.level <= 1.5).slice(0, files.length) : [];
+  return {
+    music: song && { song, loop: loops[song] ?? 0 },
+    room: room.map(({ file, level }) => ({ song: file, level, loop: loops[file] ?? 0, gap: loops[file] ? 0 : file === kinds.cat[0] ? .4 : 2.5 })),
+    playing: Object.fromEntries(parts.map(part => [part, from?.playing?.[part] === true])),
+  };
+}
+
 // changed: called whenever the panel should be drawn again. mine: your own music, see my-songs.js.
 // failed: called when a song of your own cannot be played.
 // clock: the time that both devices share.
@@ -425,9 +437,26 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       if (!bed) lay(name, file, level);
       else if (bed.level !== level) { bed.level = level; bed.sound.level(level); }
     }
+    tellPhone();
     changed();
   }
   const update = () => { keep(); sync(); };
+
+  // The phone's app keeps what plays here going behind other apps, with buttons of its own.
+  let last = null; // what they paused, or what played last
+  function tellPhone() {
+    const music = playing.music && Boolean(set.song) && set.song !== 'phone', room = playing.room && mix().on.length > 0;
+    if (music || room) last = { music, room };
+    const waits = last?.music && set.song && set.song !== 'phone' || last?.room && mix().on.length > 0;
+    phone?.mine(music ? 'music' : room ? 'room' : waits ? 'paused' : 'off', button => {
+      if (button === 'next' || button === 'previous') {
+        if (!set.song || set.song === 'phone') return;
+        set.song = after(set.song, button === 'next' ? 1 : -1);
+        playing.music = Boolean(set.song);
+      } else for (const part of parts) if (last?.[part] && !(part === 'music' && set.song === 'phone')) playing[part] = button === 'play';
+      update();
+    });
+  }
 
   // Any tap lets the browser play what is waiting.
   for (const event of ['pointerup', 'keydown']) document.addEventListener(event, () => {
@@ -438,6 +467,7 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
     if (!document.hidden && live.size) context.suspend().then(() => context.resume()).catch(() => {});
   });
   if (playing.music || playing.room) sync();
+  else tellPhone();
   // What the phone says. Nearo's own sounds count as playing there, so then only silence tells something;
   // and while the music rests it is quiet, but not stopped.
   phone?.listen(on => {
@@ -460,6 +490,14 @@ export function createSounds(changed = () => {}, mine = { list: () => [], ready:
       mixes: set.mixes.map(mix => ({ on: mix.on, now: sameMix(mix) })),
       kinds: Object.fromEntries(Object.keys(kinds).map(kind => [kind, { on: mix().on.includes(kind), level: levelOf(kind), file: fileOf(kind) }])),
     }),
+    // For the desktop program, see cleanHanded.
+    hand: () => ({ music: set.song, room: mix().on.map(kind => ({ file: fileOf(kind), level: levelOf(kind) * 1.4 })), playing: { music: playing.music && set.song !== 'phone', room: playing.room } }),
+    // The desktop program plays this part now, so it stops here.
+    took(part) {
+      if (!parts.includes(part) || !playing[part] || part === 'music' && set.song === 'phone') return;
+      playing[part] = false;
+      update();
+    },
     toggle(kind) {
       const bed = ownMix(), on = bed.on.includes(kind);
       bed.on = on ? bed.on.filter(name => name !== kind) : [...bed.on, kind];

@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { copyApp, sleep, startServer } from '../test/helpers.js';
-import { adb, connect, failures, measureTop, onTop, part, prepare, shell, shot, until } from './phone.mjs';
+import { adb, connect, connectAt, failures, measureTop, onTop, part, prepare, shell, shot, until } from './phone.mjs';
 
 const [apk, , player] = process.argv.slice(2);
 // Where our windows are: [{ left, top, right, bottom, touchable, alpha }], the topmost first.
@@ -21,7 +21,7 @@ const tap = async (x, y) => { shell(`input tap ${x} ${y}`); await sleep(700); };
 const settings = () => shell('run-as app.nearo cat shared_prefs/float.xml');
 const log = () => shell('logcat -d -s NearoFloat');
 function find(name, more = '') {
-  shell('uiautomator dump --windows /sdcard/ui.xml');
+  try { shell('uiautomator dump --windows /sdcard/ui.xml'); } catch { shell('uiautomator dump --windows /sdcard/ui.xml'); } // the tool itself falls over now and then
   const found = new RegExp(`${more}(?:content-desc|text)="${name}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`).exec(shell('cat /sdcard/ui.xml'));
   assert.ok(found, name + ' is on the card');
   const [left, top, right, bottom] = found.slice(1).map(Number);
@@ -94,8 +94,7 @@ try {
   adb('install', '-r', apk);
   shell('pm grant app.nearo android.permission.POST_NOTIFICATIONS');
   shell('am start -W -n app.nearo/.MainActivity');
-  page = await connect();
-  await until('the code screen', () => page.run(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`));
+  page = await connectAt(`location.pathname === '/pair' && !document.getElementById('pair-view').hidden`);
   await sleep(1500);
   await measureTop(page);
   const { code } = await call('POST', '/api/pair', mine);
@@ -141,13 +140,18 @@ try {
     await sleep(700);
     shot('2-sleeps');
   });
-  await part('sits at the bottom, slides along it and drops back down', async () => {
+  await part('stays where it is put, and sits down near the bottom', async () => {
     const before = room(), [x, y] = middle(before);
     assert.ok(before.bottom > 1100, 'at the bottom: ' + JSON.stringify(before));
     shell(`input swipe ${x} ${y} ${x - 150} ${y - 400} 600`);
     await sleep(1000);
     const after = room();
-    assert.ok(Math.abs(after.left - before.left + 150) < 12 && Math.abs(after.top - before.top) < 3, JSON.stringify([before, after]));
+    assert.ok(Math.abs(after.left - before.left + 150) < 12 && Math.abs(after.top - before.top + 400) < 12, JSON.stringify([before, after]));
+    shot('2-anywhere');
+    const [a, b] = middle(after);
+    shell(`input swipe ${a} ${b} ${a} ${b + 370} 600`); // not quite down
+    await sleep(1000);
+    assert.ok(Math.abs(room().top - before.top) < 3, 'sits again: ' + JSON.stringify([before, room()]));
     assert.equal(windows().length, 1, 'the ✕ is gone again');
   });
   await part('a tap opens the card, a tap elsewhere closes it', async () => {
@@ -158,6 +162,14 @@ try {
     await openCard();
     await tap(...middle(room()));
     assert.equal(windows().length, 1, 'a second tap on the room closes it too');
+  });
+  await part('the weather is the one chosen in Nearo', async () => {
+    for (const weather of ['rain', 'snow', 'clear']) {
+      await page.run(`document.querySelector('.seg [data-weather=${weather}]').click()`);
+      await until(weather, () => new RegExp(`&quot;weather&quot;:&quot;${weather}`).test(settings()), 10_000);
+      await sleep(600);
+      if (weather !== 'clear') shot('3-' + weather);
+    }
   });
   await part('a status and a wave reach the other one, and theirs come back', async () => {
     await openCard();
@@ -254,6 +266,28 @@ try {
     await sleep(1500);
     assert.match(settings(), /name="saver" value="true"/);
   });
+  await part('it can stay on the home screen only', async () => {
+    shell('appops set app.nearo GET_USAGE_STATS allow');
+    await press('Always on top');
+    try { await until('no room over the dialer', () => !room()?.shown, 10_000); } catch (error) {
+      console.log(shell('date') + shell('dumpsys usagestats').split('\n').filter(line => /ACTIVITY_(RESUMED|PAUSED|STOPPED)/.test(line)).slice(0, 60).join('\n'));
+      throw error;
+    }
+    shell('input keyevent 3');
+    await until('the room at home', () => room()?.shown, 10_000);
+    shot('6-home');
+    shell('am start -W -a android.intent.action.DIAL');
+    await until('no room again', () => !room()?.shown, 10_000);
+    shell('input keyevent 3');
+    await until('the room at home again', () => room()?.shown, 10_000);
+    await openCard();
+    await press('Size and look');
+    await press('Always on top');
+    await closeCard();
+    await dialer();
+    await openCard();
+    await press('Size and look');
+  });
   await part('tap through reaches the app behind', async () => {
     await press('Tap through');
     assert.equal(windows().length, 1);
@@ -279,12 +313,25 @@ try {
     await until('awake', () => /NearoFloat: awake[^]*connected/.test(log()), 30_000);
     assert.ok(room().shown);
   });
-  await part('makes way for Nearo and comes back', async () => {
-    await openCard();
-    await press('Open Nearo');
-    await until('Nearo', onTop, 15_000);
+  const visit = async () => {
+    const open = async () => { await openCard(); await press('Open Nearo'); await until('Nearo', onTop, 15_000); };
+    try { await open(); } catch (error) {
+      // Just after the screen comes on, this Android sometimes loses track of what is in front: Nearo opens, and the app
+      // behind it takes its place again without anyone asking. Then Nearo says that it went off screen.
+      if (!/ Nearo *: Off screen/.test(shell('logcat -d -s Nearo'))) throw error;
+      console.log('Android sent Nearo back; once more');
+      await open();
+    }
     await until('no window over it', () => !room()?.shown, 10_000);
     await dialer();
+  };
+  await part('makes way for Nearo and comes back', visit);
+  await part('and as the live room too', async () => {
+    const live = async name => { await openCard(); await press('Size and look'); await press(name); await closeCard(); };
+    await live('Live 3D');
+    await sleep(3000);
+    await visit();
+    await live('Power saving');
   });
   await part('comes back after an update of the app', async () => {
     page.close();
@@ -296,7 +343,7 @@ try {
   });
   console.log(/TOTAL PSS:.*/.exec(shell('dumpsys meminfo app.nearo:float'))?.[0]);
   const drop = async () => {
-    const [x, y] = middle(room()), to = [270, 361];
+    const [x, y] = middle(room()), to = [270, 133];
     shell(`input swipe ${x} ${y} ${to[0]} ${to[1]} 900`);
     await until('no room', () => !room()?.shown, 10_000);
   };

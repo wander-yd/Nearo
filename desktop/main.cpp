@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 6 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 7 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -402,6 +402,7 @@ static void showUse() {
 #include "update.h"
 #include "install.h"
 #include "media.h"
+#include "sounds.h"
 static RECT roomDrawn() {
   RECT r;
   GetWindowRect(window, &r);
@@ -566,7 +567,7 @@ static void watchFullScreen() {
 // The new version starts when nobody is looking: no focus, no menu, and the mouse somewhere else.
 static void updateWhenQuiet() {
   static int quiet = 0, tried = 0;
-  bool busy = hidden || menuOpen || asking || hovering || telling() || timerOf(me) == FOCUSING || GetCapture() == window;
+  bool busy = hidden || menuOpen || asking || hovering || telling() || timerOf(me) == FOCUSING || soundOn[MUSIC] || soundOn[AROUND] || GetCapture() == window;
   quiet = updateReady && !busy ? quiet + 1 : 0;
   if (quiet < 10 || tried >= 3) return;
   quiet = 0; tried++;
@@ -609,6 +610,7 @@ static void everySecond() {
   }
   before = now; started = true;
   restMusic();
+  restSounds();
   updateWhenQuiet();
   roomWhenQuiet();
   refresh();
@@ -617,6 +619,7 @@ static void hearNews(const wstring &text) {
   JsonObject all = nullptr;
   if (!JsonObject::TryParse(text, all)) return;
   wstring type = textIn(all, L"type");
+  if (type == L"sounds") { if (JsonObject handed = partOf(all, L"sounds")) hearHanded(handed); return drawPanel(); }
   if (type == L"react") {
     wstring kind = textIn(all, L"kind");
     if (kind != L"wave" && kind != L"heart" && kind != L"drink") return;
@@ -657,7 +660,7 @@ static void hearNews(const wstring &text) {
 }
 static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_APP + 1) { closePainter(); show(); return 0; }
-  if (message < SAID_ME || message > SAID_MEDIA) return DefWindowProcW(hwnd, message, w, l);
+  if (message < SAID_ME || message > SAID_SONG) return DefWindowProcW(hwnd, message, w, l);
   std::unique_ptr<wstring> text((wstring *)l);
   try {
     if (message == SAID_ME) {
@@ -690,6 +693,12 @@ static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
       playing = (Playing)w;
       songTitle = text->substr(0, tab);
       songArtist = tab == wstring::npos ? L"" : text->substr(tab + 1);
+      drawPanel();
+    }
+    else if (message == SAID_SONG) {
+      songNow = *text;
+      if (w == 1 && soundOn[MUSIC]) { soundOn[MUSIC] = false; announce(L"這首歌現在播不了"); }
+      if (!soundOn[MUSIC]) songNow.clear();
       drawPanel();
     }
     else if (message == SAID_CLAIM) {
@@ -881,6 +890,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   restSmall = readNumber(L"small", 0);
   restEvery = std::clamp(readNumber(L"every", restEvery), 5, 60);
   restStop = std::clamp(readNumber(L"stop", restStop), 1, 5);
+  readSounds();
   if (focusFor && (focusFor < 5 || focusFor > 120)) focusFor = 25;
 
   WNDCLASSW kind = {};
@@ -918,6 +928,8 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   std::thread(keepUpToDate).detach();
   mediaWake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   std::thread(keepMedia).detach();
+  soundsChanged = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  std::thread(keepSounding).detach();
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     if (asking && IsDialogMessageW(asking, &message)) continue;

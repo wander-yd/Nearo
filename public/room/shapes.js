@@ -42,6 +42,19 @@ export function giveBack(start) {
   for (const name of Object.keys(ids)) if (name.startsWith(start) && !fixed.has(name)) { if (!shared.delete(name)) free.push(ids[name]); delete ids[name]; }
 }
 
+// Builds a place that is never seen together with the cabin, so its things may use the cabin's numbers again.
+// The people who are there by now keep theirs. What does not fit gets new numbers.
+export function another(build) {
+  const cabin = Object.entries(ids).filter(([name]) => !fixed.has(name) && !/^[pc]\d/.test(name)), numbers = cabin.map(([, number]) => number);
+  for (const [name] of cabin) delete ids[name];
+  const before = new Set(Object.keys(ids));
+  free.push(...numbers);
+  build();
+  for (const name of Object.keys(ids)) if (!before.has(name)) delete ids[name];
+  free.splice(0, free.length, ...free.filter(number => !numbers.includes(number)));
+  Object.assign(ids, Object.fromEntries(cabin));
+}
+
 // Which wall new shapes hang on (1 to 4), so they dissolve together with it. 0 is no wall.
 let wall = 0;
 export function onWall(number, build) {
