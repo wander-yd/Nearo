@@ -261,21 +261,19 @@ try {
   });
   await part('speaks the language chosen in Nearo', async () => {
     for (const [language, daily, cook, wave] of [['zh', '生活', '煮饭', '挥手'], ['hant', '生活', '煮飯', '揮手'], ['en', 'Daily', 'Cook', 'Wave']]) {
+      // In Nearo itself, as a person does; Android soon freezes a page that is behind another app.
+      shell('am start -W -n app.nearo/.MainActivity');
+      await until('Nearo', onTop, 15_000);
       await page.run(`document.querySelector('[data-lang=${language}]').click()`);
-      await sleep(2000);
+      await sleep(1000);
+      await dialer();
+      await sleep(1000);
       await openCard();
       await press(daily); // it opens at what they do
       shot('4-lang-' + language);
       find(cook);
       find(wave);
       await closeCard();
-      if (language === 'hant') {
-        shell('cmd statusbar expand-notifications');
-        await sleep(1500);
-        shot('4-lang-notification');
-        shell('cmd statusbar collapse');
-        await sleep(1000);
-      }
     }
     assert.ok(room()?.shown, 'the room stays');
   });
