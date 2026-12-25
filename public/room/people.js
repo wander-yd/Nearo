@@ -42,7 +42,7 @@ const faded = index => (index === 0 ? '#5a5260' : '#' + new T.Color(hairColours[
 
 // slot is the seat (0 or 1). look: see looks.js.
 // pose: sit, stretch, focus, rest, eat, phone, laptop, code (the laptop with headphones on), game, guitar, music, knit, nap (on the desk), sleep or drink. On their feet: walk, carry (a bowl), bring (a mug), warm, cook, sip, read, tune, out, gym (dumbbells), yoga, draw, clean, water (the plant), bath, pet or toast; toast also works in a seat.
-export const onFeet = pose => ['walk', 'carry', 'bring', 'warm', 'cook', 'sip', 'read', 'tune', 'out', 'pet', 'toast', 'gym', 'yoga', 'draw', 'clean', 'water', 'bath'].includes(pose);
+export const onFeet = pose => ['walk', 'stand', 'carry', 'bring', 'warm', 'cook', 'sip', 'read', 'tune', 'out', 'pet', 'toast', 'gym', 'yoga', 'draw', 'clean', 'water', 'bath'].includes(pose);
 // gesture: wave or heart, on top of any pose. mood: happy, surprised or sleepy; none is the usual face.
 export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose), gesture = '', mood = '' } = {}) {
   if (pose === 'sleep' || pose === 'bath') look = { ...look, hood: false, extras: look.extras.filter(extra => !['headphones', 'ribbons', 'scarf', 'glasses', ...onHead].includes(extra)) }; // under the nightcap and the blanket, or the towel and the foam
@@ -246,12 +246,12 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   }
   if (pose === 'focus') {
     reach(atDesk ? -.75 : -.55, .12, -.85, -.3);
-    for (const s of [-1, 1]) {
-      prop(new T.BoxGeometry(.52, .07, .74), '#a8483f', [s * .25, .36, .78], 'cover').rotation.set(.35, 0, s * .22);
-      prop(new T.BoxGeometry(.46, .07, .66), '#fff6e4', [s * .24, .42, .78], 'page' + s).rotation.set(.35, 0, s * .22);
+    for (const s of [-1, 1]) { // lies flat, clear of the chest, so the hands can rest on it
+      prop(new T.BoxGeometry(.54, .06, .7), '#a8483f', [s * .26, .3, .9], 'cover');
+      prop(new T.BoxGeometry(.48, .07, .62), '#fff6e4', [s * .245, .35, .9], 'page' + s);
     }
   }
-  if (pose === 'focus') pen = prop(new T.BoxGeometry(.06, .42, .06), '#efb552', [0, 0, 0], 'pen', { own: true });
+  if (pose === 'focus') pen = prop(new T.BoxGeometry(.08, .56, .08), '#efb552', [0, 0, 0], 'pen', { own: true });
   if (pose === 'phone') {
     reach(-.55, .1, -1.35, -.75);
     const cell = group(held, [0, .7, .86]);
@@ -430,7 +430,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     part(new T.IcosahedronGeometry(.16, 1), '#ffd24a', [0, .24, .1], 'duck', duck);
     part(new T.BoxGeometry(.13, .07, .12), '#f0813a', [0, .21, .27], '', duck, { id: 'detail' });
   }
-  if (pose === 'walk' || pose === 'bring' || pose === 'pet') reach(0, .16, -.2, -.1);
+  if (['walk', 'stand', 'bring', 'pet'].includes(pose)) reach(0, .16, -.2, -.1);
   if (pose === 'carry') { reach(-.55, .1, -.9, -.6); bowl(); }
   if (pose === 'warm') reach(-1.15, .1, -.35, -.2);
   if (pose === 'tune') { reach(0, .16, -.2, -.1); arms[1].upper.rotation.set(-1.3, 0, -.1); arms[1].lower.rotation.x = -.3; }
@@ -528,6 +528,11 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       hx -= .1 * up;
       if (up > .7) shut = true;
     }
+    if (pose === 'stand') { // stops on a walk and looks round
+      const look = hold(s % 7, 1.2, 3.4, moving, .5) - hold(s % 7, 4, 6, moving, .5);
+      hx = -.3; hy = look * .4; hz = look * -.06;
+      body.rotation.y = look * .12;
+    }
     if (pose === 'rest') { // hugs the pillow; two on the sofa put their heads together
       hand(0, [.34, .34, 1.08]); hand(1, [-.34, .56, 1.08]);
       if (together) {
@@ -540,13 +545,13 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       shut = peek <= .5;
     }
     if (pose === 'focus') { // writes, stops to think, writes on
-      const think = hold(now, 4.6, 6.7, moving), writes = think ? 0 : 1, x = -.42 + s % 2 / 2 * .4 * writes, z = .8 + tick % 2 * .05 * writes;
+      const think = hold(now, 4.6, 6.7, moving), writes = think ? 0 : 1, x = -.4 + s % 2 / 2 * .28 * writes, z = .8 + tick % 2 * .05 * writes;
       body.rotation.x = .07 - think * .07;
       hx = -.2 - think * .08; hy = (slot ? .1 : -.1) + think * (slot ? -.2 : .3); hz = think * -.08;
-      handOn(0, [.42, .22, .5], .9);
-      if (think) hand(1, [-.42 + think * .1, .4 + think * .52, .75 - think * .15], 1); else handOn(1, [x, .26, z - .24], .8);
-      pen.position.set(...(think ? [-.36, .3 + think * .55, .73] : [x, .46, z - .12]));
-      pen.rotation.set(.4, 0, -.5);
+      handOn(0, [.44, .5, .66], .9);
+      if (think) hand(1, [-.42 + think * .1, .5 + think * .42, .75 - think * .15], 1); else handOn(1, [x, .55, z - .06], .8);
+      pen.position.set(...(think ? [-.36, .5 + think * .4, .8] : [x + .02, .64, z + .1]));
+      pen.rotation.set(-.35, 0, .3);
       eyes.low = think < .5 && !mood;
     }
     if (typing) { // types, reads what is there with a hand at the chin

@@ -188,7 +188,7 @@ test('what you do during a focus is picked before it, can change in the middle, 
   await a.click('#all-acts');
   await panelStill(a);
   await a.click('[data-group=daily]');
-  assert.deepEqual(await a.$$eval('#status-row [data-status]', all => all.map(el => el.dataset.status)), ['nap', 'eat', 'drink', 'cook'], 'not the ones that mean you stopped');
+  assert.deepEqual(await a.$$eval('#status-row [data-status]', all => all.map(el => el.dataset.status)), ['walk', 'nap', 'eat', 'drink', 'cook'], 'not the ones that mean you stopped');
   await a.click('[data-group=work]');
   await a.screenshot({ path: join(output, 'focus-acts-all-phone.png') });
   await a.click('#status-row [data-status=knit]');

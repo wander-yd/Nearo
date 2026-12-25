@@ -1,7 +1,7 @@
 // Everything someone can do, by the tab it stands under. Used by the page and the server.
 export const groups = {
   work: { write: '📖', laptop: '💻', code: '⌨️', read: '📚', draw: '🎨', knit: '🧶', clean: '🧹', water: '🪴' },
-  daily: { here: '🙂', rest: '🛋️', nap: '💤', eat: '🍜', drink: '☕', cook: '🍲', sleep: '🌙', out: '🧳' },
+  daily: { here: '🙂', walk: '🚶', rest: '🛋️', nap: '💤', eat: '🍜', drink: '☕', cook: '🍲', sleep: '🌙', out: '🧳' },
   fun: { game: '🎮', music: '🎧', guitar: '🎸', gym: '💪', yoga: '🧘', bath: '🛁', phone: '📱' },
 };
 export const statuses = Object.assign({}, ...Object.values(groups));
@@ -36,7 +36,7 @@ export function cleanAct({ act, own } = {}) {
 
 // What someone is seen doing for a status they wrote, by its emoji. The others just sit, or write during a focus.
 const same = Object.fromEntries(Object.entries(statuses).filter(([kind]) => fitsFocus(kind)).map(([kind, emoji]) => [emoji, kind]));
-const does = { ...same, '📖': 'read', '✏️': 'write', '📝': 'write', '🍵': 'drink', '🧋': 'drink', '🏋️': 'gym', '🌱': 'water', '🎵': 'music' };
+const does = { ...same, '📖': 'read', '✏️': 'write', '📝': 'write', '🍵': 'drink', '🧋': 'drink', '🏋️': 'gym', '🏃': 'walk', '👟': 'walk', '🌱': 'water', '🎵': 'music' };
 export const ownDoes = emoji => does[emoji] ?? 'here';
 const poses = { here: 'sit', write: 'focus' }; // the others are called what they are
 const poseFor = kind => poses[kind] ?? kind;
@@ -68,9 +68,16 @@ const meanings = [
   ['🎵', /\b(music|songs?|sing\w*|piano)\b|音乐|音樂|听歌|聽歌|唱/i],
   ['🧘', /\b(yoga|stretch\w*)\b|瑜伽|拉伸|伸展/i],
   ['💪', /\b(gym|workout|weights?|dumbbells?)\b|健身|举铁|舉鐵|哑铃|啞鈴/i],
-  ['🏃', /\b(run\w*|walk\w*|sports?|exercis\w*)\b|运动|運動|跑|散步/i],
+  ['🚶', /\b(walk\w*|pac(e|ing)|strol\w*)\b|散步|走/i],
+  ['🏃', /\b(run\w*|sports?|exercis\w*)\b|运动|運動|跑/i],
   ['🧹', /\b(clean\w*|tidy\w*|laundry|chores?)\b|打扫|打掃|收拾|家务|家務|洗衣/i],
   ['🎨', /\b(draw\w*|paint\w*|art)\b|画|畫/i],
   ['💤', /\b(nap\w*|sleep\w*)\b|睡|休息/i],
 ];
-export const emojiFor = words => meanings.find(([, meaning]) => meaning.test(words))?.[0] ?? '💬';
+const unlettered = words => { const all = graphemes(words.trim()); return all.length > 0 && all.every(one => isEmoji(one) || !one.trim()) ? all.filter(isEmoji) : null; };
+// Words that are only emoji: the first one is the status, the others stay as its words.
+export function fromWords(words, emoji) {
+  const [first, ...others] = unlettered(words) ?? [];
+  return cleanCustom(first ? { emoji: first, words: others.join('') } : { emoji, words });
+}
+export const emojiFor = words => unlettered(words)?.[0] ?? meanings.find(([, meaning]) => meaning.test(words))?.[0] ?? '💬';
