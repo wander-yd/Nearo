@@ -314,9 +314,13 @@ try {
     assert.ok(room().shown);
   });
   const visit = async () => {
-    await openCard();
-    await press('Open Nearo');
-    await until('Nearo', onTop, 15_000);
+    const open = async () => { await openCard(); await press('Open Nearo'); await until('Nearo', onTop, 15_000); };
+    try { await open(); } catch (error) {
+      // Just after the screen comes on, Android 14 sometimes loses track and puts the app behind in front again.
+      if (!/pause timeout for ActivityRecord\{\S+ u0 app\.nearo/.test(shell('logcat -d'))) throw error;
+      console.log('Android sent Nearo back; once more');
+      await open();
+    }
     await until('no window over it', () => !room()?.shown, 10_000);
     await dialer();
   };
