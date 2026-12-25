@@ -209,7 +209,7 @@ static void keepLinked(wstring id) {
     if (why == 4004) { tell(SAID_LINK, ELSEWHERE); WaitForSingleObject(wake, INFINITE); pause = 1000; continue; }
     if (GetTickCount64() - from > 60000) pause = 1000;
     tell(SAID_LINK, CONNECTING);
-    if (WaitForSingleObject(wake, pause) == WAIT_OBJECT_0) pause = 1000; else pause = std::min<DWORD>(pause * 2, 60000);
+    if (WaitForSingleObject(wake, pause) == WAIT_OBJECT_0) pause = 1000; else pause = std::min<DWORD>(pause * 2, 15000);
   }
 }
 static void hangUp() { // the thread's own call then ends, and it starts again
@@ -307,15 +307,15 @@ static wstring actEmoji(const Person &who) { return who.act == L"custom" ? who.o
 static wstring doing(const Person &who, bool withTime = true) {
   long long now = nowMs();
   switch (timerOf(who)) {
-    case FOCUSING: return (who.away ? wstring(L"📱 離開了頁面") : actEmoji(who) + L" 專注中" + (who.act == L"custom" && !who.ownWords.empty() ? L" · " + who.ownWords : L"")) + (!withTime ? L"" : !who.up ? L" " + clockText(who.end - now) : &who == &me ? L" " + clockText(now - who.up) : L""); // the friend's minutes are theirs
-    case RESTING: return L"☕ 休息中" + (withTime ? L" " + clockText(who.end + who.rest - now) : L"");
+    case FOCUSING: return (who.away ? L"📱 " + wstring(T(L"離開了頁面")) : actEmoji(who) + L" " + T(L"專注中") + (who.act == L"custom" && !who.ownWords.empty() ? L" · " + who.ownWords : L"")) + (!withTime ? L"" : !who.up ? L" " + clockText(who.end - now) : &who == &me ? L" " + clockText(now - who.up) : L""); // the friend's minutes are theirs
+    case RESTING: return wstring(L"☕ ") + T(L"休息中") + (withTime ? L" " + clockText(who.end + who.rest - now) : L"");
     default: break;
   }
   if (who.status == L"custom") return who.emoji + (who.words.empty() ? L"" : L" " + who.words);
   const Status &one = statusNamed(who.status);
-  return wstring(one.emoji) + (*one.name ? L" " : L"") + one.name;
+  return wstring(one.emoji) + (*one.name ? L" " : L"") + T(one.name);
 }
-static wstring mateName() { return mate.name.empty() ? L"對方" : mate.name; }
+static wstring mateName() { return mate.name.empty() ? wstring(T(L"對方")) : mate.name; }
 
 // One seat of the scene, as page/desk.js wants it.
 static wstring seatOf(const Person &who) {

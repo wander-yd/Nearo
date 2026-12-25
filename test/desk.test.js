@@ -2,6 +2,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import { buildPage } from '../desktop/build-page.mjs';
 import { launch, newUser, pickStatus, roomPath, roomReady, sleep, startServer, until } from './helpers.js';
@@ -134,6 +135,38 @@ test('the weather and the time of day are the same on all of someone\'s devices,
   assert.ok(air.at < now + 60_000, 'not from the future');
   assert.ok(!desk.heard.some(m => ['clear', 'hail'].includes(m.air?.weather)));
   assert.ok(friend.heard.every(m => !m.air), 'the other one has their own');
+});
+
+test('the desktop hears which language the page on a computer is in', async () => {
+  const path = roomPath(), me = hex32(), friend = await enter(path, hex32()), page = await enter(path, me), desk = await enter(path, me, true);
+  page.say(state('here'));
+  page.say({ lang: 'en' });
+  await desk.wait('English', m => m.me?.lang === 'en');
+  page.say({ lang: 'klingon' });
+  page.say({ lang: 'toString' });
+  page.say({ lang: 'hant' });
+  await desk.wait('Chinese', m => m.me?.lang === 'hant');
+  assert.ok(desk.heard.every(m => [undefined, 'en', 'hant'].includes(m.me?.lang)));
+  assert.ok(!JSON.stringify(friend.heard).includes('"lang"'), 'the other one has their own');
+});
+
+test('everything the desktop program writes is there in all three languages', () => {
+  const folder = new URL('../desktop/', import.meta.url), read = name => readFileSync(new URL(name, folder), 'utf8');
+  const literal = /L"((?:[^"\\]|\\.)*)"/g, chinese = /\p{Script=Han}/u;
+  const words = new Map([...read('words.h').matchAll(/\{ L"((?:[^"\\]|\\.)*)", L"((?:[^"\\]|\\.)*)", L"((?:[^"\\]|\\.)*)" \}/g)].map(([, hant, ...others]) => [hant, others]));
+  const marks = text => [...text.matchAll(/\{\}|%[.\d]*[sf%]/g)].map(String).join();
+  for (const [hant, [hans, en]] of words) {
+    assert.ok(hans && en && !chinese.test(en), hant);
+    assert.deepEqual([marks(hans), marks(en)], [marks(hant), marks(hant)], hant);
+  }
+  let found = 0;
+  for (const name of readdirSync(folder).filter(name => /\.(h|cpp)$/.test(name) && name !== 'words.h' && !name.startsWith('try-'))) for (const line of read(name).split('\n')) for (const { 1: text, index } of line.matchAll(literal)) {
+    if (!chinese.test(text)) continue;
+    found++;
+    assert.ok(words.has(text), name + ' has no translation: ' + text);
+    assert.ok(line.slice(0, index).endsWith('T(') || /^  \{ L"\w+", L"/.test(line), name + ' does not translate: ' + text);
+  }
+  assert.ok(found > 90, 'found ' + found);
 });
 
 test('the page shows the weather chosen on another device', async () => {

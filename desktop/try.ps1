@@ -41,7 +41,7 @@ function Use {
   @{ mb = [Math]::Round(($list | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB); own = [Math]::Round($script:p.PrivateMemorySize64 / 1MB); cpu = ($list | Measure-Object CPU -Sum).Sum }
 }
 function Try-It($name, $settings, $seconds) {
-  "[nearo]`r`nserver=http://localhost:3998`r`nstay=1`r`n$settings" | Out-File -Encoding unicode "$home_\settings.ini"
+  "[nearo]`r`nserver=http://localhost:3998`r`nstay=1`r`nlanguage=hant`r`n$settings" | Out-File -Encoding unicode "$home_\settings.ini"
   $script:p = Start-Process $exe -PassThru; Start-Sleep $seconds
   $a = Use; Start-Sleep 5; $script:p.Refresh(); $b = Use
   Write-Host "RESULT $name memory $($b.mb) MB (program itself $($b.own)) cpu $([Math]::Round(($b.cpu - $a.cpu) / 5 * 100)) percent of one core"
@@ -231,6 +231,14 @@ function Mine { @(Get-Process | Where-Object Path -eq $own) }
 $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Nearo.lnk"
 Write-Host "RESULT moved in: first one closed $($first.HasExited), running $((Mine).Count), shortcut to $((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath), in the settings $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Nearo).DisplayName)"; Picture 'home'
 $id = (Mine).Id; Start-Process 'nearo:show'; Start-Sleep 2; Write-Host "RESULT a nearo: link reaches the open one: $((Mine).Id -eq $id)"; Picture 'called'
+# ---- before Nearo was open here it follows Windows; then it takes the language of the page
+function Tongue { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^language=' }) }
+Write-Host "RESULT language at first: '$(Tongue)' on Windows in $((Get-UICulture).Name)"
+[void](Friend 'say?react=wave'); Start-Sleep 1; Hover; On-Card 30 28 start; Click; Picture 'enstatuses'; On-Card 103 28 end; Click; Picture 'entimes'
+[void](Friend 'lang?is=zh'); Start-Sleep 1; Write-Host "RESULT the page is in Simplified Chinese: '$(Tongue)'"; Picture 'hanstimes'
+[void](Friend 'lang?is=en'); Start-Sleep 1; Write-Host "RESULT and in English: '$(Tongue)'"
+[void](Under $midX $low); RightClick; Start-Sleep 1; [void](Panel); Picture 'enpanel'; On-Panel 250 398; Click; [void](Panel); Picture 'enmore'
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1; [void][Win]::SetCursorPos(5, 5)
 Stop-Process -Id $id; Start-Sleep 1; Start-Process $link; Start-Sleep 8; Write-Host "RESULT started from the Start menu: $((Mine).Count)"
 [System.Windows.Forms.SendKeys]::SendWait('^{ESC}'); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('nearo'); Start-Sleep 6; Picture 'search'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
 

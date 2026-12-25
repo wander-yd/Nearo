@@ -18,6 +18,7 @@ import { cleanTurn, stateOf } from './public/turns.js';
 import { cleanHanded } from './public/sounds.js';
 import { buildPage } from './desktop/build-page.mjs';
 import { cleanAir } from './public/air.js';
+import { languages } from './public/strings.js';
 
 const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
@@ -862,7 +863,7 @@ function broadcast(room) {
     };
     if (person.ws) send(person.ws, { ...news, desk: Boolean(person.desk), invites: person.account ? cafes.invitesFor(person.account) : [] }); // so the page can call it up
     // The small rooms show what they chose on the page, so they also hear about themselves.
-    for (const small of [person.desk, person.float]) if (small) send(small, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
+    for (const small of [person.desk, person.float]) if (small) send(small, { ...news, me: { known: person.status !== undefined, page: Boolean(person.ws), lang: person.lang, ...turnOf(person), name: person.name ?? '', look: person.look ?? null, later: person.later !== false, pet: person.saved?.pet ?? null, ...statusOf(person) } });
   }
 }
 
@@ -1059,6 +1060,12 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
       }
       for (const device of devices(person)) if (device !== ws) send(device, { type: 'react', kind, mine: true });
       return;
+    }
+    // The page on a computer says which language it is in, for the desktop program there.
+    if ('lang' in message) {
+      if (small || !Object.hasOwn(languages, message.lang) || message.lang === person.lang) return;
+      person.lang = message.lang;
+      return broadcast(room);
     }
     // The page on a computer hands its sounds to the desktop program there, which says when it plays them. Nothing is kept.
     if ('sounds' in message) {

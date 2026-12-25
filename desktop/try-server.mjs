@@ -60,6 +60,14 @@ const does = {
     page.close();
     return { took };
   },
+  // Andrew's page on this computer is in this language.
+  async lang(asked) {
+    const page = new WebSocket(site.replace('http', 'ws') + '/r/' + room + '?id=' + hex32(), ['nearo', mine.token]);
+    await new Promise(done => page.on('open', done));
+    page.send(JSON.stringify({ lang: asked.get('is') }));
+    await sleep(500);
+    page.close();
+  },
   // Andrew chooses the weather and the time of day in Nearo.
   async air(asked) {
     const page = new WebSocket(site.replace('http', 'ws') + '/r/' + room + '?id=' + hex32(), ['nearo', mine.token]);

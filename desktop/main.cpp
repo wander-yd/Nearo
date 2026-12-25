@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 9 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 10 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -61,6 +61,7 @@ static wstring readText(const wchar_t *key, const wstring &otherwise) {
 }
 static void keep(const wchar_t *key, const wstring &value) { WritePrivateProfileStringW(L"nearo", key, value.c_str(), settingsFile.c_str()); }
 static void keep(const wchar_t *key, int value) { keep(key, std::to_wstring(value)); }
+#include "words.h"
 #include "link.h"
 #include "room.h"
 static void readAngle() {
@@ -338,7 +339,7 @@ static void fail(const wchar_t *what, HRESULT code) {
 }
 
 static HRESULT begin(HRESULT result, ICoreWebView2CompositionController *made) {
-  if (FAILED(result)) { fail(L"打不開小屋的畫面。", result); return result; }
+  if (FAILED(result)) { fail(T(L"打不開小屋的畫面。"), result); return result; }
   made->put_RootVisualTarget(visual.Get());
   composition->Commit();
   made->QueryInterface(IID_PPV_ARGS(&controller));
@@ -412,9 +413,9 @@ static void countAgain() { SetTimer(window, 3, 15000, nullptr); since = 0; }
 static void showUse() {
   double now = usedTime(), share = since ? (now - sinceTime) / ((GetTickCount64() - since) / 1000.0 + .001) * 100 / GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) : 0;
   wchar_t text[400];
-  wstring version = L"Nearo 用量 · 第 " + VERSION + L" 版";
-  if (since) swprintf_s(text, L"模式：%s\n記憶體：%.0f MB\n處理器：平均 %.1f%%（過去 %.0f 分鐘）\n\n換模式後等幾分鐘再看，會比較準。", saver ? L"省電" : L"即時 3D", usedMemory, share, (GetTickCount64() - since) / 60000.0);
-  else swprintf_s(text, L"模式：%s\n記憶體：%.0f MB\n\n剛開始，請等一分鐘再看處理器用量。", saver ? L"省電" : L"即時 3D", usedMemory);
+  wstring version = fill(T(L"Nearo 用量 · 第 {} 版"), VERSION);
+  if (since) swprintf_s(text, T(L"模式：%s\n記憶體：%.0f MB\n處理器：平均 %.1f%%（過去 %.0f 分鐘）\n\n換模式後等幾分鐘再看，會比較準。"), saver ? T(L"省電") : T(L"即時 3D"), usedMemory, share, (GetTickCount64() - since) / 60000.0);
+  else swprintf_s(text, T(L"模式：%s\n記憶體：%.0f MB\n\n剛開始，請等一分鐘再看處理器用量。"), saver ? T(L"省電") : T(L"即時 3D"), usedMemory);
   MessageBoxW(nullptr, text, version.c_str(), MB_OK | MB_TOPMOST | MB_SETFOREGROUND);
 }
 
@@ -464,8 +465,8 @@ static void press(int id) {
     const wchar_t *kind = id == WAVE ? L"wave" : L"heart";
     if (!send(wstring(L"{\"react\":\"") + kind + L"\"}")) return;
     wavedAt = GetTickCount64();
-    if (mate.later && timerOf(mate) == FOCUSING) announce(L"對方專注結束後會看到");
-    else { play(seat, kind); if (plain) announce(id == WAVE ? L"你揮了揮手 👋" : L"你送了愛心 ❤️"); }
+    if (mate.later && timerOf(mate) == FOCUSING) announce(T(L"對方專注結束後會看到"));
+    else { play(seat, kind); if (plain) announce(id == WAVE ? T(L"你揮了揮手 👋") : T(L"你送了愛心 ❤️")); }
   } else if (id == TIMER) { // as on the page: only a focus without a set length has a break when you stop it
     stopped = timerOf(me) == FOCUSING;
     bool counted = stopped && me.up && now - me.up >= 60000;
@@ -519,7 +520,7 @@ static void choose(int id) {
     case OPEN_SITE: press(HOME_PAGE); break;
     case SIGN:
       if (linked == SIGNED_OUT) askForCode();
-      else if (MessageBoxW(nullptr, L"要在這台電腦登出 Nearo 嗎？", L"Nearo", MB_OKCANCEL | MB_TOPMOST | MB_SETFOREGROUND) == IDOK) { DeleteFileW(tokenFile().c_str()); DeleteFileW(mineFile().c_str()); useToken(L""); }
+      else if (MessageBoxW(nullptr, T(L"要在這台電腦登出 Nearo 嗎？"), L"Nearo", MB_OKCANCEL | MB_TOPMOST | MB_SETFOREGROUND) == IDOK) { DeleteFileW(tokenFile().c_str()); DeleteFileW(mineFile().c_str()); useToken(L""); }
       break;
     case QUIT: DestroyWindow(window); break;
   }
@@ -603,6 +604,13 @@ static void updateWhenQuiet() {
   if (!startNew()) updateReady = tried < 3;
 }
 static void closePainter();
+static ULONGLONG paintingSince = 0, paintingMost = 90000;
+static void watchPainter() { // one that never finishes would leave the old picture up for good
+  if (!painter || GetTickCount64() - paintingSince < paintingMost) return;
+  paintingMost = std::min<ULONGLONG>(paintingMost * 2, 30 * 60000);
+  closePainter();
+  show();
+}
 static void changeRoom(const wstring &hash) {
   useRoom(hash);
   if (saver) { closePainter(); show(); }
@@ -628,7 +636,7 @@ static void everySecond() {
   if (started && before == FOCUSING && now != FOCUSING) {
     long long over = nowMs() - me.end;
     if (now == RESTING && over < 5000 && !stopped) {
-      announce(L"專注結束，休息 " + std::to_wstring(me.rest / 60000) + L" 分鐘 ☕");
+      announce(fill(T(L"專注結束，休息 {} 分鐘 ☕"), std::to_wstring(me.rest / 60000)));
       if (!pageOpen) MessageBeep(MB_ICONASTERISK); // an open page rings by itself
     }
     if (heldWaves || heldHearts) {
@@ -642,6 +650,7 @@ static void everySecond() {
   restSounds();
   updateWhenQuiet();
   roomWhenQuiet();
+  watchPainter();
   refresh();
 }
 static void hearNews(const wstring &text) {
@@ -656,7 +665,7 @@ static void hearNews(const wstring &text) {
     if (kind == L"drink") return play(1 - seat, L"drink");
     if (me.later && timerOf(me) == FOCUSING) { (kind == L"wave" ? heldWaves : heldHearts)++; return; }
     play(1 - seat, kind.c_str());
-    announce(mateName() + (kind == L"wave" ? L" 向你揮手 👋" : L" 送你愛心 ❤️"));
+    announce(fill(kind == L"wave" ? T(L"{} 向你揮手 👋") : T(L"{} 送你愛心 ❤️"), mateName()));
   } else if (type == L"pairing") hangUp(); // it starts again by asking who you are paired with
   else if (type == L"presence") {
     seat = numberIn(all, L"seat") == 1 ? 1 : 0;
@@ -673,6 +682,8 @@ static void hearNews(const wstring &text) {
     if (mate.name.empty()) mate.name = name;
     if (own) {
       pageOpen = yesIn(own, L"page");
+      wstring code = textIn(own, L"lang"); // the language of the page on this computer
+      if (speak(code)) keep(L"language", code); // the refresh below shows it
       if (!yesIn(own, L"known") || unsent) sendMine(); // nobody told the server yet, or something was chosen without a connection
       else {
         wstring look_ = me.look, name_ = me.name;
@@ -683,13 +694,13 @@ static void hearNews(const wstring &text) {
         keepMine();
       }
     }
-    if (!before && matePresent && !firstNews && timerOf(me) != FOCUSING) { announce(mateName() + L" 來了"); play(seat, L"surprised"); }
+    if (!before && matePresent && !firstNews && timerOf(me) != FOCUSING) { announce(fill(T(L"{} 來了"), mateName())); play(seat, L"surprised"); }
     firstNews = false;
     refresh();
   }
 }
 static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
-  if (message == WM_APP + 1) { closePainter(); show(); return 0; }
+  if (message == WM_APP + 1) { paintingMost = 90000; closePainter(); show(); return 0; }
   if (message < SAID_ME || message > SAID_SONG) return DefWindowProcW(hwnd, message, w, l);
   std::unique_ptr<wstring> text((wstring *)l);
   try {
@@ -727,7 +738,7 @@ static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
     }
     else if (message == SAID_SONG) {
       songNow = *text;
-      if (w == 1 && soundOn[MUSIC]) { soundOn[MUSIC] = false; announce(L"這首歌現在播不了"); }
+      if (w == 1 && soundOn[MUSIC]) { soundOn[MUSIC] = false; announce(T(L"這首歌現在播不了")); }
       if (!soundOn[MUSIC]) songNow.clear();
       drawPanel();
     }
@@ -791,7 +802,7 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       return 0;
     }
     case WM_RBUTTONUP: openPanel(false); return 0;
-    case WM_APP + 2: if (!hidden) { liftedUntil = GetTickCount64() + 8000; place(); announce(L"在這裡 👋"); play(seat, L"wave"); } return 0; // the page asked for it
+    case WM_APP + 2: if (!hidden) { liftedUntil = GetTickCount64() + 8000; place(); announce(T(L"在這裡 👋")); play(seat, L"wave"); } return 0; // the page asked for it
     case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) openPanel(true); return 0;
     case WM_TIMER:
       if (w == 1) { static int n = 0; watchMouse(); watchCard(); showWeather(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInPlace(); }
@@ -848,12 +859,12 @@ static void startWeb(HWND host) { // the web part, in the window itself or in th
   HRESULT result = DCompositionCreateDevice2(nullptr, IID_PPV_ARGS(&composition));
   if (SUCCEEDED(result)) result = composition->CreateTargetForHwnd(host, TRUE, &target);
   if (SUCCEEDED(result)) result = composition->CreateVisual(&visual);
-  if (FAILED(result)) return fail(L"這台電腦不能顯示沒有框的畫面。", result);
+  if (FAILED(result)) return fail(T(L"這台電腦不能顯示沒有框的畫面。"), result);
   target->SetRoot(visual.Get());
   result = CreateCoreWebView2EnvironmentWithOptions(nullptr, (folder + L"\\web").c_str(), nullptr,
     Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([turn_, host](HRESULT result, ICoreWebView2Environment *made) -> HRESULT {
       if (turn_ != webTurn) return S_OK;
-      if (FAILED(result)) { fail(L"打不開 Windows 內建的網頁引擎（WebView2）。", result); return result; }
+      if (FAILED(result)) { fail(T(L"打不開 Windows 內建的網頁引擎（WebView2）。"), result); return result; }
       environment = made;
       ComPtr<ICoreWebView2Environment3> third;
       environment.As(&third);
@@ -865,7 +876,7 @@ static void startWeb(HWND host) { // the web part, in the window itself or in th
           return S_OK;
         }).Get());
     }).Get());
-  if (FAILED(result)) fail(L"找不到 Windows 內建的網頁引擎（WebView2）。", result);
+  if (FAILED(result)) fail(T(L"找不到 Windows 內建的網頁引擎（WebView2）。"), result);
 }
 static void show() {
   if (!saver) {
@@ -890,6 +901,7 @@ static void show() {
     if (!hidden) ShowWindow(window, SW_SHOWNOACTIVATE);
   } else if (!painter) { // the old picture stays until the new one is there
     painter = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, L"NearoNews", L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    paintingSince = GetTickCount64();
     startWeb(painter);
   } else if (web && scene != sceneShown) open();
 }
@@ -899,6 +911,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   folder = knownFolder(FOLDERID_LocalAppData) + L"\\NearoDesk";
   CreateDirectoryW(folder.c_str(), nullptr);
   settingsFile = folder + L"\\settings.ini";
+  readTongue();
   if (wcsstr(line, L"--remove")) { removeAll(); return 0; }
   if (moveIn(line)) return 0;
   if (wcsstr(line, L"nearo:")) if (HWND other = FindWindowW(L"NearoDesk", nullptr)) { PostMessageW(other, WM_APP + 2, 0, 0); return 0; }
@@ -953,7 +966,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   show();
   countAgain();
   bool moved = settleIn();
-  if (moved || wcsstr(line, L"--updated")) announce(moved ? L"在「開始」也找得到 Nearo 了 ✨" : L"已更新到新版 ✨");
+  if (moved || wcsstr(line, L"--updated")) announce(moved ? T(L"在「開始」也找得到 Nearo 了 ✨") : T(L"已更新到新版 ✨"));
   SetTimer(ears, 1, 60000, [](HWND hwnd, UINT, UINT_PTR id, DWORD) { KillTimer(hwnd, id); forgetOld(); }); // it works, so the one before can go
   lookNow = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   std::thread(keepLinked, selfId()).detach();
