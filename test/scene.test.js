@@ -9,6 +9,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
+import { strollAt } from '../public/room/walks.js';
 import { groupOf, closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startFocus, startServer, until } from './helpers.js';
 
 const [share, shares] = (process.env.SCENE_SHARE || '1/1').split('/').map(Number);
@@ -57,6 +58,13 @@ const drag = async (page, dx) => {
   await page.mouse.move(x + dx, y, { steps: 4 });
   await sleep(120); // held still before letting go, so it does not keep spinning
   await page.mouse.up();
+};
+// A room where nobody gets up by themselves within the next minute: strolls follow from the room's code and the time.
+const calmRoom = () => {
+  for (;;) {
+    const path = roomPath(), now = Date.now();
+    if ([now, now + 300_000].every(time => { const { start } = strollAt(path, time); return start < now - 40_000 || start > now + 60_000; })) return path;
+  }
 };
 const look = page => page.evaluate(() => document.querySelector('#scene canvas').toDataURL());
 // The clock on the wall moves every five minutes, which draws the room once: wait until that is not about to happen.
@@ -317,7 +325,7 @@ test('dragging up and down looks from another height, and it is kept', { timeout
 });
 
 test('people walk to where a status belongs, and power saving puts them there at once', { timeout: 60_000 }, async () => {
-  const page = await open(withGl, 'live');
+  const page = await open(withGl, 'live', calmRoom());
   const spot = () => page.evaluate(() => (document.querySelector('.person:not([data-pet])')).style.transform);
   const start = await spot();
   await page.evaluate(() => {
