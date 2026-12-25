@@ -423,15 +423,16 @@ async function handleApi(request, response, path) {
     if (data === undefined) return;
     const account = data?.add === true ? await signedIn(request, response) : null;
     if (data?.add === true && !account) return;
-    return reply(response, 200, signin.startGoogle(signin.siteOf(request), account));
+    return reply(response, 200, data?.app === true ? signin.startGoogleInApp(account) : signin.startGoogle(signin.siteOf(request), account));
   }
   if (signin.googleEnabled && path === '/api/google/finish') {
     if (method !== 'POST') return reply(response, 405);
     if (limited(request, 'google finish', 30, 10 * 60_000)) return reply(response, 429);
     const data = await readJson(request, response, 16_384);
     if (data === undefined) return;
-    if (typeof data?.code !== 'string' || typeof data.state !== 'string') return reply(response, 400);
-    const found = await signin.finishGoogle(data.code, data.state);
+    const inApp = typeof data?.token === 'string'; // from the Android app
+    if (typeof data?.state !== 'string' || !(inApp || typeof data.code === 'string')) return reply(response, 400);
+    const found = await (inApp ? signin.finishGoogleInApp(data.token, data.state) : signin.finishGoogle(data.code, data.state));
     if (!found) return reply(response, 400);
     if (found.account) return reply(response, await db.addGoogle(found.account, found.person) ? 204 : 409);
     const account = await db.googleAccount(found.person.sub);
