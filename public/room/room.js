@@ -1,8 +1,8 @@
 // Runs the room on the page: turning, when to draw, and the bubbles over people's
 // heads. Draws in live 3D where the device manages it, else shows stored pictures.
-import { createWalker, strollAt, DRINK, PET, TOAST } from './walks.js';
+import { createWalker, giveWay, strollAt, CLEAR, CLEAR_OF_ANIMAL, DRINK, PET, TOAST } from './walks.js';
 import { start3d } from './start3d.js';
-import { camera, facing, objectBox, objects, overHead, project, radios, spotFor, spots, tiles, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
+import { camera, facing, objectBox, objects, overHead, project, radios, spotFor, spots, tiles, CAT, DIAGONAL, FULL, SHEET, STEP, TAU, TILE } from './places.js';
 
 const FRAME = 1000 / 30; // enough for turning; a fast screen would otherwise ask for 90 or more
 const BEAT = 125; // how often people are looked at: pictures follow this only while someone moves quickly
@@ -30,7 +30,7 @@ export const graphicPresets = {
 // doing(index, what, before): someone in the 3D room started something else: 'walk', or the pose they are in.
 export function createRoom(wrap, settings, { name = '', clock = Date.now, doing = () => {}, drew = () => {} } = {}) {
   for (const part in graphicPresets.balanced) settings[part] ??= graphicPresets.balanced[part];
-  const walkers = [0, 1].map(createWalker);
+  const walkers = [0, 1].map(i => createWalker(i, t => standsAt(1 - i, walkers[1 - i].floor(t))));
   const picture = wrap.querySelector('canvas'), ink = picture.getContext('2d');
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
   const things = [...wrap.querySelectorAll('[data-object]')]; // what can be tapped in the room, see objects in places.js
@@ -68,21 +68,33 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       }
     }
     walking = false;
+    // whoever walks about keeps clear of where the other one is; two who walk are half a round apart
+    now.seats.forEach((s, i) => {
+      const clash = walkers[i].roam(moves && settings.dressing !== i && !s.cat, now.seats[1 - i].pose === 'walk' ? null : standsAt(1 - i, walkers[1 - i].rest()), t);
+      if (clash) giveWay(walkers[i], walkers[1 - i], t);
+    });
     now.seats.forEach((s, i) => {
       if (s.cat) did[i] = null;
       if (s.cat) return void live.seat(i, { cat: s.cat, asleep: s.asleep, plans: s.plans, style: s.style });
       if (!moves || settings.dressing === i) walkers[i].settle();
-      const { pose, where, walks } = walkers[i].now(t);
+      const { pose, where, walks, about } = walkers[i].now(t);
       if (walks && moves) walking = true;
-      const does = pose === 'carry' || pose === 'bring' ? 'walk' : pose, before = did[i];
+      const does = about ? 'stand' : pose === 'carry' || pose === 'bring' ? 'walk' : pose, // no footsteps all the time while walking about
+        before = did[i];
       did[i] = does;
       if (before && does !== before && moves && !hidden()) doing(i, does, before);
       const { gesture, mood } = t < feelings[i].until ? feelings[i] : { mood: s.mood && pose === 'sit' ? s.mood : pose === 'sit' && s.free && new Date().getHours() < 5 ? 'sleepy' : undefined };
-      live.seat(i, { look: s.look, pose, stands: (pose === 'read' || pose === 'toast') && !where.standing ? false : undefined, mood, gesture: walks || ['drink', 'sip', 'pet', 'toast'].includes(pose) ? undefined : gesture }, where, moves); // hands full on the way
+      live.seat(i, { look: s.look, pose, stands: (pose === 'read' || pose === 'toast') && !where.standing ? false : undefined, mood, gesture: walks && !about || ['drink', 'sip', 'pet', 'toast'].includes(pose) ? undefined : gesture }, where, moves); // hands full on the way
     });
     now.seats.forEach((s, i) => live.showUmbrella(i, Boolean(s.cat) || s.umbrella !== false));
     now.seats.forEach((s, i) => live.showOutdoor(i, s.plans !== 'out' && s.pose !== 'out')); // out in their own coat and shoes
     live.showPot(now.seats.some(s => s.pose === 'cook'));
+  }
+
+  // Someone in this seat, as the walkers see them: nobody walks through a person or an animal.
+  function standsAt(i, at) {
+    const { at: [x, , y], turn } = spots[spotFor(i)];
+    return now?.seats[i].cat ? { at: [x + Math.sin(turn) * CAT, y + Math.cos(turn) * CAT], clear: CLEAR_OF_ANIMAL } : at && { at, clear: CLEAR };
   }
 
   // ---- between the cabin and the yard
