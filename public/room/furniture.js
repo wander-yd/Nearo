@@ -1,5 +1,5 @@
 // Everything in the cabin that stays put, plus the fire and the lights.
-import { T, scene, moved, shape, box, soft, drum, group, onWall, joinStill, joinParts, dice, dye, dyed } from './shapes.js';
+import { T, scene, moved, holding, shape, box, soft, drum, group, onWall, joinStill, joinParts, dice, dye, dyed } from './shapes.js';
 import { plan, radios } from './places.js';
 const even = (n, tall = 1) => [n, tall, n]; // smaller, but as tall as before
 const byFire = build => moved([0, 2.6], [0, plan.fire], {}, build);
@@ -84,16 +84,40 @@ onWall(3, () => {
   box(W - .34, 7, 2.12, .16, .2, .2, brass, flat);
   // two coats on hooks
   box(W - .16, 3.15, 4.0, .16, 3.2, .25, darkWood, flat);
-  soft(W - .62, 3.45, 2.2, .5, 1, 1.9, '#4a4857', .12, { ...flat, to: outdoor[0], own: true });
-  soft(W - .58, 4.9, 2.4, .46, .9, 1.7, '#efe6d6', .12, { ...flat, to: outdoor[1], own: true });
+  for (const [i, [y, colour, trim, inner]] of [[3.94, '#4a4857', '#85839a', '#d98a94'], [5.46, '#efe6d6', '#c9a27a', '#e8a9a9']].entries()) {
+    const own = { ...flat, to: group(outdoor[i], [W - .1, 1.98, y]), own: true }, id = 'coat' + i;
+    const cut = (points, deep, out, paint, part) => { // a flat piece of cloth, [along the wall, height], that sticks out from the wall
+      const g = new T.ExtrudeGeometry(new T.Shape(points.map(p => new T.Vector2(...p))), { depth: deep, bevelEnabled: false });
+      g.rotateY(-Math.PI / 2);
+      return shape(g, paint, [-out, 0, 0], { ...own, id: id + part });
+    };
+    cut([[-.46, .14], [.46, .14], [.34, 1.42], [.16, 1.56], [-.16, 1.56], [-.34, 1.42]], .26, 0, colour, '');
+    cut([[-.48, 0], [.48, 0], [.46, .15], [-.46, .15]], .28, 0, trim, '');
+    cut([[-.035, .15], [.035, .15], [.035, 1.4], [-.035, 1.4]], .03, .26, trim, ''); // the zip
+    for (const s of [-1, 1]) {
+      cut([[s * .24, 1.5], [s * .4, 1.4], [s * .7, .56], [s * .46, .48]], .3, .06, colour, 'sleeve' + s);
+      cut([[s * .7, .56], [s * .46, .48], [s * .49, .36], [s * .74, .44]], .3, .06, trim, 'sleeve' + s);
+      const ear = shape(new T.ConeGeometry(.17, .34, 4).rotateY(Math.PI / 4), colour, [-.24, 1.98, s * .23], { ...own, id: id + 'hood' });
+      ear.rotation.x = s * .3;
+      box(-.4, s * .23 - .05, 1.92, .06, .1, .12, inner, { ...own, id: 'detail' });
+    }
+    shape(new T.IcosahedronGeometry(.4, 2).scale(.62, .82, 1), colour, [-.24, 1.62, 0], { ...own, id: id + 'hood' }); // the hood, with ears
+  }
 });
 onWall(4, () => {
   buildWall(4, 'wallb', ['#9a7455', '#8e694b'], paint.wall.short, true);
   const flat = { flat: true };
-  for (const [x, h, w, tall, colour, lower] of [[1.4, 3.3, 1.7, 1.3, '#7ba6b8', '#5f8f6a'], [7.0, 3.4, 1.9, 1.4, '#d98a94', '#8a5a9a']]) {
-    box(x, W - .14, h, w, .14, tall, darkWood, flat);
-    box(x + .18, W - .2, h + .18, w - .36, .1, tall - .36, colour, flat);
-    box(x + .18, W - .24, h + .18, w - .36, .1, (tall - .36) * .4, lower, flat);
+  const views = [ // small paintings: a lake under snowy mountains, and the sun going down over the sea
+    [1.3, 3.25, { s: '#a9d3e0', m: '#6b87a8', w: '#f6f3ea', t: '#4f7f5a', l: '#5f9ab8' }, [
+      'ssssssssssssss', 'ssssssssssssss', 'sssswwssssssss', 'ssswwwwssswwss', 'ssmmwwmmswwwws', 'smmmmmmmmmmmmm', 'mmmmmmmmmmmmmm', 'tttttttttttttt', 'llllllllllllll', 'llllllllllllll']],
+    [6.85, 3.35, { s: '#f0a08a', o: '#fbd08a', u: '#fff0c0', p: '#8a5a9a' }, [
+      'ssssssssssssss', 'ssssssssssssss', 'ssssssssssssss', 'sssssuuuusssss', 'ooooouuuuooooo', 'oooouuuuuuoooo', 'oooouuuuuuoooo', 'pppppppppppppp', 'pppppuuuuppppp', 'pppppppppppppp']],
+  ];
+  for (const [i, [x, h, colours, rows]] of views.entries()) {
+    const cell = .125, w = rows[0].length * cell, tall = rows.length * cell;
+    box(x, W - .14, h, w + .4, .14, tall + .4, '#7a4a34', { ...flat, id: 'frame' + i });
+    box(x + .1, W - .17, h + .1, w + .2, .1, tall + .2, cream, { ...flat, id: 'frame' + i });
+    rows.forEach((row, r) => [...row].forEach((c, k) => box(x + .2 + w - (k + 1) * cell, W - .2, h + .2 + (rows.length - 1 - r) * cell, cell, .1, cell, colours[c], { ...flat, id: 'frame' + i })));
   }
 });
 
@@ -233,18 +257,24 @@ moved([4.8, 1.375], plan.sofa.at, { size: [4.6 / 5.5, 1, 1] }, () => {
 moved([5.1, 5.05], plan.table.at, { size: even(plan.table.size) }, () => {
   for (const [x, y] of [[3.65, 4.15], [6.3, 4.15], [3.65, 5.7], [6.3, 5.7]]) box(x, y, 0, .25, .25, .85, '#5e3b2a', { id: 'tableleg' });
   soft(3.5, 4, .85, 3.2, 2.1, .2, '#a87650', .05);
-  const TOP = 1.05;
-  for (const [x, y, colour] of [[5.85, 5.45, '#c85a4a'], [4.35, 5.6, '#5f8fa8']]) { // a mug each
-    drum(.25, .21, .44, 8, colour, [x, TOP + .22, y]);
-    drum(.2, .2, .02, 8, darkWood, [x, TOP + .44, y], { flat: true });
-    shape(new T.TorusGeometry(.13, .05, 4, 7), colour, [x + .26, TOP + .22, y - .05]);
-    for (const [a, b] of [[-.05, .02], [.07, -.06]]) box(x + a - .06, y + b - .06, TOP + .43, .12, .12, .1, '#fff6e4', { id: 'detail', flat: true });
+  const TOP = 1.05, tableTop = holding();
+  for (const [i, [x, y, colour, turn]] of [[4.02, 5.55, '#5f8fa8', .5], [6.17, 4.55, '#c85a4a', -.4]].entries()) { // a mug each
+    const id = 'mug' + i, to = group(tableTop, [x, TOP, y], turn);
+    drum(.33, .3, .5, 12, colour, [0, .25, 0], { to, id });
+    shape(new T.BoxGeometry(.2, .28, .13), colour, [.38, .26, 0], { to, id }); // the handle has no hole: it would only be a black dot
+    drum(.26, .26, .02, 10, '#6b3f30', [0, .505, 0], { to, id, flat: true });
+    shape(new T.BoxGeometry(.22, .1, .2), '#fff6e4', [-.04, .54, .03], { to, id: 'detail', flat: true }); // one marshmallow
   }
-  drum(.62, .5, .1, 10, '#f3ead6', [5.1, TOP + .05, 4.75]); // a plate of cookies
-  for (const [x, y, h] of [[4.85, 4.65, .13], [5.3, 4.6, .13], [5.12, 4.98, .13], [5.08, 4.74, .24]]) drum(.21, .21, .11, 8, '#c98a4a', [x, TOP + h, y], { id: 'cookie' + h });
-  for (const [x, y] of [[5.02, 4.7], [5.2, 4.82], [5.3, 4.56]]) box(x, y, TOP + .27, .07, .07, .05, '#5a3426', { flat: true });
-  drum(.36, .24, .28, 9, '#7a9a55', [3.98, TOP + .14, 4.6]); // a bowl of strawberries
-  for (const [x, y] of [[3.86, 4.5], [4.1, 4.52], [3.98, 4.74]]) shape(new T.IcosahedronGeometry(.15, 0), '#d8453f', [x, TOP + .3, y]);
+  drum(.76, .6, .1, 14, '#f3ead6', [5.2, TOP + .05, 5.2], { id: 'plate' });
+  for (const [x, y, dx, dy] of [[4.8, 5.31, .05, -.04], [5.31, 4.8, -.05, -.03], [5.49, 5.49, .02, .06]]) { // cookies apart from each other, one piece of chocolate each
+    drum(.26, .26, .1, 10, '#cf9250', [x, TOP + .13, y], { id: 'cookies' });
+    box(x + dx - .07, y + dy - .07, TOP + .18, .14, .14, .03, '#5a3426', { id: 'detail', flat: true });
+  }
+  drum(.46, .28, .32, 12, '#f3ead6', [4.35, TOP + .16, 4.55], { id: 'bowl' });
+  for (const [i, [x, y]] of [[4.16, 4.5], [4.52, 4.42], [4.4, 4.74]].entries()) { // strawberries, each with its leaves
+    shape(new T.IcosahedronGeometry(.2, 1), '#d8453f', [x, TOP + .38, y], { id: 'berry' + i });
+    box(x - .07, y - .07, TOP + .54, .14, .14, .07, '#6f9a4a', { id: 'detail', flat: true });
+  }
 });
 
 // ---- a small stack of books on the floor
@@ -255,11 +285,12 @@ for (const [i, colour] of ['#4f7f9a', '#e0b050', '#a8483f'].entries()) {
 }
 
 // ---- two pairs of shoes under the coats, next to the door
-for (const [i, [y, colour, sole]] of [[4.05, '#33323c', '#77758a'], [5, '#efe6d6', '#c9a27a']].entries()) for (const s of [0, .36]) {
-  const own = { to: outdoor[i], own: true };
-  box(8.95, y + s, 0, .74, .27, .1, sole, { flat: true, ...own });
-  soft(8.97, y + s + .01, .08, .7, .25, .2, colour, .05, own);
-  soft(9.35, y + s + .01, .2, .3, .25, .22, colour, .05, own);
+for (const [i, [middle, colour, trim]] of [[3.94, '#4a4857', '#85839a'], [5.46, '#efe6d6', '#c9a27a']].entries()) for (const s of [-1, 1]) { // short boots: a low toe, a high ankle
+  const own = { to: outdoor[i], own: true, id: 'boot' + i + s }, y = middle + s * .27 - .19;
+  box(8.88, y, 0, .84, .38, .1, trim, { ...own, flat: true });
+  soft(8.9, y + .01, .08, .8, .36, .27, colour, .07, own);
+  soft(9.27, y + .01, .2, .43, .36, .38, colour, .05, own);
+  box(9.25, y - .01, .52, .47, .4, .12, trim, own);
 }
 
 // ---- plant, or at Christmas a small fir. Each stays apart, so they can be swapped; they share their object names.
@@ -332,9 +363,18 @@ moved([0, 0], plan.desk.at, {}, () => {
     drum(.42, .5, .72, 8, '#8f6040', [x, .36, -1.35], { id: 'stool' + x });
     drum(.54, .54, .2, 10, colour, [x, .82, -1.35], { id: 'seat' + x });
   }
-  drum(.2, .17, .36, 8, '#5f8fa8', [-.05, 1.68, .15], { id: 'pens' }); // pens
-  for (const [x, colour] of [[-.12, '#e0b050'], [.04, '#c85a4a']]) box(x, .1, 1.7, .07, .07, .5, colour, { id: 'detail', flat: true });
-  for (const [k, colour] of ['#a8483f', '#4f7f9a'].entries()) box(1.45 + k * .05, 0, 1.5 + k * .13, .6, .45, .13, colour);
+  drum(.24, .21, .4, 10, '#e9dcc0', [0, 1.71, .2], { id: 'pens' });
+  for (const [i, [x, y, colour, lean]] of [[-.13, .16, '#e0b050', .22], [.13, .2, '#c85a4a', -.2]].entries()) { // two pencils, apart from each other
+    const to = group(holding(), [x, 2.03, y]);
+    to.rotation.z = lean;
+    shape(new T.BoxGeometry(.11, .5, .11), colour, [0, 0, 0], { to, id: 'pencil' + i, flat: true });
+  }
+  for (const [i, [x, y, h, colour, turn]] of [[1.86, .2, 1.5, '#a8483f', 0], [1.86, .2, 1.73, '#4f7f9a', .35]].entries()) { // books: two covers, a back and the pages
+    const to = group(holding(), [x, h, y], turn), id = 'book' + i;
+    for (const up of [0, .17]) shape(new T.BoxGeometry(.6, .06, .5), colour, [0, up + .03, 0], { to, id });
+    shape(new T.BoxGeometry(.07, .23, .5), colour, [-.28, .115, 0], { to, id });
+    shape(new T.BoxGeometry(.53, .12, .44), '#f3ead6', [.01, .115, 0], { to, id });
+  }
 });
 
 // ---- the two of you, in a frame between the chimney and the shelves
@@ -349,8 +389,8 @@ moved([0, 0], plan.desk.at, {}, () => {
 }
 
 joinStill(scene);
-for (const apart of [...Object.values(radioModels), plant, fir, christmas]) { // each stays apart from the room, so it can be swapped
-  for (const mesh of apart.children) mesh.userData.own = false;
+for (const apart of [...Object.values(radioModels), ...outdoor, plant, fir, christmas]) { // each stays apart from the room, so it can be swapped
+  apart.traverse(o => { o.userData.own = false; });
   joinParts(apart);
 }
 
