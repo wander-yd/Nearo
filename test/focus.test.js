@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { cleanRhythm, cleanTurn, fitsHour, noTurn, quiet, restAfter, stateOf, stopAt, turnFor } from '../public/turns.js';
-import { launch, newUser, output, panelStill, roomPath, roomReady, shiftTurn, sleep, startFocus, startServer, toBreak, until } from './helpers.js';
+import { launch, newUser, openPanel, output, panelStill, roomPath, roomReady, shiftTurn, sleep, startFocus, startServer, toBreak, until } from './helpers.js';
 
 const minute = 60_000;
 let server, browser;
@@ -37,7 +37,7 @@ test('following the hour, the break is at the same time for everyone', () => {
 
 test('turns and rhythms from storage or the network are checked', () => {
   const now = Date.now();
-  assert.deepEqual(cleanTurn({ end: now }, now), { end: now, up: 0, rest: 5 * minute, from: 0 }, 'as an older page sends it');
+  assert.deepEqual(cleanTurn({ end: now }, now), { end: now, up: 0, rest: 5 * minute, from: 0, act: 'write', own: null }, 'as an older page sends it');
   assert.equal(cleanTurn({ end: now + 200 * minute }, now), null);
   assert.equal(cleanTurn({ end: 'x' }, now), null);
   assert.equal(cleanTurn({ end: now, rest: 1e12 }, now).rest, 5 * minute);
@@ -174,4 +174,46 @@ test('the server takes 120 minutes and refuses more', async () => {
 
 test('no console errors', () => {
   for (const page of users) assert.deepEqual(page.errors, []);
+});
+
+test('what you do during a focus is picked before it, can change in the middle, and reaches the friend', async () => {
+  const path = roomPath(), a = await enter(path), b = await enter(path);
+  const bubble = (page, emoji) => until(page, 'the bubble ' + emoji, emoji => [...document.querySelectorAll('.bubble-emoji')].some(el => el.textContent === emoji), emoji);
+  const recent = page => page.$$eval('[data-focus=acts] [data-status]', all => all.map(el => el.dataset.status + (el.ariaPressed === 'true' ? '!' : '')).join(' '));
+  await openFocus(a);
+  assert.equal(await recent(a), 'write! code read');
+  await until(a, 'the pictures', () => [...document.querySelectorAll('[data-focus=acts] [data-status] .tile-picture')].every(tile => tile.querySelector('canvas')), null, 30_000);
+  await a.screenshot({ path: join(output, 'focus-acts-phone.png') });
+  // All of them, and back to the focus panel with the one picked.
+  await a.click('#all-acts');
+  await panelStill(a);
+  await a.click('[data-group=daily]');
+  assert.deepEqual(await a.$$eval('#status-row [data-status]', all => all.map(el => el.dataset.status)), ['nap', 'eat', 'drink', 'cook'], 'not the ones that mean you stopped');
+  await a.click('[data-group=work]');
+  await a.screenshot({ path: join(output, 'focus-acts-all-phone.png') });
+  await a.click('#status-row [data-status=knit]');
+  await a.waitForSelector('#focus-panel:visible');
+  assert.equal(await recent(a), 'knit! write code');
+  await panelStill(a);
+  await a.click('[data-focus=go]');
+  await state(a, 'focus');
+  assert.equal((await saved(a)).act, 'knit');
+  await bubble(b, '🧶');
+  // In the middle, in your own words.
+  await openPanel(a, 'status');
+  await a.click('#status-tab-own');
+  await a.click('#own-new');
+  await a.fill('#own-words', 'vibe coding');
+  await a.press('#own-words', 'Enter');
+  await bubble(b, '⌨️');
+  assert.deepEqual((await saved(a)).own, { emoji: '⌨️', words: 'vibe coding' });
+  assert.equal(await b.evaluate(() => [...document.querySelectorAll('.bubble-words')].some(el => el.textContent === 'vibe coding')), true);
+  await a.reload();
+  await roomReady(a);
+  await state(a, 'focus');
+  assert.equal((await saved(a)).act, 'custom', 'and it stays after a reload');
+  assert.equal(await a.textContent('#now-label'), 'vibe coding');
+  // Afterwards the status is what it was before.
+  await toBreak(a);
+  assert.equal(await a.textContent('#now-label'), '在这里');
 });

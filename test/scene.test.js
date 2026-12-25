@@ -8,7 +8,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { spotFor } from '../public/room/places.js';
-import { closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startFocus, startServer, until } from './helpers.js';
+import { groupOf, closePanel, launch, newUser, openPanel, output, pickStatus, roomPath, sleep, startFocus, startServer, until } from './helpers.js';
 
 let server, plain, withGl;
 
@@ -244,7 +244,7 @@ test('people walk to where a status belongs, and power saving puts them there at
   await closePanel(page);
   for (const [status, place] of [['here', start], ['cook', there]]) {
     await page.evaluate(() => window.seen.clear());
-    await page.evaluate(status => document.querySelector(`#status-row [data-status=${status}]`).click(), status); // without the panel, which moves the whole room
+    await page.evaluate(([status, group]) => { document.querySelector(`#status-tabs [data-group=${group}]`).click(); document.querySelector(`#status-row [data-status=${status}]`).click(); }, [status, groupOf(status)]); // without the panel, which moves the whole room
     await until(page, status, place => document.querySelector('.person:not([data-pet])').style.transform === place, place);
     assert.equal(await page.evaluate(() => window.seen.size), 1, 'nowhere in between');
   }

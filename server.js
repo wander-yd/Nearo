@@ -10,7 +10,7 @@ import { cleanJpeg } from './jpeg.js';
 import { cleanBooks } from './books.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
-import { cleanCustom, cleanStatus } from './public/status.js';
+import { cleanAct, cleanCustom, cleanStatus } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
 import { gather, isList } from './public/tunes.js';
 import { cleanDecor } from './public/decor.js';
@@ -78,6 +78,7 @@ const sources = Object.entries({
   // Stored pictures of the room, for devices that cannot draw it in 3D.
   ...Object.fromEntries(['night', 'evening', 'day'].flatMap(time => [time, time + '-rain', time + '-snow', time + '-boombox', time + '-wooden', ...[0, 1].flatMap(seat => ['buzz', 'short', 'long', 'messy', 'cat', 'capybara'].map(who => `${time}-${seat}-${who}`))])
     .map(name => ['/room/pictures/' + name + '.webp', ['room/pictures/' + name + '.webp', 'image/webp']])),
+  ...Object.fromEntries(['buzz', 'short', 'long', 'messy'].map(hair => ['/room/pictures/tiles-' + hair + '.webp', ['room/pictures/tiles-' + hair + '.webp', 'image/webp']])),
   // Lets the Android app open Nearo links tapped in other apps.
   '/.well-known/assetlinks.json': ['assetlinks.json', 'application/json'],
   // The Android app itself, and the version it compares itself with.
@@ -119,7 +120,7 @@ const personId = /^[a-f0-9]{32}$/;
 
 // What a person says they are doing. Only the kind and their own words are ever
 // received or passed on; how long it has lasted stays in their own browser.
-const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0 });
+const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0, act: person.act ?? 'write', own: person.own ?? null });
 // Live pictures go straight from one browser to the other. The server only knows whether someone's camera
 // is on and whether they watch, and hands over what the two browsers say to find each other (film.js).
 const LONGEST = 1024, LONGEST_FILM = 16_384; // bytes of a message
@@ -1021,6 +1022,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     if (small) {
       // A program from before the rhythms sends only the end, which may be of a turn that it did not start.
       if (message.rest === undefined && turn.end === person.end) Object.assign(turn, turnOf(person));
+      if (message.act === undefined) Object.assign(turn, cleanAct(person)); // nor does it know what you do meanwhile
       Object.assign(person, turn, { status: cleanStatus(status, custom), later: person.later ?? true, changed: Date.now() });
       person.custom = person.status === 'custom' ? cleanCustom(custom) : null;
       if (person.name === undefined) Object.assign(person, { name: cleanName(name), look: cleanLook(person.saved ?? look) });
