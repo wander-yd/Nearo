@@ -2761,7 +2761,7 @@ if (accountsOn) {
 setupSignIns();
 setupReadingKey({ byId, api, t, ensureAccount, dayName });
 const books = setupBooks({
-  byId, api, t, signedIn: () => Boolean(token),
+  byId, api, t, ensureAccount, signedIn: () => Boolean(token),
   people: () => ({
     mine: { name: myName || t('you'), look: wearing() },
     theirs: pairing?.pair ? { name: partnerName(), look: cleanLook(friend?.look) ?? seatDefaults[1 - seat].look } : null,

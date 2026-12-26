@@ -1,12 +1,12 @@
 import { createServer } from 'node:http';
-import { createHash, createHmac } from 'node:crypto';
+import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import QRCode from 'qrcode';
 import * as db from './db.js';
 import * as signin from './signin.js';
-import { cleanBooks } from './books.js';
+import { byHand, cleanBooks, cleanHandBook, isByHand } from './books.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
 import { cleanAct, cleanCustom, cleanStatus } from './public/status.js';
@@ -500,6 +500,24 @@ async function handleApi(request, response, path) {
   if (path === '/api/reading') {
     if (method !== 'GET') return reply(response, 405);
     return reply(response, 200, await db.books(account));
+  }
+  // A book written down by hand. The ones an app sent are not changed or removed here: it would send them again.
+  if (path === '/api/me/books' || path.startsWith('/api/me/books/')) {
+    const id = path.slice('/api/me/books/'.length) || null;
+    if (id ? !isByHand(id) || !['PUT', 'DELETE'].includes(method) : method !== 'POST') return reply(response, id && !isByHand(id) ? 404 : 405);
+    if (overLimit('books ' + account, 300, 10 * 60_000)) return reply(response, 429);
+    if (method === 'DELETE') {
+      await db.removeBook(account, id);
+      return reply(response, 204);
+    }
+    const data = await readJson(request, response);
+    if (data === undefined) return;
+    const book = cleanHandBook(data);
+    if (!book) return reply(response, 400);
+    const next = { ...book, id: id ?? byHand + randomBytes(16).toString('hex'), last_read: new Date().toISOString() };
+    if (id && !await db.hasBook(account, id)) return reply(response, 404); // removed on another device
+    if (await db.saveBooks(account, [next]) === null) return reply(response, 409);
+    return reply(response, 200, { id: next.id });
   }
   if (path === '/api/me/reading-keys') {
     if (method === 'GET') return reply(response, 200, { keys: await db.readingKeys(account) });
