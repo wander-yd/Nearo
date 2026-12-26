@@ -696,7 +696,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
     }
     if (pose === 'game') { // presses away, leans into a turn, wins now and then
       const turn = hold(s % 10, 2, 3.4, moving) - hold(s % 10, 4.6, 5.8, moving), wins = hold(s % 20, 15, 17, moving), press = tick % 2 * .05 * (1 - wins);
-      body.rotation.set(.1 - wins * .16, 0, turn * -.12);
+      body.rotation.set(.1 - wins * .08, 0, turn * -.12);
       pad.position.set(0, .52 + wins * .34, .84);
       pad.rotation.set(.75 - wins * .3, 0, turn * -.3);
       hand(0, [.46, .46 + wins * .34 + press, .74], .8); hand(1, [-.46, .46 + wins * .34 + .05 - press, .74], .8);

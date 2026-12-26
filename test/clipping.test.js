@@ -12,12 +12,13 @@ beforeEach(async () => { browser = await launch(); }); // one each: the 3D room 
 afterEach(async () => { await browser?.close(); });
 
 const LEAST = .16; // two of the room's pixels, about: a hand on the desk or a boot against the tub is less
-// What may go in further: someone's weight in a soft seat, a ladle in the soup, and arms, knees and a cushion in the
+const MOMENTS = [0, 7, 18, 33]; // of what they do, in quarters of a second
+// What may go in further: someone's weight and long hair in a soft seat, a ladle in the soup, and arms, knees and a cushion in the
 // thin top of the desk, which hides them. What stands on the desk may not.
 const SOFT = .4;
 const fine = (name, deep) => /^ladle in (pot|soup|detail)$/.test(name)
   || /^(arm|cuff|hand|leg|lock)-?1 in desktop$|^(cushion|pocket|detail) in desktop$/.test(name)
-  || deep <= SOFT && (/^(body|blanket|hem|pillow) in ((sofa|chair)(back|seat)|blanket)/.test(name) || /^(blanket|hem) in sofaarm/.test(name));
+  || deep <= SOFT && (/^(body|blanket|hem|pillow) in ((sofa|chair)(back|seat)|blanket)/.test(name) || /^(blanket|hem|hairback) in (sofa|chair)/.test(name));
 
 // The room as the desktop program has it, with a page that only loads the pieces (blank) or the whole of it.
 async function open(address) {
@@ -53,17 +54,17 @@ test('the check finds a laptop that stands in the desk', { timeout: 60_000 }, as
   assert.ok(Object.entries(found).some(([name, deep]) => name.startsWith('laptop in') && !fine(name, deep)), JSON.stringify(found));
 });
 
-test('in the cabin nobody sits or stands inside the furniture', { timeout: 120_000 }, async () => {
+test('in the cabin nobody sits or stands inside the furniture', { timeout: 240_000 }, async () => {
   const page = await open('/blank.html?look=floor&saver=1&key=k&opacity=1&angle=1&scene={}');
-  none(await page.evaluate(async least => {
+  none(await page.evaluate(async ([least, beats]) => {
     const view = await import('/room/view.js'), { furniture, inside } = await import('/inside.js');
     const { seats, spots, spotFor, tiles } = await import('/room/places.js'), { animals, loads, styleOf } = await import('/pets.js'), { tops, cleanLook } = await import('/looks.js');
     if (!view.start()) throw new Error('no 3D: ' + view.report);
     const found = {};
-    const look = (name, i, beats) => {
+    const look = (name, i) => {
+      view.draw({ angle: 1, near: false, width: 232, height: 226, shadows: false }); // puts them in their place
       for (const beat of beats) {
         view.breathe(beat);
-        view.draw({ angle: 1, near: false, width: 232, height: 226, shadows: false });
         for (const [part, deep] of Object.entries(inside(least)[i])) (found[`${name}, seat ${i + 1}`] ??= {})[part] = Math.max(found[`${name}, seat ${i + 1}`][part] ?? 0, deep);
       }
     };
@@ -75,7 +76,7 @@ test('in the cabin nobody sits or stands inside the furniture', { timeout: 120_0
         const top = tops[n++ % tops.length];
         view.seat(1 - i, null);
         view.seat(i, { look: k ? cleanLook({ ...seats[i].look, top }) : seats[i].look, pose, stands: spots[spotFor(i, { pose })].standing ?? false });
-        look(pose + (k ? ' in ' + top : ''), i, [0, 7, 18, 33]); // four moments of what they do
+        look(pose + (k ? ' in ' + top : ''), i);
       }
     }
     view.showPot(false);
@@ -84,14 +85,14 @@ test('in the cabin nobody sits or stands inside the furniture', { timeout: 120_0
       const load = loads[animal][n++ % loads[animal].length];
       view.seat(1 - i, null);
       view.seat(i, { cat: animal, asleep, plans, style: { ...styleOf({ animal, styles: {} }), load } });
-      look([animal, asleep ? 'asleep' : 'awake', plans && 'plans ' + plans, 'with ' + load].filter(Boolean).join(' '), i, [0, 18]);
+      look([animal, asleep ? 'asleep' : 'awake', plans && 'plans ' + plans, 'with ' + load].filter(Boolean).join(' '), i);
     }
     return found;
-  }, LEAST));
+  }, [LEAST, MOMENTS]));
   assert.deepEqual(page.errors, []);
 });
 
-test('in "just the two of us" neither, also when the other one makes the sofa, the desk or a tub appear', { timeout: 120_000 }, async () => {
+test('in "just the two of us" neither, also when the other one makes the sofa, the desk or a tub appear', { timeout: 240_000 }, async () => {
   const does = kind => ({ look: null, state: 'idle', kind }), scene = seats => JSON.stringify({ time: 'day', lampOn: false, decor: null, seats });
   const page = await open('/index.html?look=duo&saver=0&key=k&opacity=1&angle=1.57&scene=' + encodeURIComponent(scene([does('rest'), does('eat')])));
   await page.waitForFunction(() => window.told?.includes('ready'), null, { timeout: 60_000 });
@@ -102,15 +103,19 @@ test('in "just the two of us" neither, also when the other one makes the sofa, t
   const steps = [...scenes.map(([kind, other, turned]) => ({ name: `${kind} beside ${other}`, turned, seats: [does(kind), does(other)] })),
     ...kinds.map(kind => ({ name: `${kind} beside an animal`, turned: false, seats: [does(kind), pet] }))]
     .map(step => ({ ...step, text: scene(step.turned ? step.seats.toReversed() : step.seats) }));
-  none(await page.evaluate(async ([steps, least]) => {
-    const { furniture, inside } = await import('/inside.js'), found = {};
+  none(await page.evaluate(async ([steps, least, beats]) => {
+    const view = await import('/room/view.js'), { furniture, inside } = await import('/inside.js'), found = {};
     for (const { name, turned, text } of steps) {
       await hear('scene ' + text);
       await new Promise(requestAnimationFrame);
       furniture();
-      inside(least).forEach((parts, i) => { if (Object.keys(parts).length) found[`${name}${turned ? ', the other way round' : ''}, seat ${i + 1}`] = parts; });
+      for (const beat of [0, 8]) view.breathe(beat); // the third of a second in which they move over from what they did before
+      for (const beat of beats) {
+        view.breathe(beat);
+        inside(least).forEach((parts, i) => { for (const [part, deep] of Object.entries(parts)) { const at = found[`${name}${turned ? ', the other way round' : ''}, seat ${i + 1}`] ??= {}; at[part] = Math.max(at[part] ?? 0, deep); } });
+      }
     }
     return found;
-  }, [steps, LEAST]));
+  }, [steps, LEAST, MOMENTS]));
   assert.deepEqual(page.errors, []);
 });
