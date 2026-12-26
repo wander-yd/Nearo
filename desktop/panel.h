@@ -287,7 +287,8 @@ static void pressPanel(int id) {
   else if (id == MUSIC_ON || id == AROUND_ON) pressSound(id - MUSIC_ON);
   else if (id >= SONG_BACK && id <= SONG_NEXT) { if (id == SONG_PLAY) restPaused = false; pressMedia(id == SONG_BACK ? MEDIA_BACK : id == SONG_NEXT ? MEDIA_NEXT : MEDIA_TOGGLE); }
   else if (id == LESS_MUSIC || id == MORE_MUSIC) { restEvery = std::clamp(restEvery + (id == MORE_MUSIC ? 1 : -1), 5, 60); keep(L"every", restEvery); }
-  else if (id == USE || id == SIGN || id == OPEN_SITE || id == QUIT) { closePanel(); return choose(id); }
+  else if (id == OPEN_SITE) { choose(id); return closePanel(); } // first, while the panel is still the window in use
+  else if (id == USE || id == SIGN || id == QUIT) { closePanel(); return choose(id); }
   else { choose(id); if (id == THROUGH) throughNow = through; }
   drawPanel();
 }

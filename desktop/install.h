@@ -83,9 +83,11 @@ static void removeAll() {
 
 // Nearo itself, in a window of its own: the browser it is signed in to, without tabs. Closing the browser's
 // other windows leaves it open. Other browsers can't do that, so there it is an ordinary tab.
+static const wchar_t *BROWSERS[] = { L"chrome.exe", L"msedge.exe", L"brave.exe", L"vivaldi.exe" };
 static BOOL CALLBACK findSite(HWND hwnd, LPARAM found) {
   wchar_t kind[40], title[300];
-  if (!IsWindowVisible(hwnd) || !GetClassNameW(hwnd, kind, 40) || wcscmp(kind, L"Chrome_WidgetWin_1")) return TRUE;
+  // Many other programs are made of the same parts (Claude, Obsidian, Discord), and their titles can say Nearo too.
+  if (!IsWindowVisible(hwnd) || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST || !GetClassNameW(hwnd, kind, 40) || wcscmp(kind, L"Chrome_WidgetWin_1")) return TRUE;
   wstring name(title, GetWindowTextW(hwnd, title, 300));
   if (name.find(L"Nearo") == wstring::npos) return TRUE;
   for (auto browser : { L"Google Chrome", L"Edge", L"Brave", L"Vivaldi" }) if (name.find(browser) != wstring::npos) return TRUE; // a tab
@@ -93,19 +95,19 @@ static BOOL CALLBACK findSite(HWND hwnd, LPARAM found) {
   wchar_t program[1024] = L"";
   GetWindowThreadProcessId(hwnd, &id);
   if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)) { QueryFullProcessImageNameW(process, 0, program, &length); CloseHandle(process); }
-  if (!_wcsicmp(PathFindFileNameW(program), L"msedgewebview2.exe")) return TRUE; // the web part of this very program
-  *(HWND *)found = hwnd;
-  return FALSE;
+  for (auto one : BROWSERS) if (!_wcsicmp(PathFindFileNameW(program), one)) { *(HWND *)found = hwnd; return FALSE; }
+  return TRUE;
 }
 static void openSite() {
   HWND already = nullptr;
   EnumWindows(findSite, (LPARAM)&already);
+  AllowSetForegroundWindow(ASFW_ANY); // or the browser would open behind the window in use
   if (already) { if (IsIconic(already)) ShowWindow(already, SW_RESTORE); SetForegroundWindow(already); return; }
   wchar_t browser[1024] = L"";
   DWORD length = 1024;
   if (SUCCEEDED(AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, L"https", L"open", browser, &length))) {
     const wchar_t *name = PathFindFileNameW(browser);
-    for (auto one : { L"chrome.exe", L"msedge.exe", L"brave.exe", L"vivaldi.exe" })
+    for (auto one : BROWSERS)
       if (!_wcsicmp(name, one) && run(L"\"" + wstring(browser) + L"\" --app=" + server + L"/")) return;
   }
   ShellExecuteW(nullptr, L"open", server.c_str(), nullptr, nullptr, SW_SHOWNORMAL);

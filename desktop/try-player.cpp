@@ -8,7 +8,16 @@
 #include <winrt/Windows.Media.h>
 using namespace winrt::Windows::Media;
 
-int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR asked, int) {
+  if (*asked) { // another program made of a browser's parts, with Nearo in its title
+    WNDCLASSW kind = {};
+    kind.lpfnWndProc = DefWindowProcW; kind.hInstance = self; kind.lpszClassName = L"Chrome_WidgetWin_1"; kind.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    RegisterClassW(&kind);
+    CreateWindowW(kind.lpszClassName, L"Nearo - Claude", WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MAXIMIZE, 0, 0, 900, 600, nullptr, nullptr, self, nullptr);
+    MSG message;
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }
+    return 0;
+  }
   winrt::init_apartment(winrt::apartment_type::single_threaded);
   WNDCLASSW kind = {};
   kind.lpfnWndProc = DefWindowProcW; kind.hInstance = self; kind.lpszClassName = L"TryPlayer";

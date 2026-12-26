@@ -262,7 +262,13 @@ $inside = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }
 $blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); Write-Host "RESULT another room on the site: '$inside' became '$blue', same program $((Mine).Count)"
 [void](Friend 'paint?how=broken'); Start-Sleep 90; Picture 'brokenroom'; Write-Host "RESULT a room that doesn't work: '$((Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }))'"
 # ---- Nearo in a window of its own
-Hover; On-Card 24 28 end; Click; Start-Sleep 12; Picture 'site'
+Add-Type -Namespace Try -Name Front -MemberDefinition '[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint id); public static uint Id() { uint id; GetWindowThreadProcessId(GetForegroundWindow(), out id); return id; }'
+function Front { (Get-Process -Id ([Try.Front]::Id())).ProcessName }
+$other = Start-Process "$PSScriptRoot\out\player.exe" 'other' -PassThru; Start-Sleep 3
+function Open-Nearo { [void][Win]::SetCursorPos(300, 500); Click; $was = Front; Room; [void](Under $midX $low); RightClick; $open = Panel; On-Panel 100 ($q.B - $q.T - 34); Click; Start-Sleep 12; "panel $open, before $was, now $(Front)" }
+Write-Host "RESULT opened from the panel over another program with Nearo in its title: $(Open-Nearo)"; Picture 'site'
+Start-Process msedge 'about:blank'; Start-Sleep 5; [void](New-Object -ComObject WScript.Shell).AppActivate($other.Id); Start-Sleep 1
+Write-Host "RESULT and the open one comes back: $(Open-Nearo)"; Picture 'sitefront'; Stop-Process $other; Start-Sleep 1
 Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|chrome|firefox)\.exe' } | ForEach-Object { Write-Host "BROWSER $($_.Name) $($_.CommandLine)" }
 Write-Host "RESULT opens links: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId)"
 Write-Host "RESULT windows of the browser: $((Get-Process msedge, chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }) -join ', ')"
