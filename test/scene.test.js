@@ -463,6 +463,8 @@ test('a device where 3D fails falls back to pictures by itself', async () => {
   await page.goto(server.url + roomPath());
   await until(page, 'pictures', () => document.getElementById('scene').dataset.kind === 'pictures' && document.getElementById('scene').dataset.drawn, undefined, 20_000);
   assert.ok(await colours(page) > 30);
+  assert.equal(await page.locator('#notice.shown').count(), 0, 'not at once');
+  await until(page, 'a word about the looks', () => document.querySelector('#notice.shown')?.textContent.startsWith('3D 没有打开，所以看到的不是你们的样子'), undefined, 20_000);
 });
 
 test('3D that fails while the page opens comes back by itself, with the small pictures of an open panel', { timeout: 90_000 }, async () => {
@@ -511,6 +513,65 @@ test('a slow start does not decide against 3D: it measures again, takes the ligh
     never: ['pictures'], measured: 12, why: '3000 ms / 2000 ms', asked: ['pictures', 'fine'],
     lost: ['fine', 'pictures', 'fine'], reasons: ['', 'lost', ''],
   });
+});
+
+test('a device too slow for movement still shows everyone as they look, and moves once it can', async () => {
+  const page = await newUser(plain);
+  await page.route('**/__start', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto(server.url + '/__start');
+  const seen = await page.evaluate(async () => {
+    window.roomForce = 'auto';
+    const { start3d } = await import('/room/start3d.js'), wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const run = async (light, waits = [20, 20]) => {
+      const used = [], reasons = [], view = { canvas: document.createElement('canvas'), start: () => true, measure: () => (light.length > 1 ? light.shift() : light[0]) };
+      const starter = start3d({ load: async () => view, prepare() {}, rough: () => true, limit: () => 80, calm: 1000, use: (next, slower, calm) => used.push(!next ? 'pictures' : calm ? 'calm' : 'moving'), why: reason => reasons.push(reason), waits });
+      await wait(1000);
+      return { used, reasons, starter, view };
+    };
+    const [slow, later, never, asked, lost] = await Promise.all([run([600]), run([600, 600, 600, 50]), run([1500]), run([600]), run([600])]);
+    asked.starter.again();
+    lost.view.canvas.dispatchEvent(new Event('webglcontextlost'));
+    await wait(50);
+    return { slow: slow.used, why: slow.reasons[0], later: later.used, laterWhy: later.reasons.at(-1), never: never.used, asked: asked.used, lost: lost.used };
+  });
+  assert.deepEqual(seen, { slow: ['calm'], why: '600 ms', later: ['calm', 'moving'], laterWhy: '', never: ['pictures'], asked: ['calm', 'moving'], lost: ['calm', 'pictures'] });
+});
+
+test('on a slow device your own clothes and animal are in the room, at rest, and a button asks for movement', { timeout: 90_000 }, async () => {
+  const page = await newUser(withGl, { viewport: { width: 420, height: 800 } });
+  await page.route('**/room/view.js', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('export function measure(rough = false) {', '$& if (window.slowChip) return 600;') });
+  });
+  await page.addInitScript(() => {
+    window.roomForce = 'auto';
+    window.slowChip = true;
+    localStorage.setItem('body-doubling:look', JSON.stringify({ hair: 'buzz', hairColour: 1, top: 'hoodie', shirt: 10, hood: true, extras: ['ears'], pet: { animal: 'penguin', styles: {} } }));
+  });
+  await page.goto(server.url + roomPath());
+  await until(page, 'the real room', () => document.querySelector('#scene[data-kind=live][data-calm]')?.dataset.drawn, null, 40_000);
+  await sleep(500);
+  const hood = await page.evaluate(() => { // how much of the left half is as yellow as the hood
+    const canvas = document.querySelector('#scene canvas'), { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width / 2, canvas.height);
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 150 && data[i + 1] > 100 && data[i + 1] < data[i] && data[i + 2] < 70) n++;
+    return n / data.length * 4;
+  });
+  await page.screenshot({ path: join(output, 'room-calm.png') });
+  assert.ok(hood > .005, 'the yellow hood is there: ' + hood);
+  await awayFromClock();
+  const before = await drawn(page);
+  await sleep(1500);
+  assert.equal(await drawn(page), before, 'nothing is drawn while nothing changes');
+  await page.click('#turn-right');
+  await until(page, 'the room turns', before => Number(document.getElementById('scene').dataset.drawn) > before, before);
+  await openPanel(page, 'view');
+  await page.click('[data-open=decor]');
+  await until(page, 'the reason', () => /^3D 太慢，先不动 \(600 ms/.test(document.getElementById('decor-note').textContent));
+  await page.click('#decor-3d');
+  await until(page, 'movement', () => document.querySelector('#scene[data-kind=live]:not([data-calm])'), null, 40_000);
+  await until(page, 'nothing left to say', () => document.getElementById('decor-3d').hidden);
+  assert.deepEqual(page.errors, []);
 });
 
 test('the decor panel says that 3D is off and why, and a button brings it back', { timeout: 60_000 }, async () => {
