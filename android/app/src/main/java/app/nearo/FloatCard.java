@@ -2,9 +2,11 @@ package app.nearo;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -23,7 +25,7 @@ import java.util.function.IntConsumer;
 /** The panel that a tap on the room opens at the bottom of the screen. A tap anywhere else closes it. */
 @SuppressLint("ViewConstructor")
 class FloatCard extends ScrollView {
-  static final int PAPER = 0xff2f2823, BUTTON = 0xff40372f, CHOSEN = 0xffebc38d, TEXT = 0xfff5e9d8, DARK = 0xff2b2118;
+  static final int PAPER = 0xff302821, BUTTON = 0xff40352b, CHOSEN = 0xffebc28b, TEXT = 0xfff5e8d5, DARK = 0xff251b15, TRACK = 0xff57483a; // as in public/style.css
   private final List<Runnable> refreshers = new ArrayList<>();
   private record Kind(String name, String icon, int text) { }
   // As in public/status.js, by the tab they stand under.
@@ -102,7 +104,7 @@ class FloatCard extends ScrollView {
       TextView button = choice(tabs, "", GROUPS[group], true, () -> tab == own, () -> tab = own);
       button.setText(GROUPS[group]);
       button.setTextSize(13);
-      button.setMinHeight(dp(40));
+      button.setMinHeight(dp(44));
     }
     for (int group = 0; group < KINDS.length; group++) { kinds(group, false); kinds(group, true); }
 
@@ -116,11 +118,11 @@ class FloatCard extends ScrollView {
     picture(music, R.drawable.float_previous, R.string.float_previous, () -> room.music("previous"));
     ImageView play = picture(music, R.drawable.float_play, R.string.float_play, () -> room.music(room.playing() ? "pause" : "play"));
     picture(music, R.drawable.float_next, R.string.float_next, () -> room.music("next"));
+    paint(play, CHOSEN);
+    play.setColorFilter(DARK);
     refreshers.add(() -> {
       play.setImageResource(room.playing() ? R.drawable.float_pause : R.drawable.float_play);
       play.setContentDescription(context.getString(room.playing() ? R.string.float_pause : R.string.float_play));
-      play.setBackground(shape(CHOSEN, 12));
-      play.setColorFilter(DARK);
     });
 
     LinearLayout last = row();
@@ -169,6 +171,10 @@ class FloatCard extends ScrollView {
         row.setWeightSum(ACROSS); // the last ones are as wide as those above
       }
       choice(row, kind.icon, kind.text, true, () -> doing().equals(kind.name), () -> room.link.choose(kind.name));
+    }
+    while (rows.size() < 2) { // every tab is as high, or the two people above would jump
+      rows.add(row = row());
+      choice(row, "🙂", R.string.status_here, true, () -> false, () -> { }).setVisibility(INVISIBLE);
     }
     refreshers.add(() -> { for (LinearLayout each : rows) each.setVisibility(tab == group && busy() == focus ? VISIBLE : GONE); });
   }
@@ -243,7 +249,7 @@ class FloatCard extends ScrollView {
     params.setMargins(dp(3), dp(3), dp(3), dp(3));
     row.addView(button, params);
     refreshers.add(() -> {
-      button.setBackground(shape(check.on() ? CHOSEN : BUTTON, 12));
+      paint(button, check.on() ? CHOSEN : BUTTON);
       button.setTextColor(check.on() ? DARK : TEXT);
       button.setTypeface(null, check.on() ? Typeface.BOLD : Typeface.NORMAL);
       button.setSelected(check.on());
@@ -267,7 +273,7 @@ class FloatCard extends ScrollView {
     button.setImageResource(icon);
     button.setColorFilter(TEXT);
     button.setScaleType(ImageView.ScaleType.CENTER);
-    button.setBackground(shape(BUTTON, 12));
+    paint(button, BUTTON);
     button.setContentDescription(getContext().getString(name));
     button.setOnClickListener(view -> { action.run(); refresh(); });
     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1);
@@ -303,13 +309,16 @@ class FloatCard extends ScrollView {
     bar.setMin(min);
     bar.setMax(max);
     bar.setProgress(value);
+    bar.setProgressTintList(ColorStateList.valueOf(CHOSEN));
+    bar.setThumbTintList(ColorStateList.valueOf(CHOSEN));
+    bar.setProgressBackgroundTintList(ColorStateList.valueOf(TRACK));
     bar.setContentDescription(getContext().getString(name));
     bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
       @Override public void onProgressChanged(SeekBar bar, int value, boolean byHand) { if (byHand) change.accept(value); }
       @Override public void onStartTrackingTouch(SeekBar bar) { }
       @Override public void onStopTrackingTouch(SeekBar bar) { }
     });
-    row.addView(bar, new LinearLayout.LayoutParams(0, dp(40), 1));
+    row.addView(bar, new LinearLayout.LayoutParams(0, dp(44), 1));
   }
 
   private void redraw() { for (Runnable refresher : refreshers) refresher.run(); }
@@ -324,7 +333,18 @@ class FloatCard extends ScrollView {
     into.addView(row, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
     return row;
   }
-  private GradientDrawable shape(int color, int corner) { return shape(color, (float) dp(corner)); }
+
+  /** A button's colour, which lights up under the finger. The same drawing stays, or the light would stop at once. */
+  private void paint(View button, int color) {
+    if (!(button.getBackground() instanceof RippleDrawable)) {
+      float round = dp(12);
+      button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40ffffff), shape(color, round), shape(TEXT, round)));
+    }
+    RippleDrawable paper = (RippleDrawable) button.getBackground();
+    ((GradientDrawable) paper.getDrawable(0)).setColor(color);
+    paper.setColor(ColorStateList.valueOf(color == CHOSEN ? 0x40251b15 : 0x40f5e8d5));
+  }
+
 
   static GradientDrawable shape(int color, float corner) {
     GradientDrawable shape = new GradientDrawable();

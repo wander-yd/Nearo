@@ -10,6 +10,7 @@
   <string name="float_size">大小</string>
   <string name="float_opacity">透明度</string>
   <string name="float_through">點穿</string>
+  <string name="float_untouched">點通知裡的「恢復可以點」就能再碰到</string>
   <string name="float_always">一直在最上面</string>
   <string name="float_allow">在這裡允許 Nearo，它才知道你在桌面</string>
   <string name="playing_room">環境音</string>

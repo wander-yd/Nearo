@@ -95,7 +95,7 @@ public class FloatService extends Service {
   private long renewed, opened; // when the room was looked for, and when a tap opened Nearo
   private FloatBubbles bubbles; // what the two do
   private String overHeads = "";
-  private TextView bubble; // a wave or a heart, for a moment, in the place of the other one
+  private String bubble; // a wave or a heart, for a moment, in the place of the other one
   private int bubbleSeat = -1;
   private FloatCard card;
   private long cardClosed;
@@ -308,7 +308,13 @@ public class FloatService extends Service {
   }
 
   /** Taps go to what is behind, until the notification's button brings them back. */
-  void tapThrough() { through = true; closeCard(); apply(); notice(false); }
+  void tapThrough() {
+    through = true;
+    closeCard();
+    apply();
+    notice(false);
+    Toast.makeText(this, words(R.string.float_untouched), Toast.LENGTH_LONG).show();
+  }
 
   // ---- put away and back
   void putAway() {
@@ -553,7 +559,8 @@ public class FloatService extends Service {
       FloatLink.Person who = link.in(seat);
       boolean said = who == null && link.mateSaid();
       if (said) who = link.mate;
-      if (who != null && seat != bubbleSeat && !FloatCard.justHere(who)) icons[seat] = (said ? FloatBubbles.THOUGHT : "") + FloatCard.emoji(who);
+      if (seat == bubbleSeat) icons[seat] = bubble;
+      else if (who != null && !FloatCard.justHere(who)) icons[seat] = (said ? FloatBubbles.THOUGHT : "") + FloatCard.emoji(who);
       at[seat] = head(seat);
     }
     bubbles.show(icons, at, roomWidth);
@@ -563,24 +570,10 @@ public class FloatService extends Service {
     Log.i("NearoFloat", "over their heads: " + now);
   }
 
-  /** An emoji over someone's head, for a moment. */
+  /** A wave or a heart over someone's head, for a moment, in place of what they do. */
   private void showBubble(int seat, String emoji) {
-    hideBubble.run();
-    int[] at = head(seat);
-    if (at == null) at = new int[] { roomWidth * (seat + 1) / 3, roomHeight / 4 };
-    bubble = new TextView(windows);
-    bubble.setText(emoji);
-    bubble.setTextSize(15);
-    bubble.setGravity(Gravity.CENTER);
-    GradientDrawable paper = new GradientDrawable();
-    paper.setShape(GradientDrawable.OVAL);
-    paper.setColor(0xfffff6e4);
-    bubble.setBackground(paper);
-    int size = px(28), x = place.width * at[0] / roomWidth - size / 2, y = place.height * at[1] / roomHeight - size;
-    FrameLayout.LayoutParams spot = new FrameLayout.LayoutParams(size, size);
-    spot.leftMargin = Math.max(0, Math.min(place.width - size, x));
-    spot.topMargin = Math.max(0, Math.min(place.height - size, y));
-    room.addView(bubble, spot);
+    clock.removeCallbacks(hideBubble);
+    bubble = emoji;
     bubbleSeat = seat;
     bubbles();
     clock.postDelayed(hideBubble, 5000);
@@ -591,7 +584,6 @@ public class FloatService extends Service {
     @Override public void run() {
       clock.removeCallbacks(this);
       if (bubble == null) return;
-      room.removeView(bubble);
       bubble = null;
       bubbleSeat = -1;
       bubbles();
@@ -784,11 +776,11 @@ public class FloatService extends Service {
     TextView cross = new TextView(windows);
     cross.setText("✕");
     cross.setTextSize(26);
-    cross.setTextColor(0xfff5e9d8);
+    cross.setTextColor(FloatCard.TEXT);
     cross.setGravity(Gravity.CENTER);
     GradientDrawable circle = new GradientDrawable();
     circle.setShape(GradientDrawable.OVAL);
-    circle.setColor(0xe62f2823);
+    circle.setColor(0xe6302821);
     cross.setBackground(circle);
     bin = cross;
     FrameLayout around = new FrameLayout(windows); // room to grow in

@@ -87,8 +87,9 @@ public class MainActivity extends Activity {
     // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
     // from 4 on, pausing other music apps; from 5 on, the room over other apps;
     // from 6 on, a scanner and Google for signing in; from 8 on, music that goes on behind other apps;
-    // from 9 on, saving a photo to the phone; from 11 on, the live camera.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/11");
+    // from 9 on, saving a photo to the phone; from 11 on, the live camera;
+    // from 12 on, no bell for a focus whose page says so.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/12");
     settings.setMediaPlaybackRequiresUserGesture(false); // the next song, and the buttons of the phone
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);

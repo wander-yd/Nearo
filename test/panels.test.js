@@ -60,12 +60,11 @@ test('no explanations: a long text needs a reason', () => {
   assert.deepEqual(long, [], 'an icon and a name are enough. If something goes wrong without the sentence, add it to the list here');
 });
 
-// The phone app draws its own card. What it still does differently stands here until it is put right; nothing new may join.
-const later = { colours: ['2b2118', '2f2823', '40372f', 'ebc38d', 'f5e9d8'], heights: [40] };
+// The phone app draws its own card.
 test('the card of the floating room keeps to the colours and sizes of the page', () => {
   const card = read('android/app/src/main/java/app/nearo/FloatCard.java'), page = read('public/style.css').toLowerCase();
   const colours = [...new Set([...card.matchAll(/0xff([0-9a-f]{6})/gi)].map(([, colour]) => colour.toLowerCase()))];
-  assert.deepEqual(colours.filter(colour => !page.includes('#' + colour)).sort(), later.colours, 'use a colour of public/style.css; take what is put right off the list');
+  assert.deepEqual(colours.filter(colour => !page.includes('#' + colour)), [], 'use a colour of public/style.css');
   const heights = [...new Set([...card.matchAll(/setMinHeight\(dp\((\d+)\)\)/g)].map(([, high]) => Number(high)))];
-  assert.deepEqual(heights.filter(high => high < 44), later.heights, 'at least 44 dp to touch; take what is put right off the list');
+  assert.deepEqual(heights.filter(high => high < 44), [], 'at least 44 dp to touch');
 });
