@@ -12,6 +12,7 @@ export const petActs = {
   capybara: ['look', 'chew', 'ear', 'yawn', 'chew', 'ear'],
   shiba: ['look', 'ear', 'yawn'], rabbit: ['look', 'ear', 'yawn'],
   penguin: ['look', 'flap', 'yawn'], // no ears to flick
+  shark: ['look', 'yawn'], duck: ['look', 'yawn'],
 };
 
 // at(s, few) gives [name, seconds into it], or ['', 0] while nothing happens.
