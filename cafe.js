@@ -328,6 +328,8 @@ export function createCafes({ version, most, cleanName, send, moved, atHome, inv
     // Where someone is awaited now: whose name, and the key to go in with. Nothing while nobody could let them in.
     invitesFor: account => [...cafes.values()].flatMap(cafe => (hostIn(cafe) && freeSeat(cafe, guestSeats) !== undefined ? cafe.invites : [])
       .filter(invite => invite.account === account).map(({ key, name }) => ({ key, name }))),
+    // Whether a pass belongs to a friend who was let in and has no account yet.
+    isNewHere: pass => [...cafes.values()].some(cafe => cafe.passes.has(pass) && !cafe.passes.get(pass).who),
     isOwn: (home, code) => cafes.get(home)?.code === code,
     // What the page at home shows of the café: how many are in it, and whether the other one is. Null while it is closed.
     seenBy(home, account) {

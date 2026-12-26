@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 
 const site = 'http://localhost:3998', sleep = ms => new Promise(done => setTimeout(done, ms));
-const env = { ...process.env, PORT: '3998', ROOM_SECRET: 'try', DATABASE_URL: process.env.TRY_DATABASE_URL ?? 'postgres://postgres:root@localhost:5432/postgres' };
+const env = { ...process.env, PORT: '3998', ROOM_SECRET: 'try', SIGN_UP: 'open', DATABASE_URL: process.env.TRY_DATABASE_URL ?? 'postgres://postgres:root@localhost:5432/postgres' };
 let server, usual;
 async function start() {
   server = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env, stdio: 'inherit' });

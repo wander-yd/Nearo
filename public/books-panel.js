@@ -108,7 +108,7 @@ export function setupBooks({ byId, api, t, signedIn, ensureAccount, people, port
       shut();
       await open();
       shelves.querySelector('.new')?.focus({ preventScroll: true });
-    } catch { warning.textContent = t('accountError'); }
+    } catch (error) { warning.textContent = t(error.key ?? 'accountError'); }
     for (const button of form.querySelectorAll('button')) button.disabled = false;
   }
   form.addEventListener('input', preview);

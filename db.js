@@ -679,10 +679,18 @@ async function moveBooks(from, to) {
 
 // self is the creating device's private person id; every linked device takes it,
 // so they all share one personal link.
+// Whether there is any account yet: false also until setup() has looked. Never goes back to false.
+export let inUse = false;
+export async function anyone() {
+  inUse ||= (await query('SELECT EXISTS (SELECT 1 FROM accounts) AS some')).rows[0].some;
+  return inUse;
+}
+
 export async function createAccount(name, rooms, self, look) {
   const id = randomUUID();
   await query('INSERT INTO accounts (id, name, self_id, look) VALUES ($1, $2, $3, $4)',
     [id, name, self, look ? JSON.stringify(look) : null]);
+  inUse = true;
   await mergeRooms(id, rooms);
   const token = await addDevice(id);
   await addLink(id, self);

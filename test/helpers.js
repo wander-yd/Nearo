@@ -31,12 +31,12 @@ function freePort() {
 }
 
 // Starts server.js from `dir` (the repo by default). Accounts are off unless
-// env sets DATABASE_URL.
+// env sets DATABASE_URL, and then everyone can make one unless it sets SIGN_UP.
 export async function startServer({ env = {}, dir = root, port } = {}) {
   port ??= await freePort();
   const child = spawn(process.execPath, ['server.js'], {
     cwd: dir,
-    env: { ...process.env, PORT: String(port), ROOM_SECRET: 'test-room-secret', DATABASE_URL: '', ...env },
+    env: { ...process.env, PORT: String(port), ROOM_SECRET: 'test-room-secret', DATABASE_URL: '', SIGN_UP: 'open', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';

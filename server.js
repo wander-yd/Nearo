@@ -21,6 +21,7 @@ import { cleanAir } from './public/air.js';
 import { languages } from './public/strings.js';
 
 const jamendoId = process.env.JAMENDO_ID ?? '95627194'; // not a secret, it only says which app asks; empty hides Jamendo
+const signUpOpen = process.env.SIGN_UP === 'open'; // otherwise only people who were invited can make an account
 const maxRooms = Number(process.env.MAX_ROOMS || 1000);
 const roomPattern = /^\/r\/([a-f0-9]{24})$/;
 const linkPattern = /^\/f\/[a-f0-9]{16}$/;
@@ -314,6 +315,15 @@ async function inviteFrom(code) {
   return from;
 }
 
+// Who can make an account: the first person here, someone with an invite to pair, and a friend
+// whom one of the two let in at their café.
+async function mayJoin(data) {
+  if (signUpOpen || !await db.anyone()) return true;
+  if (typeof data?.pass === 'string') return cafes.isNewHere(data.pass);
+  const code = typeof data?.invite === 'string' ? eightDigits(data.invite) : null;
+  return Boolean(code) && !manyWrongInvites() && Boolean(await inviteFrom(code));
+}
+
 const photoId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/, photoDevice = /^[a-f0-9]{32}$/;
 const photoKey = /^[A-Za-z0-9+/]{167}=$/; // 125 bytes: see public/lock.js
 // A photo as public/lock.js packs it: the length of a JSON head, the head, the locked picture.
@@ -395,7 +405,7 @@ async function handleApi(request, response, path) {
   }
   if (path === '/api/config') {
     if (method !== 'GET') return reply(response, 405);
-    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled, tunes: Boolean(jamendoId) });
+    return reply(response, 200, { accounts: db.enabled, google: db.enabled && signin.googleEnabled, signUp: signUpOpen || !db.inUse, tunes: Boolean(jamendoId) });
   }
   if (path.startsWith('/api/tunes/')) {
     const style = path.slice('/api/tunes/'.length);
@@ -411,6 +421,7 @@ async function handleApi(request, response, path) {
     if (limited(request, 'account', 20, 60 * 60_000)) return reply(response, 429);
     const data = await readJson(request, response, 16_384);
     if (data === undefined) return;
+    if (!await mayJoin(data)) return reply(response, 403);
     const self = typeof data?.self === 'string' && personId.test(data.self) ? data.self : null;
     const token = await db.createAccount(cleanName(data?.name), cleanRooms(data?.rooms), self, cleanSaved(data?.look));
     return reply(response, 200, { token });
@@ -1207,7 +1218,7 @@ setInterval(() => {
   for (const [key, entry] of saves) if (now - entry.used > 10 * 60_000) saves.delete(key);
 }, 60_000).unref();
 
-db.setup().catch(error => console.error('Database setup failed:', error.message));
+if (db.enabled) db.anyone().catch(error => console.error('Database setup failed:', error.message));
 
 server.listen(Number(process.env.PORT || 3000), '0.0.0.0', () => {
   console.log('Nearo is running on port ' + server.address().port);
