@@ -40,8 +40,8 @@ async function two(ip) {
   const { room } = await call(ip, 'POST', '/api/invite/accept', { code }, people[1].token);
   return { room, people };
 }
-async function visit({ token, name }, room, options) {
-  const page = await newUser(browser, options);
+async function visit({ token, name }, room, options, page) {
+  page ??= await newUser(browser, options);
   pages.push(page);
   await page.addInitScript(([token, name]) => {
     localStorage.setItem('body-doubling:token', token);
@@ -223,6 +223,45 @@ test('the app on the phone only watches', { skip }, async () => {
   await show(mine);
   await moving(theirs);
   assert.equal(await theirs.isVisible('#cam'), false);
+});
+
+test('from version 11 on the app shows its own, behind other apps only while it may', { skip }, async () => {
+  const [mine, theirs] = await two('10.9.0.8').then(async ({ room, people }) => {
+    const page = await newUser(browser, { ...phone, userAgent: 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/140.0 Mobile NearoApp/11' });
+    await page.addInitScript(() => { window.said = []; window.nearoFilm = { postMessage: text => said.push(text) }; });
+    return [await visit(people[0], room, null, page), await visit(people[1], room, desktop)];
+  });
+  const app = text => mine.evaluate(data => nearoFilm.onmessage({ data }), text);
+  const off = () => mine.evaluate(() => document.getElementById('cam-preview').srcObject === null);
+  await show(mine);
+  await moving(theirs);
+  assert.deepEqual(await mine.evaluate(() => said), ['off', 'on']);
+  await app('stay');
+  await setHidden(mine, true);
+  await sleep(1500);
+  await moving(theirs, 'it goes on behind another app');
+  await app('rest');
+  await until(theirs, 'away', () => document.getElementById('their-words').textContent === '离开一下');
+  assert.ok(await off(), 'the camera itself is off');
+  await setHidden(mine, false);
+  await app('stay');
+  await moving(theirs, 'the picture back');
+  await app('stop');
+  await theirs.waitForSelector('#their', { state: 'hidden' });
+  assert.ok(await off());
+  assert.deepEqual(await mine.evaluate(() => said), ['off', 'on', 'off']);
+
+  // Turned off with its own button it does not open once more.
+  await show(mine);
+  await app('stay');
+  await moving(theirs, 'the picture back');
+  await mine.evaluate(() => { const real = navigator.mediaDevices.getUserMedia; window.opened = 0; navigator.mediaDevices.getUserMedia = function (wish) { opened++; return real.call(this, wish); }; });
+  await mine.click('#cam');
+  await mine.click('#cam-go');
+  await theirs.waitForSelector('#their', { state: 'hidden' });
+  await sleep(500);
+  assert.equal(await mine.evaluate(() => opened), 0);
+  assert.ok(await off());
 });
 
 test('the server hands it only to the other one at home, and only what a camera needs', { skip }, async () => {

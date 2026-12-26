@@ -1225,7 +1225,7 @@ const atHome = accountsOn && location.pathname === homePath();
   list.addEventListener('click', () => { location.href = '/?list'; });
 }
 
-const isPhone = matchMedia('(pointer: coarse)').matches;
+const isPhone = matchMedia('(pointer: coarse)').matches || /NearoApp/.test(navigator.userAgent); // an Android with a mouse is still one
 const stage = document.getElementById('stage'); // kept: it moves into the mini window and back
 const byId = id => document.getElementById(id) ?? stage.querySelector('#' + id);
 const timer = byId('timer');
