@@ -57,4 +57,10 @@
   <string name="group_work">做事</string>
   <string name="group_daily">生活</string>
   <string name="group_fun">活動</string>
+  <string name="float_begin">開始專注</string>
+  <string name="float_stop">結束專注</string>
+  <string name="float_undo">復原</string>
+  <string name="float_new">新的</string>
+  <string name="group_recent">常用</string>
+  <string name="group_own">我的</string>
 </resources>

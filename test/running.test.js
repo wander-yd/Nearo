@@ -1,7 +1,9 @@
 // The page that shows what runs behind other apps, with a pretend Android app.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { statuses } from '../public/status.js';
 import { closePanel, launch, newUser, openPanel, output, panelStill, roomPath, roomReady, shiftTurn, startFocus, startServer, until } from './helpers.js';
 
 let server, browser;
@@ -84,4 +86,30 @@ test('an app that would ring anyway has no switch for it, and a browser has none
   const page = await enter(0);
   await openPanel(page, 'menu');
   assert.equal(await page.isVisible('#running-row'), false);
+});
+
+test('the floating card gets what only this page knows, and can ask for a place to write', async () => {
+  const page = await newUser(browser, { viewport: { width: 393, height: 851 }, userAgent: 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/140.0 Mobile NearoApp/13' });
+  await page.addInitScript(() => {
+    localStorage.setItem('body-doubling:token', 'a-token');
+    localStorage.setItem('body-doubling:own-statuses', JSON.stringify([{ emoji: '🎸', words: 'practice' }, { emoji: '🦆', words: '' }]));
+    localStorage.setItem('body-doubling:focus', JSON.stringify({ pick: 1, onHour: true }));
+    window.told = [];
+    window.nearoFloat = { postMessage(text) { told.push(text); if (text === 'ask') setTimeout(() => this.onmessage({ data: 'on' })); } };
+  });
+  await page.goto(server.url + roomPath());
+  await roomReady(page);
+  await until(page, 'the pictures', () => told.some(text => text.startsWith('tiles ')), undefined, 30_000);
+  const [card, tiles] = await page.evaluate(() => ['card ', 'tiles '].map(start => told.find(text => text.startsWith(start)).slice(start.length)));
+  const { rhythm, onHour, act, now, focus, own } = JSON.parse(card);
+  assert.deepEqual([rhythm, onHour, act, now.length, focus.length], [[50, 10], true, { act: 'write' }, 8, 8]);
+  assert.deepEqual(own, [{ act: 'custom', own: { emoji: '🎸', words: 'practice', does: 'guitar' } }, { act: 'custom', own: { emoji: '🦆', words: '', does: 'here' } }]);
+  const [names, png] = tiles.split(' ');
+  assert.deepEqual(names.split(','), Object.keys(statuses));
+  const strip = Buffer.from(png, 'base64');
+  assert.deepEqual([strip.readUInt32BE(16), strip.readUInt32BE(20)], [80 * names.split(',').length, 80]);
+  await writeFile(join(output, 'float-tiles.png'), strip);
+  await page.evaluate(() => nearoFloat.onmessage({ data: 'write' }));
+  await until(page, 'the form', () => !document.getElementById('own-form').hidden && document.activeElement.id === 'own-words');
+  assert.equal(await page.evaluate(() => told.filter(text => text.startsWith('card ')).length), 1, 'nothing new, nothing sent');
 });

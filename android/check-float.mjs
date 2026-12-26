@@ -126,6 +126,8 @@ try {
     shot('1-tile-question');
     await press('Add tile');
     shot('1-switch-on');
+    // The page hands its pictures to the card, which runs in another process.
+    await until('the pictures', () => /floating-tiles$/m.test(shell('run-as app.nearo ls files')), 60_000);
     assert.ok(!room()?.shown, 'not over Nearo itself');
   });
   await part('floats over another app with what the other one really does', async () => {
@@ -177,6 +179,11 @@ try {
   });
   await part('a status and a wave reach the other one, and theirs come back', async () => {
     await openCard();
+    await press('Daily');
+    const row = middle(find('Walk'));
+    shell(`input swipe ${row[0]} ${row[1] + 20} ${row[0]} ${row[1] - 130} 400`); // the others are further down
+    await sleep(700);
+    shot('3-scrolled');
     await press('Cook');
     await until('the status', () => presence().friend?.status === 'cook', 10_000);
     await until('it on the page too', () => page.run(`JSON.parse(localStorage.getItem('body-doubling:/r/${home}')).status === 'cook'`), 10_000).catch(error => console.log('the page sleeps behind other apps:', error.message));
@@ -263,6 +270,45 @@ try {
     await closeCard();
     await page.run(`document.getElementById('start').click()`);
     await until('its end', () => !(presence().friend?.end > Date.now()), 15_000);
+  });
+  await part('a focus starts, stops and comes back from the card', async () => {
+    const rings = () => /Alarm\{[^}]* app\.nearo\}/.test(shell('dumpsys alarm'));
+    const goes = on => until(on ? 'the focus' : 'no focus', () => presence().friend?.end > Date.now() === on, 10_000);
+    await openCard();
+    await press('Start focus');
+    await goes(true);
+    assert.ok(presence().friend.end - Date.now() < 26 * 60_000, 'as long as chosen in Nearo');
+    assert.ok(rings(), 'the phone will ring');
+    shot('4-started');
+    await press('End focus');
+    await goes(false);
+    assert.ok(!rings(), 'and now it will not');
+    shot('4-stopped');
+    await press('Undo');
+    await goes(true);
+    assert.ok(rings());
+    await press('End focus');
+    await goes(false);
+    await closeCard();
+  });
+  await part('one of your own is written in Nearo', async () => {
+    await openCard();
+    await press('Mine');
+    shot('4-mine');
+    await press('New');
+    await until('Nearo', onTop, 15_000);
+    await until('the form', () => page.run(`!document.getElementById('own-form').hidden && !document.getElementById('status-panel').hidden`), 15_000);
+    await page.run(`document.getElementById('own-words').value = 'Tea with Bea'; document.getElementById('own-words').dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('own-form').requestSubmit()`);
+    await sleep(1000);
+    await dialer();
+    await until('it for the other one', () => presence().friend?.custom?.words === 'Tea with Bea', 15_000);
+    await sleep(1500);
+    await openCard(); // at their own ones, because they do one of those
+    shot('4-own');
+    find('Tea with Bea');
+    await press('Recent');
+    await press('Here');
+    await closeCard();
   });
   await part('speaks the language chosen in Nearo', async () => {
     for (const [language, daily, cook, wave] of [['zh', '生活', '煮饭', '挥手'], ['hant', '生活', '煮飯', '揮手'], ['en', 'Daily', 'Cook', 'Wave']]) {

@@ -372,12 +372,12 @@ try {
   shell('am start -W -n app.nearo/.MainActivity');
   await sleep(8000);
   console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
-  assert.equal(appVersion(), '12', 'nothing is installed while Nearo is on screen');
+  assert.equal(appVersion(), '13', 'nothing is installed while Nearo is on screen');
   // The first time, Android wants to know whether Nearo may install apps. Xiaomi's phones always refuse a
   // quiet update. Either way Nearo then shows a button.
   shell('input keyevent 3'); // home
   await until('Android to refuse', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
-  assert.equal(appVersion(), '12');
+  assert.equal(appVersion(), '13');
   shell('am force-stop app.nearo'); // the phone may close it meanwhile
   shell('am start -n app.nearo/.MainActivity');
   await sleep(8000);
@@ -388,7 +388,7 @@ try {
   await sleep(1500);
   shot('5-question');
   await touch('Update');
-  await until('version 13', () => appVersion() === '13', 60_000);
+  await until('version 13', () => appVersion() === '14', 60_000);
   say('a refused update waits behind a button, and installs with a tap');
   await touch('Done'); // otherwise the installer's "App installed" may stand in the way of Nearo later
   adb('install', '-r', '-d', first); // back again, for the quiet way
@@ -402,13 +402,13 @@ try {
   await sleep(1500);
   await openCamera();
   await sleep(6000);
-  assert.equal(appVersion(), '12', 'nothing is installed while the camera is open');
+  assert.equal(appVersion(), '13', 'nothing is installed while the camera is open');
   assert.match(shell('run-as app.nearo ls cache'), /update\.apk/);
   shell('input keyevent 4');
   await until('Nearo again', onTop, 10_000);
   page.close();
   shell('input keyevent 3');
-  await until('version 13', () => appVersion() === '13', 40_000);
+  await until('version 13', () => appVersion() === '14', 40_000);
   say('after that, the app updates itself without a tap');
   shell('am start -W -n app.nearo/.MainActivity');
   page = await connect();

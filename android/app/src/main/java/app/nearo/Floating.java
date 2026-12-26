@@ -29,12 +29,16 @@ import java.util.Set;
  * It is off until the page's settings turn it on.
  *
  * The page gets window.nearoFloat: it sends "on <the account's token>", "off" or "ask", and hears "on" or "off".
+ * "card <what the card offers>" and "tiles <names> <pictures>" are for FloatActs.java. It may also hear "write": they
+ * want to write a status of their own.
  * "lang <tag>" says which language Nearo is in, for everything the app itself writes.
  * To take the floating room out again: the Float*.java files, this one, its lines in MainActivity and the manifest.
  */
 public class Floating extends BroadcastReceiver {
   private final Activity activity;
   private JavaScriptReplyProxy page;
+  static final String WRITE = "write"; // on the way to MainActivity
+  private boolean writes;
   private String wanted; // the token, while Android asks whether Nearo may show over other apps
 
   public Floating() { activity = null; } // for Android, which calls onReceive after an update
@@ -46,6 +50,7 @@ public class Floating extends BroadcastReceiver {
       if (!mainFrame) return;
       page = reply;
       String wish = String.valueOf(message.getData());
+      for (String what : new String[] { "card", "tiles" }) if (wish.startsWith(what + " ")) { FloatActs.keep(activity, what, wish.substring(what.length() + 1)); return; }
       if (wish.startsWith("on ")) {
         wanted = wish.substring(3);
         if (Settings.canDrawOverlays(activity)) begin();
@@ -97,7 +102,16 @@ public class Floating extends BroadcastReceiver {
   void outside() { if (isOn(activity)) send(activity, FloatService.SHOW); }
 
   private void tell() {
-    if (page != null) page.postMessage(isOn(activity) ? "on" : "off");
+    if (page == null) return;
+    page.postMessage(isOn(activity) ? "on" : "off");
+    if (writes) page.postMessage("write");
+    writes = false;
+  }
+
+  /** From the card, by way of MainActivity; at once, or as soon as the page is there. */
+  void write() {
+    writes = true;
+    tell();
   }
 
   // The file is there while it is switched on, and holds the account's token. Both processes see it.

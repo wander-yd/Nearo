@@ -88,8 +88,8 @@ public class MainActivity extends Activity {
     // from 4 on, pausing other music apps; from 5 on, the room over other apps;
     // from 6 on, a scanner and Google for signing in; from 8 on, music that goes on behind other apps;
     // from 9 on, saving a photo to the phone; from 11 on, the live camera;
-    // from 12 on, no bell for a focus whose page says so.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/12");
+    // from 12 on, no bell for a focus whose page says so; from 13 on, a floating card with the page's own pictures.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/13");
     settings.setMediaPlaybackRequiresUserGesture(false); // the next song, and the buttons of the phone
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
     setContentView(root);
 
     if (state == null || web.restoreState(state) == null) open(getIntent());
+    if (state == null && getIntent().getBooleanExtra(Floating.WRITE, false)) floating.write();
   }
 
   /** What shows until the page does: free hosting can take a minute to wake up. */
@@ -177,6 +178,7 @@ public class MainActivity extends Activity {
   @Override protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
     if (intent.getData() != null && isNearo(intent.getData())) open(intent);
+    if (intent.getBooleanExtra(Floating.WRITE, false)) floating.write();
   }
 
   private void leave(Uri uri) {

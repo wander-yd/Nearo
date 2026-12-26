@@ -1413,10 +1413,18 @@ function hearTime(state, now) {
 
 const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, clock: () => Date.now() + clockOff, doing: hearDoing, lifted: lift => changeView({ lift }), drew: () => { bubbles.place(); seeKind(); } });
 // The room over other apps, only in the Android app from version 5 on (android/…/Floating.java).
-let floating = false;
+let floating = false, floatingNow = () => {};
 if (window.nearoFloat) {
   nearoFloat.onmessage = event => {
+    if (event.data === 'write') { // from its card, where one cannot type
+      showSheet('status', start);
+      openStatus();
+      showGroup('own');
+      return writeOwn(null);
+    }
+    const before = floating;
     floating = event.data === 'on';
+    if (floating && !before) setTimeout(() => floatingNow(), 500);
     byId('floating').hidden = !token && !floating;
     byId('floating').setAttribute('aria-pressed', String(floating));
     showViewSettings();
@@ -2079,6 +2087,7 @@ function drawTiles() {
     if (pictureLook !== look) return;
     pictureOf[does] = picture;
     for (const tile of stage.querySelectorAll(`[data-does=${does}]`)) fillTile(tile);
+    if (doing.every(does => does in pictureOf)) handTiles();
   } })));
 }
 function faceFor(tile, emoji) {
@@ -2532,6 +2541,9 @@ function connect() {
       if (next.end !== turn.end) again = false;
       turn = next;
       if (!unchanged) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
+      if (stateOf(turn, Date.now()) === 'focus') recent.focus = remember(recent.focus, cleanAct(turn), 8, sameAct);
+      else if (!unchanged && status !== 'custom') recent.now = remember(recent.now, status, 8);
+      keepActs();
       try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
       publish();
       render();
@@ -2968,6 +2980,43 @@ const films = createFilm({
 byId('cam-go').addEventListener('click', () => { if (films.press()) closeSheet(true); });
 // Everything of Nearo's own that goes on behind other apps. Music from another app is not Nearo's to end.
 const appVersion = Number(/NearoApp\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0);
+// The floating room's own card, from version 13 on, shows what only this page knows: see android/…/FloatActs.java.
+const hasCard = Boolean(window.nearoFloat) && appVersion >= 13;
+let cardIs = '';
+function handCard() {
+  if (!hasCard) return;
+  const [rhythm, onHour] = focusPanel.chosen();
+  const seen = ({ act, own }) => (own ? { act, own: { ...own, does: ownDoes(own.emoji) } } : { act });
+  const next = JSON.stringify({ rhythm, onHour, act: seen(myAct), now: recent.now.map(act => ({ act })), focus: recent.focus.map(seen), own: own.map(custom => seen({ act: 'custom', own: custom })) });
+  if (next !== cardIs) nearoFloat.postMessage('card ' + (cardIs = next));
+}
+// Its pictures, as one strip. Drawn again on another day, because the room may have changed.
+const cardTilesKey = 'nearo:card-tiles';
+const cardTiles = () => JSON.stringify(myLook ?? seatDefaults[seat].look) + new Date().toDateString();
+function handTiles() {
+  const names = doing.filter(does => pictureOf[does]);
+  if (!hasCard || !names.length) return;
+  const strip = Object.assign(document.createElement('canvas'), { width: 80 * names.length, height: 80 }), ink = strip.getContext('2d');
+  ink.imageSmoothingEnabled = false;
+  names.forEach((does, i) => ink.drawImage(pictureOf[does], i * 80, 0, 80, 80));
+  nearoFloat.postMessage('tiles ' + names.join() + ' ' + strip.toDataURL('image/png').split(',')[1]);
+  try { localStorage.setItem(cardTilesKey, cardTiles()); } catch {}
+}
+if (hasCard) {
+  const renew = () => {
+    if (document.hidden || !floating || (openSheet && openSheet.id !== 'menu-panel')) return; // other panels may draw pictures of their own
+    handCard();
+    let last = null;
+    try { last = localStorage.getItem(cardTilesKey); } catch {}
+    if (last === cardTiles()) return;
+    if (doing.every(does => does in pictureOf) && pictureLook === JSON.stringify(myLook ?? seatDefaults[seat].look)) handTiles();
+    else drawTiles();
+  };
+  setTimeout(renew, 4000); // the room first
+  setInterval(renew, 20_000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) handCard(); });
+  floatingNow = renew;
+}
 const playsPart = part => ({ on: () => sounds.state().playing[part], set: on => (on ? sounds.pause(part) : sounds.took(part)) });
 const running = window.nearoFloat ? createRunning({ stage, parts: {
   floating: { has: () => Boolean(token) || floating, on: () => floating, set: on => nearoFloat.postMessage(on ? 'on ' + token : 'off') },
