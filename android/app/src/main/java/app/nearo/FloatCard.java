@@ -16,11 +16,20 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -41,7 +50,7 @@ class FloatCard extends ScrollView {
   private final Runnable outside;
   private final FloatService room;
   private final FloatActs acts;
-  private final LinearLayout all, main, looks; // looks: the second page, with size and look
+  private final LinearLayout all, main, looks, form; // looks: the page with size and look; form: where they write one of their own
   private final LinearLayout tiles;
   private final ScrollView shelf;
   private LinearLayout into; // where the next row goes
@@ -60,10 +69,13 @@ class FloatCard extends ScrollView {
     all = page(context);
     main = page(context);
     looks = page(context);
+    form = page(context);
     looks.setVisibility(GONE);
+    form.setVisibility(GONE);
     addView(all);
     all.addView(main);
     all.addView(looks);
+    all.addView(form);
     into = main;
     head();
 
@@ -80,13 +92,7 @@ class FloatCard extends ScrollView {
 
     into = looks;
     LinearLayout top = row();
-    top.setGravity(Gravity.CENTER_VERTICAL);
-    round(top, R.drawable.float_back, R.string.float_back, 0, () -> turnPage(false));
-    TextView title = text(18, TEXT);
-    title.setText(R.string.float_looks);
-    title.setTypeface(null, Typeface.BOLD);
-    title.setPadding(dp(4), 0, 0, 0);
-    top.addView(title, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+    titled(top, R.string.float_looks);
     turner(top, R.drawable.float_left, R.string.float_left, () -> room.turn(-1));
     turner(top, R.drawable.float_right, R.string.float_right, () -> room.turn(1));
 
@@ -104,7 +110,113 @@ class FloatCard extends ScrollView {
     circle(switches, R.drawable.float_front, R.string.float_top, R.string.float_always, room::always, () -> room.setAlways(!room.always()));
     circle(switches, R.drawable.float_sky, R.string.float_sky, R.string.float_sky, room::sky, () -> room.setSky(!room.sky()));
     circle(switches, R.drawable.float_through, R.string.float_through, R.string.float_through, () -> false, room::tapThrough); // it closes the card
+    into = form;
+    writing();
     redraw();
+  }
+
+  /** The way back, and what this page is called. */
+  private void titled(LinearLayout row, int name) {
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    round(row, R.drawable.float_back, R.string.float_back, 0, () -> turnTo(main));
+    TextView title = text(18, TEXT);
+    title.setText(name);
+    title.setTypeface(null, Typeface.BOLD);
+    title.setPadding(dp(4), 0, 0, 0);
+    row.addView(title, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+  }
+
+  // ---- one of their own, as #own-form on the page
+  private EditText words;
+  private Tile face;
+  private String emoji = FloatActs.WORDS_ONLY;
+  private boolean byHand; // the emoji was tapped, so the words no longer choose it
+  private int keyboard; // how much of the screen it takes
+
+  private void writing() {
+    Context context = getContext();
+    titled(row(), R.string.group_own);
+    LinearLayout line = row();
+    line.setGravity(Gravity.CENTER_VERTICAL);
+    face = new Tile(context, null, emoji);
+    line.addView(face, new LinearLayout.LayoutParams(dp(62), dp(62)));
+    words = new EditText(context);
+    words.setBackground(shape(BUTTON, dp(14)));
+    words.setPadding(dp(14), 0, dp(14), 0);
+    words.setTextColor(TEXT);
+    words.setTextSize(16);
+    words.setHint(R.string.float_words);
+    words.setHintTextColor(QUIET);
+    words.setSingleLine();
+    words.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+    words.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+    words.setFilters(new InputFilter[] { new InputFilter.LengthFilter(20) }); // as cleanCustom in public/status.js
+    GradientDrawable cursor = shape(CHOSEN, 0);
+    cursor.setSize(dp(2), 0);
+    words.setTextCursorDrawable(cursor);
+    words.setHighlightColor(0x66ebc28b);
+    words.setOnEditorActionListener((view, action, event) -> { wrote(); return true; });
+    words.addTextChangedListener(new TextWatcher() {
+      @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+      @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+      @Override public void afterTextChanged(Editable text) { if (!byHand) pick(acts.emojiFor(text.toString())); }
+    });
+    LinearLayout.LayoutParams beside = new LinearLayout.LayoutParams(0, dp(52), 1);
+    beside.setMargins(dp(3), 0, dp(8), 0);
+    line.addView(words, beside);
+    round(line, R.drawable.float_use, R.string.float_use, CHOSEN, this::wrote);
+    LinearLayout row = null;
+    for (int i = 0; i < acts.emojis.size(); i++) {
+      if (i % 6 == 0) { row = row(); ((LinearLayout.LayoutParams) row.getLayoutParams()).topMargin = dp(8); }
+      String one = acts.emojis.get(i);
+      TextView button = text(20, TEXT);
+      button.setText(one);
+      button.setGravity(Gravity.CENTER);
+      button.setContentDescription(one);
+      GradientDrawable box = shape(BUTTON, dp(12));
+      button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40f5e8d5), box, null));
+      button.setOnClickListener(view -> { byHand = true; pick(one); });
+      LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(0, dp(46), 1);
+      place.setMargins(dp(4), 0, dp(4), 0);
+      row.addView(button, place);
+      refreshers.add(() -> { boolean on = one.equals(emoji); box.setStroke(dp(3), on ? CHOSEN : BUTTON); button.setSelected(on); });
+    }
+  }
+
+  private void pick(String next) {
+    emoji = next;
+    face.show(acts.pictureFor(next), next);
+    redraw();
+  }
+
+  private void wrote() {
+    FloatActs.One one = acts.write(getContext(), words.getText().toString(), emoji);
+    if (one == null) return; // it says nothing yet
+    acts.used(one, busy());
+    room.link.choose(one);
+    filled = "";
+    turnTo(main);
+    refresh();
+  }
+
+  boolean writes() { return form.getVisibility() == VISIBLE; }
+
+  @Override public void onWindowFocusChanged(boolean focused) {
+    super.onWindowFocusChanged(focused);
+    if (focused && writes()) words.post(() -> getContext().getSystemService(InputMethodManager.class).showSoftInput(words, 0));
+  }
+
+  /** The card reaches down behind the keyboard, and what is on it stands above. */
+  @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+    int now = writes() ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
+    if (now != keyboard) { keyboard = now; post(room::moveCard); }
+    return super.onApplyWindowInsets(insets);
+  }
+
+  @Override public boolean dispatchKeyEvent(KeyEvent event) {
+    if (event.getKeyCode() != KeyEvent.KEYCODE_BACK || !writes()) return super.dispatchKeyEvent(event);
+    if (event.getAction() == KeyEvent.ACTION_UP) { turnTo(main); refresh(); }
+    return true;
   }
 
   /** The other one and what they do, with a wave or a heart for them. During your own focus, below it, until when. */
@@ -184,9 +296,15 @@ class FloatCard extends ScrollView {
       TextView name = cell(row, picture, TILE, one.name(getContext()), () -> { acts.used(one, busy()); room.link.choose(one); });
       rings.add(() -> choose(picture, name, doing(one)));
     }
-    if (tab == FloatActs.OWN) { // writing needs the keyboard, and so Nearo itself
+    if (tab == FloatActs.OWN) {
       if (at % ACROSS == 0) row = shelfRow();
-      cell(row, new Tile(getContext(), null, null), TILE, getContext().getString(R.string.float_new), () -> room.openNearo(true));
+      cell(row, new Tile(getContext(), null, null), TILE, getContext().getString(R.string.float_new), () -> {
+        if (acts.emojis.isEmpty()) { room.openNearo(true); return; } // Nearo has not told yet how to write one
+        words.setText("");
+        byHand = false;
+        pick(FloatActs.WORDS_ONLY);
+        turnTo(form);
+      });
     }
   }
 
@@ -263,7 +381,7 @@ class FloatCard extends ScrollView {
 
     row.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
     round(row, R.drawable.float_cabin, R.string.float_open, 0, room::openNearo);
-    round(row, R.drawable.float_set, R.string.float_looks, 0, () -> turnPage(true));
+    round(row, R.drawable.float_set, R.string.float_looks, 0, () -> turnTo(looks));
     round(row, R.drawable.float_down, R.string.float_put, 0, room::putAway);
   }
 
@@ -295,8 +413,8 @@ class FloatCard extends ScrollView {
   /** The picture of one thing to do, a big icon where there is none, or a + (no icon). A gold ring when it is chosen. */
   private class Tile extends View {
     static final int AROUND = 5; // for the ring
-    private final Bitmap picture;
-    private final String icon;
+    private Bitmap picture;
+    private String icon;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF box = new RectF();
     private final Path corners = new Path();
@@ -309,6 +427,8 @@ class FloatCard extends ScrollView {
       paint.setTextAlign(Paint.Align.CENTER);
       paint.setTextSize(dp(30));
     }
+
+    void show(Bitmap picture, String icon) { this.picture = picture; this.icon = icon; invalidate(); }
 
     void choose(boolean on) { if (chosen != on) { chosen = on; invalidate(); } }
 
@@ -374,13 +494,15 @@ class FloatCard extends ScrollView {
     return page;
   }
 
-  private void turnPage(boolean second) {
-    main.setVisibility(second ? GONE : VISIBLE);
-    looks.setVisibility(second ? VISIBLE : GONE);
+  private void turnTo(LinearLayout page) {
+    if (writes() && page != form) getContext().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(getWindowToken(), 0);
+    for (LinearLayout one : new LinearLayout[] { main, looks, form }) one.setVisibility(one == page ? VISIBLE : GONE);
+    if (page == form) words.requestFocus(); // the window can have the keyboard now: see cardPlace in FloatService.java
+    else keyboard = 0;
   }
 
-  /** Room for the phone's own buttons below the card's. */
-  void standOn(int below) { all.setPadding(dp(16), dp(12), dp(16), dp(12) + below); }
+  /** Room for the phone's own buttons below the card's, or for the keyboard. */
+  void standOn(int below) { all.setPadding(dp(16), dp(12), dp(16), dp(12) + Math.max(below, keyboard)); }
 
   /** The other one's name and what they do. */
   static String describe(Context context, FloatLink link) {
