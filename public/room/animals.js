@@ -469,7 +469,7 @@ function fin(outline, thick) {
   return new T.ExtrudeGeometry(cut, { depth: thick, bevelEnabled: true, bevelThickness: .03, bevelSize: .03, bevelSegments: 1 }).translate(0, 0, -thick / 2).rotateY(-Math.PI / 2);
 }
 
-// What makes it a shark: the fin on its back, the tail like a half moon, the gills and a pale belly.
+// What makes it a shark: the fin on its back, the tail like a half moon, a pointed nose and a row of teeth.
 // The tail bends to the side, or from the front nobody would see it.
 const sharkCoats = { blue: ['#83b4d8', '#f7f3ea', '#5a8bb5'], grey: ['#8d929c', '#f4f0ea', '#6b707b'], pink: ['#eba3ae', '#fff3ee', '#cc7d8b'] };
 export function shark(slot, asleep, plans = '', style = {}) {
@@ -493,15 +493,22 @@ export function shark(slot, asleep, plans = '', style = {}) {
     const head = group(body, asleep ? [0, .5, .5] : [0, .78, .42]), face = group(head);
     face.rotation.x = -.16;
     part(ball(.58, .46, .5), skin, [0, 0, 0], 'head', face);
-    part(ball(.38, .26, .3), skin, [0, .04, .32], 'head', face);
+    part(ball(.36, .24, .34), skin, [0, .06, .36], 'head', face);
     part(ball(.5, .3, .42), pale, [0, -.2, .12], 'jaw', face);
-    // a small smile close to the eyes and warm cheeks: a wide mouth full of teeth looked scary
-    const smiling = group(face);
-    for (const [x, y] of [[-.16, -.11], [-.08, -.16], [0, -.16], [.08, -.16], [.16, -.11]]) part(new T.BoxGeometry(.09, .05, .05), INK, [x, y, .56 - Math.abs(x) * .3], '', smiling, { id: 'detail' });
-    for (const s of [-1, 1]) part(new T.BoxGeometry(.17, .09, .05), '#f0a0a0', [s * .4, -.08, .36], '', face, { id: 'detail' }).rotation.y = s * .6;
-    const extra = ({ yawn }) => { smiling.visible = yawn <= .15; };
+    // a wide grin with teeth; asleep it is only a line
+    const grin = group(face, [0, asleep ? -.13 : -.105, .5]); // opens downwards in a yawn
+    part(new T.BoxGeometry(.6, asleep ? .06 : .17, .06), '#7c2f35', [0, asleep ? -.03 : -.085, 0], '', grin, { id: 'detail' });
+    if (!asleep) for (const x of [-.225, -.075, .075, .225]) part(new T.ConeGeometry(.08, .13, 4).rotateX(Math.PI), '#ffffff', [x, -.16, .55], '', face, { id: 'detail' });
     for (const s of [-1, 1]) for (const z of [-.02, -.18]) part(new T.BoxGeometry(.05, .24, .06), dark, [s * .56, -.02, z], '', face, { id: 'detail' }); // gills
-    return { mouth: mouthOn(face, [0, -.12, .55]), extra, head, face, top: [0, .45, -.02], blanket: [.42, -.2], neck: asleep ? { at: [0, .4, .2], round: .56, tilt: .4 } : { at: [0, .56, .2], round: .56, tilt: .4 } };
+    const extra = ({ act, into, happy, yawn, moving }) => {
+      if (act === 'wag') moving();
+      grin.scale.y = 1 + yawn;
+      // swishes its tail, never backwards into the seat; its fins paddle when it is petted
+      const beat = Math.floor(into * 5) % 2;
+      tail.rotation.y = act === 'wag' && into < 1.4 || happy ? -side * beat * (asleep ? .2 : .5) : 0;
+      for (const [shoulder, s] of fins) shoulder.rotation.z = happy && !asleep && into < 1.6 ? s * beat * .5 : 0;
+    };
+    return { extra, head, face, top: [0, .45, -.02], blanket: [.42, -.2], neck: asleep ? { at: [0, .4, .2], round: .56, tilt: .4 } : { at: [0, .56, .2], round: .56, tilt: .4 } };
   }, asleep, plans, style);
   eyes(.4, .12, .37, [.15, .17]);
   return finish();
