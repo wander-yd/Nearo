@@ -64,7 +64,7 @@
 | --- | --- | --- | --- |
 | 面板 | `public/index.html`、`style.css` | `FloatCard.java` | `desktop/panel.h`、`card.h` |
 | 字 | `public/strings.js` | `res/values*/float.xml` | `desktop/words.h` |
-| 状态 | `public/status.js` | `FloatCard.java` 的 `KINDS` | `desktop/link.h` 的 `statuses` |
+| 状态 | `public/status.js` | `FloatActs.java` 的 `KINDS` | `desktop/link.h` 的 `statuses` |
 | 头上的泡泡 | `public/bubbles.js` | `FloatBubbles.java` | `desktop/icons.h` |
 
 程序不能共用画法，所以很容易越走越远。改了一边，就把三边的截图并排看一次。

@@ -82,11 +82,11 @@ class FloatCard extends ScrollView {
     picture(turns, R.drawable.float_back, R.string.float_back, () -> turnPage(false));
     turner(turns, R.drawable.float_left, R.string.float_left, () -> room.turn(-1));
     turner(turns, R.drawable.float_right, R.string.float_right, () -> room.turn(1));
-    choice(turns, "👆", R.string.float_through, true, () -> false, room::tapThrough);
+    choice(turns, "👆", R.string.float_through, () -> false, room::tapThrough);
 
     LinearLayout modes = row();
-    choice(modes, "🧊", R.string.float_live, true, () -> !room.saver, () -> room.setSaver(false));
-    choice(modes, "🔋", R.string.float_saver, true, () -> room.saver, () -> room.setSaver(true));
+    choice(modes, "🧊", R.string.float_live, () -> !room.saver, () -> room.setSaver(false));
+    choice(modes, "🔋", R.string.float_saver, () -> room.saver, () -> room.setSaver(true));
 
     LinearLayout shapes = row();
     look(shapes, room, "🛋️", R.string.float_floor, "floor");
@@ -94,7 +94,7 @@ class FloatCard extends ScrollView {
     look(shapes, room, "👥", R.string.float_duo, "duo");
 
     LinearLayout where = row();
-    choice(where, "📌", R.string.float_always, true, () -> room.always(), () -> room.setAlways(!room.always()));
+    choice(where, "📌", R.string.float_always, () -> room.always(), () -> room.setAlways(!room.always()));
 
     slider(R.string.float_size, FloatService.SMALLEST, FloatService.LARGEST, room.size, room::setSize);
     slider(R.string.float_opacity, 20, 100, room.opacity, room::setOpacity);
@@ -410,13 +410,13 @@ class FloatCard extends ScrollView {
   private interface Check { boolean on(); }
 
   private void look(LinearLayout row, FloatService room, String icon, int name, String value) {
-    choice(row, icon, name, true, () -> room.look.equals(value), () -> room.setLook(value));
+    choice(row, icon, name, () -> room.look.equals(value), () -> room.setLook(value));
   }
 
-  private TextView choice(LinearLayout row, String icon, int name, boolean named, Check check, Runnable action) {
+  private TextView choice(LinearLayout row, String icon, int name, Check check, Runnable action) {
     TextView button = new TextView(getContext());
-    button.setText(named ? icon + "\n" + getContext().getString(name) : icon);
-    button.setTextSize(named ? 11 : 17);
+    button.setText(icon + "\n" + getContext().getString(name));
+    button.setTextSize(13);
     button.setGravity(Gravity.CENTER);
     button.setMaxLines(2);
     button.setPadding(dp(2), dp(6), dp(2), dp(6));
@@ -471,7 +471,7 @@ class FloatCard extends ScrollView {
     TextView label = new TextView(getContext());
     label.setText(name);
     label.setTextColor(TEXT);
-    label.setTextSize(12);
+    label.setTextSize(13);
     row.addView(label, new LinearLayout.LayoutParams(dp(64), LayoutParams.WRAP_CONTENT));
     SeekBar bar = new SeekBar(getContext());
     bar.setMin(min);
