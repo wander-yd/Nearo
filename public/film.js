@@ -6,8 +6,8 @@ const STUN = [{ urls: 'stun:stun.cloudflare.com:3478' }]; // tells a browser its
 const sizes = { small: { scaleResolutionDownBy: 2, maxBitrate: 250_000, maxFramerate: 15 }, large: { scaleResolutionDownBy: 1, maxBitrate: 800_000, maxFramerate: 24 } };
 const TOO_LONG = 15_000; // a link that takes longer is said not to work, while it keeps trying
 
-// The Android app cannot open the camera for a page yet. It can show the other one's.
-const canShow = () => !/NearoApp/.test(navigator.userAgent) && Boolean(navigator.mediaDevices?.getUserMedia);
+// The Android app can open the camera for a page from version 11 on. Before that it only shows the other one's.
+const canShow = () => Number(/NearoApp(?:\/(\d+))?/.exec(navigator.userAgent)?.slice(1).map(version => version ?? 0) ?? 11) >= 11 && Boolean(navigator.mediaDevices?.getUserMedia);
 const canLink = 'RTCPeerConnection' in globalThis;
 
 // friend: what the server says about them, or null. size, setSize: off, small or large, for what you are
@@ -18,6 +18,18 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
   const their = find('their'), picture = their.querySelector('video'), words = find('their-words'), off = find('their-off');
   let stream = null, live = false, facing = 'user', opening = 0, looking = false; // looking: the panel with your own picture is open
   let told = ''; // what the server last heard
+  // In the Android app the camera goes on behind other apps while the floating room is there (Film.java says so).
+  const app = window.nearoFilm ?? null;
+  let stays = false, saidApp = 'off', busy = 0; // busy: a camera is being opened
+  if (app) {
+    app.onmessage = ({ data }) => {
+      if (data === 'stop') stop(); else stays = data === 'stay';
+      changed();
+    };
+    app.postMessage('off'); // a new page starts without
+    document.addEventListener('visibilitychange', () => changed());
+  }
+  const shown = () => !document.hidden || (live && stays);
   let out = null, into = null; // the links for your picture and for theirs: { n, peer, size, since, works, last }
   let tries = 0, again = 0;
   let place = 'corner';
@@ -28,15 +40,16 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
     const mine = ++opening;
     problem.hidden = true;
     let next = null;
+    busy++;
     try {
       next = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 24 }, facingMode: facing } });
     } catch (error) {
       if (mine !== opening) return;
       stop();
-      problem.textContent = t({ NotAllowedError: 'filmBlocked', NotFoundError: 'filmNone' }[error.name] ?? 'filmBusy');
+      problem.textContent = t({ NotAllowedError: app ? 'filmBlockedApp' : 'filmBlocked', NotFoundError: 'filmNone' }[error.name] ?? 'filmBusy');
       problem.hidden = false;
       return changed();
-    }
+    } finally { busy--; }
     if (mine !== opening) return void next.getTracks().forEach(track => track.stop());
     stream = next;
     const [track] = stream.getVideoTracks();
@@ -139,10 +152,15 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
   function draw() {
     if (live && !paired()) stop();
     // A phone that is put away stops its camera; on a computer you may be working in another window.
-    const away = isPhone && document.hidden, watch = wanted(), state = JSON.stringify({ cam: live ? (away ? 'away' : 'on') : null, watch });
+    const away = isPhone && !shown(), watch = wanted(), state = JSON.stringify({ cam: live ? (away ? 'away' : 'on') : null, watch });
     if (state !== told && send(JSON.parse(state))) told = state;
     const [track] = stream?.getVideoTracks() ?? [];
     if (track) track.enabled = !away;
+    if (app) { // Android leaves the camera on until the page lets go of it
+      if (saidApp !== (live ? 'on' : 'off')) app.postMessage(saidApp = live ? 'on' : 'off');
+      if (away && stream) release();
+      else if (!away && !stream && !busy && (live || looking) && problem.hidden) open();
+    }
 
     const want = live && !away ? friend()?.watch : null;
     if (!want) { out = hang(out); tries = again = 0; }

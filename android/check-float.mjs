@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { chromium } from 'playwright';
 import WebSocket from 'ws';
-import { copyApp, sleep, startServer } from '../test/helpers.js';
+import { copyApp, output, sleep, startServer } from '../test/helpers.js';
 import { adb, connect, connectAt, failures, measureTop, onTop, part, prepare, shell, shot, until } from './phone.mjs';
 
 const [apk, , player] = process.argv.slice(2);
@@ -73,7 +74,7 @@ const call = async (method, path, token, body) => {
   return response.status === 204 ? null : response.json();
 };
 const account = async letter => (await call('POST', '/api/account', '', { self: letter.repeat(32), rooms: [] })).token;
-let page, friend;
+let page, friend, browser;
 try {
   adb('wait-for-device');
   prepare();
@@ -381,6 +382,96 @@ try {
     await visit();
     await live('Power saving');
   });
+  await part('your own camera, which goes on behind other apps only with the floating room', async () => {
+    // The other one watches in a real browser. Without the feature named here it would hide its address, which the emulator cannot look up.
+    browser = await chromium.launch({ channel: 'chrome', args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
+    const watcher = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+    await watcher.addInitScript(token => localStorage.setItem('body-doubling:token', token), theirs);
+    await watcher.goto(`${server.url}/r/${home}`);
+    const at = () => watcher.evaluate(() => { const film = document.querySelector('#their video'); return film.videoWidth && !document.getElementById('their').classList.contains('waiting') ? film.currentTime : 0; });
+    const moves = async (label, time = 20_000) => { const from = await at(); await until(label, async () => { const now = await at(); return now > 0 && Math.abs(now - from) > .5; }, time); };
+    const says = text => until('the other one to read ' + text, () => watcher.evaluate(text => document.getElementById('their-words').textContent === text, text), 20_000);
+    const service = () => /ServiceRecord.*\.Film\b/.test(shell('dumpsys activity services app.nearo'));
+    const film = () => shell('logcat -d -s Nearo').split('\n').filter(line => /[Cc]amera/.test(line)).join('\n');
+    const nearo = async () => { shell('am start -W -n app.nearo/.MainActivity'); await until('Nearo', onTop, 15_000); await sleep(1500); };
+
+    // Presses a button among the notifications, which may be folded up.
+    const shade = async name => {
+      shell('cmd statusbar expand-notifications');
+      await sleep(1500);
+      shell('input swipe 270 900 270 150 400');
+      await sleep(1500);
+      shot('8-' + name.split(' ')[0].toLowerCase());
+      try { await press(name); } catch { await press('Expand'); await press(name); }
+      shell('cmd statusbar collapse');
+    };
+
+    await nearo();
+    await page.tap('#cam');
+    await sleep(2000);
+    shot('8-asks');
+    await press('While using the app');
+    await until('your own picture', () => page.run(`document.getElementById('cam-preview').videoWidth > 0`), 20_000);
+    assert.equal(service(), false, 'nobody else sees it yet');
+    shot('8-own');
+    await page.tap('#cam-go');
+    await until('the service', service, 10_000);
+    await moves('the picture at the other one', 40_000);
+    await sleep(1000);
+    shot('8-live');
+    await watcher.screenshot({ path: join(output, 'android-8-other.png') });
+    assert.equal(await page.run(`document.getElementById('cam-preview').srcObject.getAudioTracks().length`), 0);
+
+    await dialer();
+    try {
+      for (let n = 0; n < 5; n++) { await sleep(5000); await moves('it goes on behind another app, after ' + n * 5 + ' s'); }
+    } finally { console.log(film()); }
+    shot('8-behind');
+    shell('cmd statusbar expand-notifications');
+    await sleep(1500);
+    shot('8-notice');
+    shell('cmd statusbar collapse');
+    await sleep(1000);
+
+    // A locked phone rests, and so it stays until Nearo is open again.
+    shell('input keyevent 223');
+    await until('no service', () => !service(), 15_000);
+    shell('input keyevent 224');
+    shell('wm dismiss-keyguard');
+    await sleep(3000);
+    assert.equal(service(), false);
+    assert.equal(await page.run(`document.getElementById('cam-preview').srcObject`), null, 'the camera is off');
+    await nearo();
+    await moves('the picture again', 40_000);
+
+    // The notification's button ends it.
+    await dialer();
+    await moves('behind another app again');
+    await shade('Turn camera off');
+    await until('the end', async () => !service() && await watcher.evaluate(() => document.getElementById('their').hidden), 15_000);
+    await nearo();
+    assert.equal(await page.run(`document.getElementById('cam').classList.contains('live')`), false);
+
+    // With the floating room put away it rests too.
+    await page.tap('#cam');
+    await until('your own picture', () => page.run(`document.getElementById('cam-preview').videoWidth > 0`), 20_000);
+    await page.tap('#cam-go');
+    await moves('the picture at the other one', 40_000);
+    await dialer();
+    await shade('Put away');
+    await until('no service', () => !service(), 15_000);
+    await says('离开一下').catch(() => says('Away for a moment'));
+    await nearo();
+    await page.run(`document.getElementById('cam').click()`);
+    await sleep(500);
+    await page.run(`document.getElementById('cam-go').click()`);
+    await until('the end', () => !service(), 10_000);
+    shell('am start -a android.intent.action.DIAL');
+    await sleep(1500);
+    if (!room()?.shown) shell('cmd statusbar click-tile app.nearo/.FloatTile');
+    await until('the room', () => room()?.shown);
+    console.log(film());
+  });
   await part('comes back after an update of the app', async () => {
     page.close();
     shell('logcat -c');
@@ -440,6 +531,7 @@ try { console.log(adb('logcat', '-d').split('\n').filter(line => /NearoFloat|And
 console.log(failures.length ? 'failed: ' + failures.join(', ') : 'all fine');
 page?.close();
 friend?.close();
+await browser?.close();
 await Promise.race([server.stop(), sleep(5000)]);
 app.remove();
 process.exit(failures.length ? 1 : 0);

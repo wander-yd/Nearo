@@ -138,7 +138,16 @@ try {
   const camera = shell('cmd package resolve-activity --brief -a android.media.action.IMAGE_CAPTURE').trim().split('\n').pop();
   console.log('camera:', camera);
   for (const permission of ['CAMERA', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'RECORD_AUDIO']) { try { shell(`pm grant ${camera.split('/')[0]} android.permission.${permission}`); } catch {} }
-  await openCamera();
+  // Refused, there is still the gallery. Asked again and allowed, the camera opens.
+  await askForPhoto(false);
+  await touch('Don.t allow');
+  await until('the gallery', () => !onTop() && !cameraOnTop(), 20_000);
+  shell('input keyevent 4');
+  await until('Nearo again', () => onTop() || void shell('input keyevent 4'), 15_000);
+  await until('the page to hear there is none', () => page.run(`window.shot === 'none'`), 10_000);
+  await askForPhoto(true);
+  await touch('While using the app');
+  await until('the camera', cameraOnTop, 20_000);
   await sleep(4000);
   shot('3-camera');
   shell('input keyevent 4'); // back without a photo
@@ -335,7 +344,7 @@ try {
   await server.stop();
   mkdirSync(join(app.dir, 'public/app'), { recursive: true });
   copyFileSync(second, join(app.dir, 'public/app/nearo.apk'));
-  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 11 }');
+  writeFileSync(join(app.dir, 'public/app/version.json'), '{ "versionCode": 12 }');
   const next = await startServer({ dir: app.dir, port: 3000, env: { DATABASE_URL: process.env.TEST_DATABASE_URL } });
   server.stop = next.stop;
   const { version } = await (await fetch(next.url + '/api/version')).json();
@@ -348,12 +357,12 @@ try {
   shell('am start -W -n app.nearo/.MainActivity');
   await sleep(8000);
   console.log('downloaded:', shell('run-as app.nearo ls -l cache').trim());
-  assert.equal(appVersion(), '10', 'nothing is installed while Nearo is on screen');
+  assert.equal(appVersion(), '11', 'nothing is installed while Nearo is on screen');
   // The first time, Android wants to know whether Nearo may install apps. Xiaomi's phones always refuse a
   // quiet update. Either way Nearo then shows a button.
   shell('input keyevent 3'); // home
   await until('Android to refuse', () => /Update: -1/.test(shell('logcat -d -s Nearo')), 20_000);
-  assert.equal(appVersion(), '10');
+  assert.equal(appVersion(), '11');
   shell('am force-stop app.nearo'); // the phone may close it meanwhile
   shell('am start -n app.nearo/.MainActivity');
   await sleep(8000);
@@ -364,7 +373,7 @@ try {
   await sleep(1500);
   shot('5-question');
   await touch('Update');
-  await until('version 11', () => appVersion() === '11', 60_000);
+  await until('version 12', () => appVersion() === '12', 60_000);
   say('a refused update waits behind a button, and installs with a tap');
   adb('install', '-r', '-d', first); // back again, for the quiet way
   shell('run-as app.nearo rm -f shared_prefs/update.xml');
@@ -377,13 +386,13 @@ try {
   await sleep(1500);
   await openCamera();
   await sleep(6000);
-  assert.equal(appVersion(), '10', 'nothing is installed while the camera is open');
+  assert.equal(appVersion(), '11', 'nothing is installed while the camera is open');
   assert.match(shell('run-as app.nearo ls cache'), /update\.apk/);
   shell('input keyevent 4');
   await until('Nearo again', onTop, 10_000);
   page.close();
   shell('input keyevent 3');
-  await until('version 11', () => appVersion() === '11', 40_000);
+  await until('version 12', () => appVersion() === '12', 40_000);
   say('after that, the app updates itself without a tap');
   shell('am start -W -n app.nearo/.MainActivity');
   page = await connect();
