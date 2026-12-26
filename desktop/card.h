@@ -1,4 +1,4 @@
-// What the mouse opens over the room: a strip of paper with your status, the focus and the way to
+// What the mouse opens over the room: a strip of paper with your status (it opens the panel), the focus and the way to
 // Nearo, and a bubble over the friend's head. A tap on the friend shows the wave and the heart. News
 // shows for a moment by itself. Drawn here and not in the page, so that it works in power saving too.
 #pragma once
@@ -6,6 +6,7 @@
 #include <d2d1helper.h>
 #include <dwrite.h>
 #include <map>
+#include "lines.h"
 
 static HWND card, bubble;
 static bool cardShown = false, bubbleShown = false, hovering = false;
@@ -14,10 +15,9 @@ static ULONGLONG newsUntil = 0;
 static int under = 0;            // the button under the mouse
 static ULONGLONG wavedAt = 0;
 static int focusFor = 25;        // minutes; 0 counts up. Kept in the settings
-static enum { CLOSED, STATUSES, TIMES, MATE } opened = CLOSED;
+static enum { CLOSED, TIMES, MATE } opened = CLOSED;
 
-enum { NOTHING, WAVE, HEART, TIMER, HOME_PAGE, SIGN_IN, PICK_STATUS, PICK_TIME, SHORT_FOCUS, LONG_FOCUS, OPEN_FOCUS, LESS_TIME, MORE_TIME, TAP_MATE,
-  OWN_STATUS, STATUS_1 }; // STATUS_1 + n: the nth status
+enum { NOTHING, WAVE, HEART, TIMER, HOME_PAGE, SIGN_IN, PICK_STATUS, PICK_TIME, SHORT_FOCUS, LONG_FOCUS, OPEN_FOCUS, LESS_TIME, MORE_TIME, TAP_MATE };
 struct Button { int id; D2D1_RECT_F at; };
 static std::vector<Button> buttons, bubbleButtons;
 static float cardWidth = 0, cardHeight = 0, bubbleWidth = 0, bubbleHeight = 0; // at 96 dots per inch
@@ -25,6 +25,7 @@ static ComPtr<ID2D1Factory> paper;
 static ComPtr<IDWriteFactory> letters;
 
 static void press(int id); // in main.cpp
+static bool canUndo();     // in main.cpp: a focus was stopped a moment ago
 
 static D2D1_COLOR_F colour(UINT32 rgb, float solid = 1) { return D2D1::ColorF(rgb, solid); }
 
@@ -172,6 +173,31 @@ struct Pen {
   }
 };
 
+static void icon(const Pen &pen, const char *lines, float x, float y, UINT32 rgb) { // 22 wide
+  if (!pen.ink) return;
+  ComPtr<ID2D1PathGeometry> shape;
+  ComPtr<ID2D1GeometrySink> into;
+  ComPtr<ID2D1StrokeStyle> round;
+  ComPtr<ID2D1SolidColorBrush> brush;
+  if (FAILED(paper->CreatePathGeometry(&shape)) || FAILED(shape->Open(&into))) return;
+  bool begun = false;
+  for (const char *at = lines; *at;) {
+    char *next;
+    D2D1_POINT_2F to;
+    to.x = x + strtof(at, &next) * 22 / 24;
+    to.y = y + strtof(next, &next) * 22 / 24;
+    if (begun) into->AddLine(to); else into->BeginFigure(to, D2D1_FIGURE_BEGIN_HOLLOW);
+    begun = true;
+    if (*next == '|') { into->EndFigure(D2D1_FIGURE_END_OPEN); begun = false; next++; }
+    at = next;
+  }
+  if (begun) into->EndFigure(D2D1_FIGURE_END_OPEN);
+  into->Close();
+  paper->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
+  pen.ink->CreateSolidColorBrush(colour(rgb), &brush);
+  pen.ink->DrawGeometry(shape.Get(), brush.Get(), 1.65f, round.Get());
+}
+
 static bool telling() { return !news.empty() && GetTickCount64() < newsUntil; }
 static wstring saidWhen() { // "said they were going to sleep", and when
   wstring said = mate.status == L"custom" ? fill(T(L"說「{}」"), mate.emoji + mate.words) : T(statusNamed(mate.status).said);
@@ -213,9 +239,9 @@ static void layOut(ID2D1RenderTarget *ink) {
   const float stripWidth = !strip ? 0 : !ready ? 2 * IN_ + 168 + GAP + 34 : 2 * IN_ + first + (mine == FOCUSING ? 0 : GAP + 38) + 2 * (GAP + 34);
 
   // what is open over it
-  const bool statusSheet = strip && ready && opened == STATUSES && mine != FOCUSING, timeSheet = strip && ready && opened == TIMES && mine != FOCUSING;
-  const float sheetWidth_ = statusSheet ? 2 * IN_ + 6 * 46 + 5 * GAP : timeSheet ? 2 * IN_ + 3 * 56 + 2 * GAP : 0;
-  const float sheetHeight_ = statusSheet ? 2 * IN_ + 2 + 4 * 42 + 3 * GAP + (me.emoji.empty() ? 0 : GAP + 30) : timeSheet ? 2 * IN_ + 2 + 42 + GAP + 30 : 0;
+  const bool timeSheet = strip && ready && opened == TIMES && mine != FOCUSING;
+  const float sheetWidth_ = timeSheet ? 2 * IN_ + 3 * 56 + 2 * GAP : 0;
+  const float sheetHeight_ = timeSheet ? 2 * IN_ + 2 + 42 + GAP + 30 : 0;
 
   const float W = std::max({ aboveWidth, stripWidth, sheetWidth_ });
   float y = 0;
@@ -230,36 +256,21 @@ static void layOut(ID2D1RenderTarget *ink) {
     pen.sheet(D2D1::RectF(left - IN_, y, right_ + IN_, y + sheetHeight_));
     const float next = y + sheetHeight_ + GAP;
     y += IN_;
-    if (statusSheet) {
-      for (int i = 0; i < (int)std::size(statuses); i++) {
-        float x = left + i % 6 * (46 + GAP), top = y + i / 6 * (42 + GAP);
-        pen.tile(STATUS_1 + i, D2D1::RectF(x, top, x + 46, top + 42), Pen::LIGHT, mine == IDLE && me.status == statuses[i].kind);
-        pen.emoji(statuses[i].emoji, x + 23, top + 13);
-        pen.text(T(statuses[i].name), D2D1::RectF(x, top + 23, x + 46, top + 39), 11.5f, INK, true, true);
-      }
-      if (!me.emoji.empty()) {
-        const float top = y + 4 * (42 + GAP), wide = std::min(150.f, Pen::wide(me.words, 13)), x = (left + right_ - wide - 26) / 2;
-        pen.tile(OWN_STATUS, D2D1::RectF(left, top, right_, top + 30), Pen::LIGHT, mine == IDLE && me.status == L"custom");
-        pen.emoji(me.emoji, x + 10, top + 14);
-        pen.text(me.words, D2D1::RectF(x + 26, top, x + 26 + wide, top + 28), 13, INK, false, true);
-      }
-    } else {
-      const wchar_t *big[] = { L"25", L"50", L"∞" }, *small_[] = { L"5", L"10", T(L"往上數") };
-      const int minutes[] = { 25, 50, 0 };
-      for (int i = 0; i < 3; i++) {
-        float x = left + i * (56 + GAP);
-        pen.tile(SHORT_FOCUS + i, D2D1::RectF(x, y, x + 56, y + 42), Pen::LIGHT, focusFor == minutes[i]);
-        pen.text(big[i], D2D1::RectF(x, y + 2, x + 56, y + 24), 17, INK, true, true);
-        pen.text(small_[i], D2D1::RectF(x, y + 23, x + 56, y + 39), 11.5f, INK, true, false, .75f);
-      }
-      const float top = y + 42 + GAP, middle = top + 14;
-      pen.tile(LESS_TIME, D2D1::RectF(left, top, left + 34, top + 30));
-      pen.tile(MORE_TIME, D2D1::RectF(right_ - 34, top, right_, top + 30));
-      pen.box(D2D1::RectF(left + 12, middle - 1, left + 22, middle + 1), 0, INK);
-      pen.box(D2D1::RectF(right_ - 22, middle - 1, right_ - 12, middle + 1), 0, INK);
-      pen.box(D2D1::RectF(right_ - 18, middle - 5, right_ - 16, middle + 5), 0, INK);
-      pen.text(focusFor ? fill(T(L"{} 分鐘"), std::to_wstring(focusFor)) : L"∞", D2D1::RectF(left + 36, top, right_ - 36, top + 28), 14, INK, true, true);
+    const wchar_t *big[] = { L"25", L"50", L"∞" }, *small_[] = { L"5", L"10", T(L"往上數") };
+    const int minutes[] = { 25, 50, 0 };
+    for (int i = 0; i < 3; i++) {
+      float x = left + i * (56 + GAP);
+      pen.tile(SHORT_FOCUS + i, D2D1::RectF(x, y, x + 56, y + 42), Pen::LIGHT, focusFor == minutes[i]);
+      pen.text(big[i], D2D1::RectF(x, y + 2, x + 56, y + 24), 17, INK, true, true);
+      pen.text(small_[i], D2D1::RectF(x, y + 23, x + 56, y + 39), 11.5f, INK, true, false, .75f);
     }
+    const float top = y + 42 + GAP, middle = top + 14;
+    pen.tile(LESS_TIME, D2D1::RectF(left, top, left + 34, top + 30));
+    pen.tile(MORE_TIME, D2D1::RectF(right_ - 34, top, right_, top + 30));
+    pen.box(D2D1::RectF(left + 12, middle - 1, left + 22, middle + 1), 0, INK);
+    pen.box(D2D1::RectF(right_ - 22, middle - 1, right_ - 12, middle + 1), 0, INK);
+    pen.box(D2D1::RectF(right_ - 18, middle - 5, right_ - 16, middle + 5), 0, INK);
+    pen.text(focusFor ? fill(T(L"{} 分鐘"), std::to_wstring(focusFor)) : L"∞", D2D1::RectF(left + 36, top, right_ - 36, top + 28), 14, INK, true, true);
     y = next;
   }
   if (strip) {
@@ -274,9 +285,9 @@ static void layOut(ID2D1RenderTarget *ink) {
       pen.text(T(L"用 8 位登入碼登入"), D2D1::RectF(at.left, at.top, at.right, at.bottom - 2), 14, 0xffffff, true, true);
     } else {
       D2D1_RECT_F at = take(first);
-      if (mine == FOCUSING) pen.text(clock, D2D1::RectF(at.left, at.top, at.right, at.bottom - 2), 16, INK, true, true);
+      if (mine == FOCUSING) { pen.tile(PICK_STATUS, at, Pen::LIGHT); pen.text(clock, D2D1::RectF(at.left, at.top, at.right, at.bottom - 2), 16, INK, true, true); }
       else {
-        pen.tile(PICK_STATUS, at, Pen::LIGHT, opened == STATUSES);
+        pen.tile(PICK_STATUS, at, Pen::LIGHT);
         pen.emoji(emoji, at.left + 17, middle);
         pen.text(words, D2D1::RectF(at.left + 32, at.top, at.left + 32 + wordsWidth, at.bottom - 2), 13, INK, false, true);
         at = take(38);
@@ -287,6 +298,7 @@ static void layOut(ID2D1RenderTarget *ink) {
       const float c = at.left + 17;
       pen.tile(TIMER, at, mine == FOCUSING ? Pen::PLAIN : Pen::MAIN);
       if (mine == FOCUSING) pen.box(D2D1::RectF(c - 5, middle - 5, c + 5, middle + 5), 0, INK);
+      else if (canUndo()) icon(pen, ICON_UNDO, c - 11, middle - 11, 0xffffff);
       else pen.shape({ { c - 4, middle - 6 }, { c + 7, middle }, { c - 4, middle + 6 } }, 0xffffff);
     }
     D2D1_RECT_F at = take(34);

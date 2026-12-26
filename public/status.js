@@ -34,6 +34,14 @@ export function cleanAct({ act, own } = {}) {
   return { act: custom ? 'custom' : fitsFocus(act) ? act : 'write', own: custom };
 }
 
+// What a page hands the desktop program, which has no list of its own: what was used last, now and during a
+// focus, what they do in the next one, and the ones they wrote.
+export function cleanChoices(from) {
+  const list = (value, most) => (Array.isArray(value) ? value.slice(0, most) : []);
+  const own = list(from?.own, 15).map(one => cleanCustom(one)).filter(Boolean);
+  return { now: list(from?.now, 8).filter(kind => Object.hasOwn(statuses, kind ?? '')), focus: list(from?.focus, 8).map(one => cleanAct(one ?? {})), next: cleanAct(from?.next ?? {}), own: own.map(one => ({ ...one, does: ownDoes(one.emoji) })) };
+}
+
 // What someone is seen doing for a status they wrote, by its emoji. The others just sit, or write during a focus.
 const same = Object.fromEntries(Object.entries(statuses).filter(([kind]) => fitsFocus(kind)).map(([kind, emoji]) => [emoji, kind]));
 const does = { ...same, '📖': 'read', '✏️': 'write', '📝': 'write', '🍵': 'drink', '🧋': 'drink', '🏋️': 'gym', '🏃': 'walk', '👟': 'walk', '🌱': 'water', '🎵': 'music' };

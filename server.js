@@ -9,7 +9,7 @@ import * as signin from './signin.js';
 import { byHand, cleanBooks, cleanHandBook, isByHand } from './books.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
-import { cleanAct, cleanCustom, cleanStatus } from './public/status.js';
+import { cleanAct, cleanChoices, cleanCustom, cleanStatus } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
 import { gather, isList } from './public/tunes.js';
 import { applyChange, cleanChange, cleanTaste } from './public/taste.js';
@@ -1102,6 +1102,11 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     if ('sounds' in message) {
       if (place === 'desk' && person.ws) send(person.ws, { type: 'took', part: message.sounds?.took === 'music' ? 'music' : 'room' });
       if (place === 'ws' && person.desk) send(person.desk, { type: 'sounds', sounds: cleanHanded(message.sounds) });
+      return;
+    }
+    // The same way it hands over what the program offers to do. Only to their own computer, and nothing is kept.
+    if ('choices' in message) {
+      if (place === 'ws' && person.desk) send(person.desk, { type: 'choices', choices: cleanChoices(message.choices) });
       return;
     }
     // A song shown to the other one. Only in memory, and gone when the page closes.

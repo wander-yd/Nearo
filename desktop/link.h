@@ -370,13 +370,14 @@ static void readAir(const JsonObject &from) {
   daylight = time == L"day" || time == L"evening" || time == L"night" ? time : L"auto";
 }
 static wstring turnOf(const Person &who) { return L"\"end\":" + std::to_wstring(who.end) + L",\"up\":" + std::to_wstring(who.up) + L",\"rest\":" + std::to_wstring(who.rest) + L",\"from\":" + std::to_wstring(who.from); }
+static wstring actOf(const Person &who) { return who.act.empty() ? L"" : L",\"act\":" + inQuotes(who.act) + L",\"own\":" + (who.own.empty() ? L"null" : who.own); }
 static wstring customOf(const Person &who) { return who.emoji.empty() ? L"null" : L"{\"emoji\":" + inQuotes(who.emoji) + L",\"words\":" + inQuotes(who.words) + L"}"; }
 
 // ---- what you chose is kept, for the next start
 static wstring mineFile() { return folder + L"\\me.json"; }
 static void keepMine() {
   static wstring kept;
-  wstring text = L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + customOf(me) + L",\"name\":" + inQuotes(me.name)
+  wstring text = L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + customOf(me) + actOf(me) + L",\"name\":" + inQuotes(me.name)
     + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L",\"pet\":" + (me.pet.empty() ? L"null" : me.pet) + L",\"decor\":" + (decor.empty() ? L"null" : decor) + L",\"mate\":" + inQuotes(mate.name) + L",\"air\":{\"weather\":" + inQuotes(weather) + L",\"time\":" + inQuotes(daylight) + L"}}";
   if (text != kept && writeFile(mineFile(), utf8(text))) kept = text;
 }
@@ -389,7 +390,7 @@ static void readMine() {
   backAgain();
 }
 static void sendMine() {
-  unsent = !send(L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + (me.status == L"custom" ? customOf(me) : L"null")
+  unsent = !send(L"{" + turnOf(me) + L",\"status\":" + inQuotes(me.status) + L",\"custom\":" + (me.status == L"custom" ? customOf(me) : L"null") + actOf(me)
     + L",\"name\":" + inQuotes(me.name) + L",\"look\":" + (me.look.empty() ? L"null" : me.look) + L"}");
   keepMine();
 }

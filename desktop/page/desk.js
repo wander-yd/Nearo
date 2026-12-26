@@ -1,13 +1,14 @@
 // The page inside the desktop program. The program owns the window, the menu, the mouse
 // and the connection to Nearo; it talks to this page in short text messages:
 //   in:  "turn <angle>", "scene <json>", "react <seat> <wave|heart|drink|surprised>", "opacity <0 to 1>",
-//        "tilt <20, 35 or 50>"
+//        "tilt <20, 35 or 50>", "tiles <a look as json, or the seat of someone without one>"
 //   out: "size <width> <height>" in room pixels, "mask <columns> <rows> <bits>" where something is drawn,
 //        "heads <x> <y> <x> <y>" just above both heads in room pixels, "picture <key> <base64>" for power saving
-//        (a PNG with the heads of all its sides written behind it), "ready"
+//        (a PNG with the heads of all its sides written behind it), "ready",
+//        "tiles <names> <base64>": someone doing each thing, for the panel, as one strip of square pictures
 // A scene: { time, lampOn, decor, seats: [{ look, state, kind, emoji } (see poseOf in status.js) or { pet: true, mine, asleep, plans }] }. A look, and
 // mine (your animal, as pets.js keeps it), is null until someone picks one. weather may be missing.
-import { camera, DIAGONAL, FULL, overHead, project, seats as usual, spotFor, spots, STEP } from '/room/places.js';
+import { camera, DIAGONAL, FULL, overHead, project, seats as usual, spotFor, spots, STEP, TILE, tiles } from '/room/places.js';
 import { cleanLook } from '/looks.js';
 import { cleanPet, styleOf } from '/pets.js';
 import { cleanDecor } from '/decor.js';
@@ -124,6 +125,34 @@ async function drawAllSides() {
   tell(`picture ${key} ${btoa(atob(all.toDataURL('image/png').split(',')[1]) + 'heads ' + heads.join(' '))}`);
 }
 
+// ---- the small pictures on the panel. They need the whole cabin with everything in its place, so this page
+// opens itself once more, unseen, and that one draws them.
+async function drawTiles() {
+  const asked = JSON.parse(desk.tiles), worn = cleanLook(asked) ?? usual[asked === 1 ? 1 : 0].look, names = Object.keys(tiles);
+  view = await import('/room/view.js');
+  if (!view.start()) throw new Error('no 3D: ' + view.report);
+  const strip = document.createElement('canvas'), ink = strip.getContext('2d');
+  strip.width = TILE.width * names.length; strip.height = TILE.height;
+  ink.imageSmoothingEnabled = false;
+  names.forEach((name, i) => ink.drawImage(view.tile(worn, name), i * TILE.width, 0, TILE.width, TILE.height));
+  const text = `tiles ${names} ${strip.toDataURL('image/png').split(',')[1]}`;
+  if (parent === window) tell(text); else parent.postMessage(text, location.origin);
+}
+function askTiles(worn) {
+  const other = document.createElement('iframe');
+  other.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden';
+  other.src = '/index.html?look=cabin&tiles=' + encodeURIComponent(worn);
+  const done = event => {
+    if (event && event.source !== other.contentWindow) return;
+    if (event) tell(event.data);
+    removeEventListener('message', done);
+    clearTimeout(late);
+    other.remove();
+  }, late = setTimeout(done, 60000);
+  addEventListener('message', done);
+  document.body.append(other);
+}
+
 // ---- messages from the program
 async function hear(text) {
   if (!room) return;
@@ -136,6 +165,7 @@ async function hear(text) {
     room.turn(0);
   }
   if (what === 'react') { if (kind === 'drink') room.drink(Number(value)); else room.react(Number(value), kind); }
+  if (what === 'tiles') return askTiles(text.slice(6));
   if (what === 'scene') {
     asked = text.slice(6);
     const next = scene();
@@ -147,7 +177,9 @@ async function hear(text) {
 window.hear = hear;
 window.chrome?.webview?.addEventListener('message', event => hear(event.data));
 
-if (saver) {
+if (desk.tiles) {
+  await drawTiles();
+} else if (saver) {
   await drawAllSides();
 } else {
   const { createRoom } = await import('/room/room.js');
@@ -162,4 +194,4 @@ if (saver) {
   setTimeout(mask, 1500);
   maskSoon();
 }
-tell('ready');
+if (!desk.tiles) tell('ready');

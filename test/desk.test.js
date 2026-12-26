@@ -2,9 +2,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import { buildPage } from '../desktop/build-page.mjs';
+import { statuses } from '../public/status.js';
 import { launch, newUser, pickStatus, roomPath, roomReady, sleep, startServer, until } from './helpers.js';
 
 let server, browser;
@@ -298,6 +299,60 @@ test('a page hands its sounds to the desktop, which says when it plays them', as
   page.say({ sounds: { music: 'own:abc', room: 'none' } });
   assert.deepEqual((await desk.wait('nothing it can play', m => m.type === 'sounds' && !m.sounds.music)).sounds.room, []);
   desk.ws.close(); page.ws.close();
+});
+
+test('a page hands over what was used last and what was written, for the panel of the desktop program', async () => {
+  const path = roomPath(), me = hex32(), friend = await enter(path, hex32()), page = await enter(path, me), desk = await enter(path, me, true);
+  const own = { emoji: '🎸', words: 'practice' };
+  page.say({ choices: { now: ['eat', 'klingon', null, 'here'], focus: [{ act: 'code' }, null, { act: 'custom', own }], next: { act: 'read' }, own: [own, 3, {}] } });
+  const { choices } = await desk.wait('the choices', m => m.type === 'choices');
+  assert.deepEqual(choices, {
+    now: ['eat', 'here'], focus: [{ act: 'code', own: null }, { act: 'write', own: null }, { act: 'custom', own }],
+    next: { act: 'read', own: null }, own: [{ ...own, does: 'guitar' }],
+  });
+  page.say({ choices: null });
+  assert.deepEqual((await desk.wait('nothing', m => m.type === 'choices' && !m.choices.now.length)).choices.own, []);
+  assert.ok(!friend.heard.some(m => m.type === 'choices'), 'the friend hears nothing of it');
+});
+
+test('a page in a browser on Windows hands them over by itself, and again after a change', async () => {
+  const path = roomPath(), user = await newUser(browser, { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
+  await user.goto(server.url + path);
+  await roomReady(user);
+  const id = await user.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path), desk = await enter(path, id, true);
+  assert.equal((await desk.wait('the choices', m => m.type === 'choices')).choices.now.length, 8);
+  desk.say(state('knit', 0));
+  await desk.wait('knitting first', m => m.type === 'choices' && m.choices.now[0] === 'knit');
+  assert.deepEqual(user.errors, []);
+});
+
+test('the desktop page draws someone doing each thing, for the panel, whatever part of the cabin it shows', async () => {
+  const { files } = buildPage(), page = await newUser(browser);
+  await page.route('http://desk.test/**', route => {
+    const name = new URL(route.request().url()).pathname, body = files[name];
+    return route.fulfill(body === undefined ? { status: 404 } : { contentType: name.endsWith('.js') ? 'text/javascript' : 'text/html', body });
+  });
+  const seat = { look: null, state: 'idle', kind: 'rest' };
+  await page.goto('http://desk.test/index.html?look=duo&saver=0&key=k&opacity=1&angle=1.57&scene=' + encodeURIComponent(JSON.stringify({ time: 'day', lampOn: false, decor: null, seats: [seat, seat] })));
+  await page.waitForFunction(() => window.told?.includes('ready'), null, { timeout: 60_000 });
+  await page.evaluate(() => hear('tiles 1'));
+  await page.waitForFunction(() => window.told.some(text => text.startsWith('tiles ')), null, { timeout: 60_000 });
+  const { names, width, height, drawn } = await page.evaluate(async () => {
+    const [, names, data] = window.told.find(text => text.startsWith('tiles ')).split(' '), picture = new Image();
+    picture.src = 'data:image/png;base64,' + data;
+    await picture.decode();
+    const ink = Object.assign(document.createElement('canvas'), { width: picture.width, height: picture.height }).getContext('2d');
+    ink.drawImage(picture, 0, 0);
+    const drawn = names.split(',').map((_, i) => new Set(new Uint32Array(ink.getImageData(i * 80, 0, 80, 80).data.buffer)).size);
+    return { names: names.split(','), width: picture.width, height: picture.height, drawn };
+  });
+  if (process.env.TILES) writeFileSync(process.env.TILES, Buffer.from(await page.evaluate(() => window.told.find(text => text.startsWith('tiles ')).split(' ')[2]), 'base64'));
+  assert.deepEqual([...names].sort(), Object.keys(statuses).sort());
+  assert.deepEqual([width, height], [80 * names.length, 80]);
+  assert.ok(drawn.every(colours => colours > 20), 'each has something in it: ' + drawn);
+  assert.equal(await page.locator('iframe').count(), 0, 'the unseen page is gone');
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
 });
 
 test('"just the two of us" brings a tub for whoever takes a bath, and an armchair for the other one', async () => {
