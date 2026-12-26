@@ -7,11 +7,85 @@ npm ci
 npm start
 ```
 
-打开 <http://localhost:3000>。每次访问首页会生成新的双人房间。把邀请链接发给朋友即可加入。若用同一 Wi-Fi 上的手机测试，请先用电脑的局域网地址代替 localhost 打开网页再复制邀请。
+打开 <http://localhost:3000>。想和别人一起用，见[自己架一份](#自己架一份)。每次访问首页会生成新的双人房间。把邀请链接发给朋友即可加入。若用同一 Wi-Fi 上的手机测试，请先用电脑的局域网地址代替 localhost 打开网页再复制邀请。
 
 平时没有计时，两个人只是待在一起，可以选自己在做什么（例如在这里、休息、用电脑、画画、织毛线、泡澡、出门，全部在 `public/status.js` 的 `groups`），也可以自己打字（最多 20 个字）并选一个 emoji。朋友会看到你的状态，但只有你自己看得到持续了多久。「喝口水」会让角色喝几口，再回到原本的状态。朋友离开后，你的动物（吐司猫或水豚，在「我的形象」选）会坐在朋友的位置，并显示朋友离开前说要做什么。这件事服务器最多记一天，重新启动就会忘记。
 
 点击「开始专注」选一个节奏：25/5、50/10、∞ 往上数，或自己存的一个。「跟着整点」让休息落在每小时固定的时间，两个人选同样的节奏就会一起休息；还可以选专注时在做什么（除了休息、玩手机、睡觉和出门都能选，也可以用自己的字），朋友看得到，中途也能换，会记住上次选的；「自动下一轮」在休息后接着开始。结束后角色去沙发休息，可以再专注 5 分钟或跳过。提早结束时没有休息，8 秒内可以复原。朋友离开后仍可计时。计时按结束时间计算，切回页面时会显示正确时间。
+
+## 自己架一份
+
+这里没有公用的 Nearo：作者的网站只给自己人用，额度也是自己的。想用的话，请架一份自己的，照下面选一种。两个人用，免费额度通常就够。
+
+需要的只有 Node.js 24 和一个 Postgres 数据库。没有数据库也能开，但没有账号、配对、照片和咖啡厅。
+
+| 环境变量 | 用途 |
+|---|---|
+| `DATABASE_URL` | Postgres 连接字符串。没有就没有账号 |
+| `ROOM_SECRET` | 一串很长的随机字，例如 `openssl rand -hex 32`。设好后不要再改，见「个人链接」 |
+| `JAMENDO_ID` | 音乐用的 [Jamendo](https://devportal.jamendo.com/) 应用编号，免费申请。请用自己的，或设成空的把它藏起来：不设就会用到作者的额度 |
+| `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | 可选，用 Google 登录，见「账号」 |
+| `PORT` | 可选，默认 3000。Render 会自己设 |
+| `MAX_ROOMS` | 可选，同时最多几个房间，默认 1000 |
+
+密码和密钥只放在环境变量里，不要提交到仓库。
+
+### Render 和 Neon（免费，不用自己的电脑）
+
+1. 在 GitHub 按 Fork，把这个仓库复制到自己的账号。
+2. 在 [Neon](https://neon.com/) 建一个项目，按 Connect，复制连接字符串（`postgresql://…?sslmode=require`）。
+3. 在 [Render](https://render.com/) 选 New → Web Service，连上你的 Fork。Language 选 Node，Build Command 填 `npm ci --omit=dev`，Start Command 填 `npm start`，Instance Type 选 Free。区域选离 Neon 近的。
+4. 在 Environment 里填 `DATABASE_URL`、`ROOM_SECRET` 和 `JAMENDO_ID`，然后部署。
+5. 打开 Render 给的网址，按「先自己专注」，再从菜单的「配对」邀请对方。先在「登录方式」加一种登录，免得浏览器资料清掉后进不去。
+
+免费的服务 15 分钟没人用就会睡着，下次打开要等一分钟左右。额度会变，请看 [Render](https://render.com/docs/free) 和 [Neon](https://neon.com/docs/introduction/plans) 的说明。要更新，在自己的 Fork 按 Sync fork，Render 会自己重新部署。
+
+### 自己的服务器（Docker）
+
+```sh
+git clone https://github.com/wander-yd/nearo.git
+cd nearo
+printf 'ROOM_SECRET=%s\nDB_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" > .env
+docker compose up -d --build
+```
+
+Nearo 在这台机器的 3000 端口，数据库也一起开好，资料存在 Docker 的 `data` 里。`.env` 请留一份备份。`JAMENDO_ID` 和 Google 的两个变量也可以写进 `.env`；这里不写 `JAMENDO_ID`，Jamendo 就是藏起来的。
+
+别人要连进来，前面需要 HTTPS，不然通行密钥、镜头和照片都不能用。有网域的话，[Caddy](https://caddyserver.com/) 一行就够：
+
+```sh
+caddy reverse-proxy --from nearo.example.com --to localhost:3000
+```
+
+用别的反向代理时，要转发 WebSocket，保留原来的 `Host`，并加上 `X-Forwarded-Proto`。
+
+```sh
+git pull && docker compose up -d --build                          # 更新
+docker compose exec -T db pg_dump -U postgres postgres > nearo.sql # 备份
+```
+
+不用 Docker 也行：设好环境变量，运行 `npm ci --omit=dev` 和 `npm start`。
+
+### 谁能进来
+
+知道你网址的人都可以在你的 Nearo 建立账号，用掉你的额度，但进不了你们的家。现在还没有只限邀请的设定，所以网址只给要用的人。
+
+### Windows 程序和 Android app
+
+Releases 里的 `Nearo.exe` 和 `Nearo.apk` 都连到作者的网站，**不是给别人用的**。你自己的那一份可以这样用：
+
+- **手机**：在浏览器打开你的网址，加到主屏幕就好，不用 app。
+- **Windows**：程序可以换地方。第一次打开以前，先建立 `%LOCALAPPDATA%\NearoDesk\settings.ini`，内容如下，网址最后不要加 `/`。之后它只连你的网站，更新也从那里拿；它只接受作者签过的更新，仓库里的就是。
+
+  ```ini
+  [nearo]
+  server=https://nearo.example.com
+  ```
+
+- **Android app**：网址写在程序里，要自己做一份：
+  1. 换掉 `android/app/build.gradle` 的 `site` 和 `AndroidManifest.xml` 的 `android:host`。
+  2. 用自己的密钥签名，把证书的 SHA-256 填进 `public/assetlinks.json` 和 `signin.js` 的 `appCertificate`，通行密钥才能用。
+  3. 把签好的 APK 放到 `public/app/nearo.apk`。不换的话，app 会一直下载作者签的那个，但装不上。
 
 ## 房间页面
 

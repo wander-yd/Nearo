@@ -1,0 +1,29 @@
+# Nearo with its own database, for one server. The steps are in README.md; .env holds the two secrets.
+services:
+  nearo:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:3000:3000 # only this machine: HTTPS in front of it lets the others in
+    environment:
+      DATABASE_URL: postgres://postgres:${DB_PASSWORD:?See README.md}@db:5432/postgres
+      ROOM_SECRET: ${ROOM_SECRET:?See README.md}
+      JAMENDO_ID: ${JAMENDO_ID:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?See README.md}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U postgres
+      interval: 5s
+      retries: 10
+volumes:
+  data:
