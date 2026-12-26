@@ -385,8 +385,9 @@ static void hear(const wstring &text) {
     int w, h;
     size_t bits = text.rfind(L' ') + 1;
     if (swscanf_s(text.c_str(), L"mask %d %d", &w, &h) != 2 || text.size() - bits != (size_t)w * h) return;
+    const bool first = !rows;
     columns = w; rows = h; mask = text.substr(bits);
-    if (!placed && !tuck && GetCapture() != window) place();
+    if ((tuck ? first : !placed) && GetCapture() != window) place(); // now it is known how far down its feet are
   } else if (text.rfind(L"heads ", 0) == 0) swscanf_s(text.c_str(), L"heads %lf %lf %lf %lf", heads, heads + 1, heads + 2, heads + 3), chooseSeats();
   else if (text.rfind(L"picture ", 0) == 0) storePicture(text);
   else if (text == L"ready") {

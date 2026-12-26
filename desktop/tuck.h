@@ -3,14 +3,14 @@
 // mouse over the tab lets it peek out. The same as on the phone; the place itself is worked out in place().
 #pragma once
 
-static const float TAB_W = 30, TAB_H = 52;
+static const float TAB_W = 38, TAB_H = 52;
 static wstring tabDrawn; // the picture on it
 static bool tabThought = false;
 
 static void layOutTab(ID2D1RenderTarget *ink) { // the side at the edge of the screen has no corners
   Pen pen = { ink };
   pen.sheet(tuckSide > 0 ? D2D1::RectF(0, 0, TAB_W + 8, TAB_H - 2) : D2D1::RectF(-8, 0, TAB_W, TAB_H - 2), tabThought);
-  pen.emoji(tabDrawn, TAB_W / 2 + tuckSide, TAB_H / 2 - 2, 17);
+  pen.emoji(tabDrawn, TAB_W / 2 + tuckSide, TAB_H / 2 - 2, 28);
 }
 static void showTab() { // every 60 ms
   static wstring shown;
