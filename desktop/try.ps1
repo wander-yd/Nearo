@@ -58,8 +58,6 @@ function Room { $script:h = [Win]::FindWindow('NearoDesk', 'Nearo'); $r = New-Ob
 function Card { $c = New-Object Win+Rect; [void][Win]::GetWindowRect([Win]::FindWindow('NearoCard', ''), [ref]$c); $c }
 function Hover { Room; [void](Under $midX $low); Start-Sleep -Milliseconds 700; $c = Card; [void][Win]::SetCursorPos($midX, $c.B - 28) }
 function On-Card($x, $y, $from) { $c = Card; $to = if ($from -eq 'end') { $c.R - $x } elseif ($from -eq 'start') { $c.L + $x } else { [int](($c.L + $c.R) / 2) + $x }; [void][Win]::SetCursorPos($to, $c.B - $y); Start-Sleep -Milliseconds 250 }
-# Presses where the mouse is and waits until the card is taller: how long that took.
-function Taller { $c = Card; $was = $c.B - $c.T; $watch = [Diagnostics.Stopwatch]::StartNew(); [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0); while ($watch.ElapsedMilliseconds -lt 5000) { $c = Card; if ($c.B - $c.T -gt $was + 50) { break }; Start-Sleep -Milliseconds 10 }; $watch.ElapsedMilliseconds }
 function Bubble { $u = [Win]::FindWindow('NearoCard', 'bubble'); $c = New-Object Win+Rect; [void][Win]::GetWindowRect($u, [ref]$c); $script:u = $c; [Win]::IsWindowVisible($u) }
 function Icons { (0, 1 | ForEach-Object { $w = [Win]::FindWindow('NearoNews', "icon $_"); if ($w -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($w)) { $c = New-Object Win+Rect; [void][Win]::GetWindowRect($w, [ref]$c); "$($c.L),$($c.T) $($c.R - $c.L) wide" } else { 'none' } }) -join ' and ' }
 function On-Bubble($x, $y) { [void][Win]::SetCursorPos($u.L + $x, $u.T + $y); Start-Sleep -Milliseconds 250 }
@@ -67,6 +65,11 @@ function On-Bubble($x, $y) { [void][Win]::SetCursorPos($u.L + $x, $u.T + $y); St
 function RightClick { [Win]::mouse_event(8, 0, 0, 0, 0); [Win]::mouse_event(16, 0, 0, 0, 0); Start-Sleep 1 }
 function Panel { $script:ph = [Win]::FindWindow('NearoPanel', 'Nearo'); $q = New-Object Win+Rect; [void][Win]::GetWindowRect($ph, [ref]$q); $script:q = $q; [Win]::IsWindowVisible($ph) }
 function On-Panel($x, $y) { [void][Win]::SetCursorPos($q.L + $x, $q.T + $y); Start-Sleep -Milliseconds 200 }
+function Esc($times = 1) { for ($i = 0; $i -lt $times; $i++) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 500 } }
+# The first page of the panel, from the strip, and where its tiles are: the nth in the first row.
+function To-Do { Hover; On-Card 30 28 start; Click; Start-Sleep -Milliseconds 500; [void](Panel) }
+function On-Tile($n) { On-Panel (49 + 84 * $n) 162 }
+function Roll($steps) { [Win]::mouse_event(0x800, 0, 0, 120 * $steps, 0); Start-Sleep -Milliseconds 500 }
 function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(front|breaks|small|every|tilt|look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
 
 # ---- signing in with the 8 digits
@@ -81,8 +84,13 @@ Write-Host "RESULT token readable in the file: $([bool](Select-String -Path $hom
 Hover; Start-Sleep 1; Picture 'card'
 
 # ---- choosing on the strip: the status, how long, the focus, and the friend
-On-Card 30 28 start; $first = Taller; Start-Sleep 1; Click; $again = Taller; Write-Host "RESULT the statuses took $first ms, the second time $again ms"; Start-Sleep -Milliseconds 300; Picture 'statuses'; On-Card 75 177; Click; Start-Sleep 1; Hover
-Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress)"
+[void][Win]::SetCursorPos(5, 5); for ($i = 0; $i -lt 60 -and -not (Test-Path $home_\acts); $i++) { Start-Sleep 1 }; Write-Host "RESULT the small pictures were there after $i s: $((Get-Item $home_\acts -ErrorAction SilentlyContinue).Length) bytes"
+Hover; On-Card 30 28 start; $since = [Diagnostics.Stopwatch]::StartNew(); [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0)
+while (-not ($open = Panel) -and $since.ElapsedMilliseconds -lt 10000) { Start-Sleep -Milliseconds 20 }
+Write-Host "RESULT the panel with what you do took $($since.ElapsedMilliseconds) ms, $($q.R - $q.L) by $($q.B - $q.T)"; Start-Sleep 1; [void](Panel); Picture 'statuses'
+On-Tile 2; Click; Write-Host "RESULT laptop chosen: $(Friend 'seen' | ConvertTo-Json -Compress), panel open $(Panel)"; Picture 'chosen'
+Roll -1; Picture 'rolled'; On-Panel 110 84; Click; Picture 'work'; On-Panel 176 84; Click; Roll -5; Picture 'daily'; On-Panel 308 84; Click; Picture 'own'; $t = $q.T; [void](Panel); Write-Host "RESULT as high under every tab: $($t -eq $q.T)"
+On-Panel 84 280; Click; Picture 'lengths'; On-Panel 84 280; Click; On-Panel 318 280; Click; [void](Panel); Picture 'tosettings'; Esc; $still = Panel; Esc; Write-Host "RESULT Esc from the settings goes back, then closes: $still, $(Panel)"; Hover
 On-Card 103 28 end; Click; Picture 'times'; On-Card 0 121; Click; On-Card -67 81; Click; Start-Sleep 1; Picture 'fortyfive'
 Write-Host "RESULT 50 less 5 minutes: $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^focus=' }))"
 On-Card 63 28 end; Click; Start-Sleep 1; $seen = Friend 'seen'
@@ -91,7 +99,8 @@ Hover; Write-Host "RESULT bubble over the friend: $(Bubble) at $($u.L),$($u.T)";
 On-Bubble 63 24; Click; [void](Friend 'say?react=wave'); Start-Sleep 1
 Write-Host "RESULT heart or wave sent: $(Friend 'heard' | ConvertTo-Json -Compress)"
 Picture 'focus'
-Hover; On-Card 63 28 end; Click; Start-Sleep 1; Write-Host "RESULT stopped: $(Friend 'seen' | ConvertTo-Json -Compress)"
+Hover; On-Card 63 28 end; Click; Start-Sleep 1; Write-Host "RESULT stopped: $(Friend 'seen' | ConvertTo-Json -Compress)"; Picture 'undo'; Click; Start-Sleep 1; $seen = Friend 'seen'
+Write-Host "RESULT and undone: $([Math]::Round(($seen.end - [DateTimeOffset]::Now.ToUnixTimeMilliseconds()) / 60000, 1)) minutes left"; To-Do; On-Tile 1; Click; Write-Host "RESULT coding in the focus: $((Friend 'seen').act)"; Picture 'focuspanel'; On-Panel 34 280; Click; Start-Sleep 1; Write-Host "RESULT stopped from the panel: $((Friend 'seen').end)"; Picture 'undopanel'; Esc
 [void][Win]::SetCursorPos(5, 5); Start-Sleep 2; Picture 'held' # what waited during the focus
 Hover; On-Card 103 28 end; Click; On-Card 60 121; Click; On-Card 63 28 end; Click; Start-Sleep 3; Picture 'countup'
 Write-Host "RESULT counting up: $(Friend 'seen' | ConvertTo-Json -Compress)"; On-Card 63 28 end; Click
@@ -114,30 +123,31 @@ Picture 'taskbar'
 while (-not ($open = Panel) -and $since.ElapsedMilliseconds -lt 10000) { Start-Sleep -Milliseconds 20 }
 Write-Host "RESULT the first panel took $($since.ElapsedMilliseconds) ms"; Start-Sleep 1; $open = Panel; $was = $q
 Write-Host "RESULT panel open $open at $($q.L),$($q.T) to $($q.R),$($q.B), room from $($r.L) to $($r.R)"; Picture 'menu'
-On-Panel 80 124; [Win]::mouse_event(2, 0, 0, 0, 0); foreach ($x in 60, 50, 46) { On-Panel $x 124 }; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
+On-Panel 105 195; [Win]::mouse_event(2, 0, 0, 0, 0); foreach ($x in 80, 70, 64) { On-Panel $x 195 }; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
 $n = $r; Room; $open = Panel
 Write-Host "RESULT size dragged to its lowest: room $($n.R - $n.L) wide, now $($r.R - $r.L), panel open $open, moved $($q.L -ne $was.L -or $q.T -ne $was.T), $(Settings)"
-On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; On-Panel 70 204; Click; Start-Sleep 2; Picture 'low'; On-Panel 240 204; Click; Start-Sleep 2; $open = Panel
+On-Panel 167 241; Click; On-Panel 176 103; Click; Start-Sleep 6; On-Panel 100 287; Click; Start-Sleep 2; Picture 'low'; On-Panel 290 287; Click; Start-Sleep 2; $open = Panel
 Write-Host "RESULT opacity and the whole cabin: panel open $open, $(Settings)"; Picture 'panelcabin'
-On-Panel 108 260; Click; On-Panel 175 260; Click; $open = Panel; Picture 'panelon'
+On-Panel 135 348; Click; On-Panel 217 348; Click; $open = Panel; Picture 'panelon'
 Write-Host "RESULT locked and through: panel open $open, $(Settings)"
-[void](Panel); $t = $q.T; On-Panel 250 398; $since = [Diagnostics.Stopwatch]::StartNew(); [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0)
+[void](Panel); $t = $q.T; On-Panel 318 34; $since = [Diagnostics.Stopwatch]::StartNew(); [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0)
 do { Start-Sleep -Milliseconds 20; [void](Panel) } while ($q.T -eq $t -and $since.ElapsedMilliseconds -lt 10000)
 Write-Host "RESULT the page behind the dots took $($since.ElapsedMilliseconds) ms"
-Start-Sleep 1; Picture 'panelmore'; On-Panel 100 117; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 155; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 155; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
+Start-Sleep 1; Picture 'panelmore'; On-Panel 100 133; Click; Write-Host "RESULT full screen switch: $(Settings)"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; On-Panel 100 179; Click; $on = (Get-ItemProperty $run).Nearo; Picture 'panelstart'; On-Panel 100 179; Click; Write-Host "RESULT opens with Windows: $on, and off again: $(-not (Get-ItemProperty $run).Nearo)"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $still = Panel; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; $open = Panel
 Write-Host "RESULT Esc goes back, then closes: $still, $open"; Picture 'through'
 Room; $plain_ = Under $midX $low; [Win]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 300; $ctrl = Under $midX $low; RightClick; [Win]::keybd_event(17, 0, 2, 0); $open = Panel
 Write-Host "RESULT clicks pass: room catches $plain_, with Ctrl $ctrl, panel opens $open"
-[void](Panel); On-Panel 175 260; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
+[void](Panel); On-Panel 217 348; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
 Write-Host "RESULT passing off again: room catches $(Under $midX $low), panel after a click elsewhere $open, $(Settings)"
-[void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
-[void](Panel); On-Panel 50 260; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'; On-Panel 70 204; Click; Start-Sleep 14; Picture 'saverlow'
-$shut = $p; [void](Panel); On-Panel 250 398; Click; [void](Panel); On-Panel 100 393; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
+[void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
+[void](Panel); On-Panel 53 348; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'; On-Panel 100 287; Click; Start-Sleep 14; Picture 'saverlow'
+$shut = $p; [void](Panel); On-Panel 318 34; Click; [void](Panel); On-Panel 100 463; Click; Start-Sleep 2; Write-Host "RESULT closed from the panel: $($shut.HasExited)"
 if (-not $shut.HasExited) { Stop-Process $shut }; Start-Sleep 2
 
 # ---- power saving: still signed in, draws what is true now, and again after a change
-Try-It 'saver' "look=floor`r`nsaver=1" 20
+Remove-Item $home_\acts -ErrorAction SilentlyContinue; Try-It 'saver' "look=floor`r`nsaver=1" 20
+[void][Win]::SetCursorPos(5, 5); for ($i = 0; $i -lt 60 -and -not (Test-Path $home_\acts); $i++) { Start-Sleep 1 }; Start-Sleep 3; $p.Refresh(); Write-Host "RESULT the small pictures in power saving: after $i s, then $((Use).mb) MB"
 Write-Host "RESULT saver: $(Friend 'seen' | ConvertTo-Json -Compress) pictures $((Get-ChildItem $home_\pictures | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
 [void](Friend 'say?status=rest&shirt=2'); Start-Sleep 15; $p.Refresh()
 Write-Host "RESULT saver after a change: $((Get-ChildItem $home_\pictures).Count) pictures, $((Use).mb) MB"
@@ -156,8 +166,8 @@ function Song { Get-Content "$PSScriptRoot\out\player.txt" }
 Try-It 'music' "look=floor`r`nsaver=1`r`nbreaks=1" 14
 $quiet = Use; Room; [void](Under $midX $low); RightClick; Start-Sleep 2; $open = Panel; Picture 'song'
 Write-Host "RESULT panel with a song: open $open, $($q.R - $q.L) by $($q.B - $q.T), memory $($quiet.mb) then $((Use).mb) MB"
-$heard = @(Song); foreach ($x in 257, 257, 185, 221) { On-Panel $x 398; Click; Start-Sleep 1; $heard += Song }; Picture 'songpaused'; On-Panel 221 398; Click; Start-Sleep 1; Write-Host "RESULT next, next, back, pause, play: $($heard -join ', '), $(Song)"
-On-Panel 250 458; Click; Start-Sleep 1; [void](Panel); On-Panel 100 231; Click; Start-Sleep 1; [void](Panel); On-Panel 236 269; Click; Picture 'songmore'; Write-Host "RESULT short pauses: $(Settings)"
+$heard = @(Song); foreach ($x in 316, 316, 228, 272) { On-Panel $x 523; Click; Start-Sleep 1; $heard += Song }; Picture 'songpaused'; On-Panel 272 523; Click; Start-Sleep 1; Write-Host "RESULT next, next, back, pause, play: $($heard -join ', '), $(Song)"
+On-Panel 318 34; Click; Start-Sleep 1; [void](Panel); On-Panel 100 271; Click; Start-Sleep 1; [void](Panel); On-Panel 304 317; Click; Picture 'songmore'; Write-Host "RESULT short pauses: $(Settings)"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); [void](Friend 'turn?ago=893'); Start-Sleep 4; $heard = @(Song); Start-Sleep 8; $heard += Song; [void](Friend 'turn?ago=950'); Start-Sleep 14; Write-Host "RESULT a short pause after 15 minutes: $($heard -join ', '), $(Song)"
 [void](Friend 'turn?in=8&rest=14'); Start-Sleep 5; [void](Under $midX $low); RightClick; Start-Sleep 1; Picture 'songfocus'; $heard = @(Song); Start-Sleep 6; Picture 'songbreak'; $heard += Song; Start-Sleep 14; Picture 'songafter'; Write-Host "RESULT focus, break, after: $($heard -join ', '), $(Song)"
 Stop-Process $player; Start-Sleep 3; [void](Panel); Write-Host "RESULT panel when the app closed: $($q.B - $q.T) high"
@@ -172,7 +182,7 @@ $seen = [Win]::FindWindow('NearoNews', 'icon 1'); $over = [Win]::GetWindow($pad,
 $shell = New-Object -ComObject Shell.Application; $shell.ToggleDesktop(); Start-Sleep 2; Write-Host "RESULT the desktop was called, it is there: $(Under $midX $low)"; Picture 'behinddesktop'
 $shell.ToggleDesktop(); Start-Sleep 2; Write-Host "RESULT the windows are back, it is behind: $(-not (Under $midX $low))"
 Start-Process $exe 'nearo:show'; Start-Sleep 2; $lifted = Under $midX $low; Start-Sleep 9; Write-Host "RESULT called from the page: in front $lifted, then behind $(-not (Under $midX $low))"
-Get-Process notepad* | Stop-Process; Start-Sleep 1; [void](Under $midX $low); RightClick; Start-Sleep 1; [void](Panel); On-Panel 250 398; Click; [void](Panel); Picture 'front'; On-Panel 100 79; Click; Write-Host "RESULT in front again: $(Settings)"
+Get-Process notepad* | Stop-Process; Start-Sleep 1; [void](Under $midX $low); RightClick; Start-Sleep 1; [void](Panel); On-Panel 318 34; Click; [void](Panel); Picture 'front'; On-Panel 100 87; Click; Write-Host "RESULT in front again: $(Settings)"
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); [void][Win]::SetCursorPos(5, 5); [void](Friend 'say?status=gym'); Hover; Start-Sleep 9; Picture 'gymcard'
 [void](Friend 'say?status=custom&words=vibe%20coding'); Start-Sleep 9; Picture 'owncard'
 [void](Friend 'air?weather=clear'); [void](Friend 'say?act=code'); Start-Sleep 9; Picture 'actcard'; [void](Friend 'say?status=here')
@@ -195,25 +205,25 @@ $heard_ = "$PSScriptRoot\out\heard.pcm"
 function Size { if (Test-Path $heard_) { (Get-Item $heard_).Length } else { 0 } }
 Try-It 'sounds' "look=floor`r`nsaver=1`r`nbreaks=1`r`nheard=$heard_" 12
 $quiet = Use; Room; [void](Under $midX $low); RightClick; Start-Sleep 1; $open = Panel
-On-Panel 256 314; Click; Start-Sleep 4; Write-Host "RESULT music: $([Heard]::Last($heard_, 2)), memory $($quiet.mb) then $((Use).mb) MB"; Picture 'soundmusic'
-On-Panel 256 354; Click; Start-Sleep 4; Write-Host "RESULT and the fire: $([Heard]::Last($heard_, 2))"
-On-Panel 256 354; Click; Start-Sleep 32; Write-Host "RESULT music once around: $([Heard]::Last($heard_, 31))"
+On-Panel 316 427; Click; Start-Sleep 4; Write-Host "RESULT music: $([Heard]::Last($heard_, 2)), memory $($quiet.mb) then $((Use).mb) MB"; Picture 'soundmusic'
+On-Panel 316 473; Click; Start-Sleep 4; Write-Host "RESULT and the fire: $([Heard]::Last($heard_, 2))"
+On-Panel 316 473; Click; Start-Sleep 32; Write-Host "RESULT music once around: $([Heard]::Last($heard_, 31))"
 $a = Use; Start-Sleep 5; $b = Use; Write-Host "RESULT music cpu $([Math]::Round(($b.cpu - $a.cpu) / 5 * 100)) percent of one core, $($b.mb) MB"
-On-Panel 60 314; Click; Start-Sleep 2; Write-Host "RESULT turned down: $([Heard]::Last($heard_, 1)), $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^(music|around)=' }) -join ' ')"; On-Panel 200 314; Click
-On-Panel 256 314; Click; Start-Sleep 2; $n = Size; Start-Sleep 2; Write-Host "RESULT paused: nothing more in the file $($n -eq (Size))"
+On-Panel 81 427; Click; Start-Sleep 2; Write-Host "RESULT turned down: $([Heard]::Last($heard_, 1)), $((Get-Content $home_\settings.ini | Where-Object { $_ -match '^(music|around)=' }) -join ' ')"; On-Panel 248 427; Click
+On-Panel 316 427; Click; Start-Sleep 2; $n = Size; Start-Sleep 2; Write-Host "RESULT paused: nothing more in the file $($n -eq (Size))"
 Write-Host "RESULT handed over: $(Friend 'hand?song=radio:https://ice1.somafm.com/groovesalad-128-mp3' | ConvertTo-Json -Compress), $(Get-Content $home_\sounds.json)"
-On-Panel 256 314; Click; Start-Sleep 9; [void](Panel); Picture 'soundradio'; Write-Host "RESULT a radio station: $([Heard]::Last($heard_, 2)), panel $($q.B - $q.T) high"
+On-Panel 316 427; Click; Start-Sleep 9; [void](Panel); Picture 'soundradio'; Write-Host "RESULT a radio station: $([Heard]::Last($heard_, 2)), panel $($q.B - $q.T) high"
 [void](Friend 'hand?song=lofi-b&playing=1'); Start-Sleep 2; $n = Size; Start-Sleep 2; Write-Host "RESULT the page plays, so the desktop stops: $($n -eq (Size))"
-[void](Panel); On-Panel 256 354; Click; Start-Sleep 10; Write-Host "RESULT rain and the cat: $([Heard]::Last($heard_, 8))"; On-Panel 256 354; Click
-On-Panel 256 314; Click; Start-Sleep 2; [void](Friend 'turn?in=4&rest=10'); Start-Sleep 3; $was = [Heard]::Last($heard_, 1); Start-Sleep 6; $n = Size; Start-Sleep 1; $still = $n -eq (Size); Start-Sleep 10; Write-Host "RESULT before a break $was, in it nothing $still, after it $([Heard]::Last($heard_, 1))"
+[void](Panel); On-Panel 316 473; Click; Start-Sleep 10; Write-Host "RESULT rain and the cat: $([Heard]::Last($heard_, 8))"; On-Panel 316 473; Click
+On-Panel 316 427; Click; Start-Sleep 2; [void](Friend 'turn?in=4&rest=10'); Start-Sleep 3; $was = [Heard]::Last($heard_, 1); Start-Sleep 6; $n = Size; Start-Sleep 1; $still = $n -eq (Size); Start-Sleep 10; Write-Host "RESULT before a break $was, in it nothing $still, after it $([Heard]::Last($heard_, 1))"
 Stop-Process $p; Start-Sleep 1
 [void](Friend 'air?weather=rain'); Try-It 'rainycabin' "look=cabin" 14
 Stop-Process $p; Start-Sleep 1
 Try-It 'rainyfloor' "look=floor" 14
 Room; Write-Host "RESULT the rain lets the mouse through: $(Under $midX $low)"
 function Sky { $w = [Win]::FindWindow('NearoNews', 'weather'); $w -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($w) }
-$was = Sky; RightClick; Start-Sleep 1; [void](Panel); On-Panel 242 260; Click; Start-Sleep 1; $off = Sky; Picture 'skyoff'; Write-Host "RESULT the weather switched off: before $was, off $off, $(Settings)"
-On-Panel 140 60; Click; Start-Sleep 5; [void](Panel); Picture 'skyoffcabin'; On-Panel 242 260; Click; Start-Sleep 5; Picture 'skyoncabin'; On-Panel 50 60; Click; Start-Sleep 5; Write-Host "RESULT and on again: $(Sky)"; [void][Win]::SetCursorPos(60, 600); Click; Start-Sleep 1
+$was = Sky; RightClick; Start-Sleep 1; [void](Panel); On-Panel 299 348; Click; Start-Sleep 1; $off = Sky; Picture 'skyoff'; Write-Host "RESULT the weather switched off: before $was, off $off, $(Settings)"
+On-Panel 176 103; Click; Start-Sleep 5; [void](Panel); Picture 'skyoffcabin'; On-Panel 299 348; Click; Start-Sleep 5; Picture 'skyoncabin'; On-Panel 60 103; Click; Start-Sleep 5; Write-Host "RESULT and on again: $(Sky)"; [void][Win]::SetCursorPos(60, 600); Click; Start-Sleep 1
 [void](Friend 'mine?status=game'); [void](Friend 'say?status=guitar'); [void][Win]::SetCursorPos(5, 5); Start-Sleep 6; Write-Host "RESULT icons over the floor: $(Icons)"; Picture 'iconsfloor'
 [void](Friend 'say?status=walk'); Start-Sleep 7; Picture 'iconswalk'; [void](Friend 'say?status=guitar')
 Stop-Process $p; Start-Sleep 1; Try-It 'iconscabin' "look=cabin`r`nsaver=1`r`nopacity=70" 20; Write-Host "RESULT icons in power saving: $(Icons), $((Use).mb) MB"; Stop-Process $p; Start-Sleep 1
@@ -248,10 +258,10 @@ $id = (Mine).Id; Start-Process 'nearo:show'; Start-Sleep 2; Write-Host "RESULT a
 # ---- before Nearo was open here it follows Windows; then it takes the language of the page
 function Tongue { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^language=' }) }
 Write-Host "RESULT language at first: '$(Tongue)' on Windows in $((Get-UICulture).Name)"
-[void](Friend 'say?react=wave'); Start-Sleep 1; Hover; On-Card 30 28 start; Click; Picture 'enstatuses'; On-Card 103 28 end; Click; Picture 'entimes'
+[void](Friend 'say?react=wave'); Start-Sleep 1; To-Do; Picture 'enstatuses'; Esc; Hover; On-Card 103 28 end; Click; Picture 'entimes'
 [void](Friend 'lang?is=zh'); Start-Sleep 1; Write-Host "RESULT the page is in Simplified Chinese: '$(Tongue)'"; Picture 'hanstimes'
 [void](Friend 'lang?is=en'); Start-Sleep 1; Write-Host "RESULT and in English: '$(Tongue)'"
-[void](Under $midX $low); RightClick; Start-Sleep 1; [void](Panel); Picture 'enpanel'; On-Panel 250 398; Click; [void](Panel); Picture 'enmore'
+[void](Under $midX $low); RightClick; Start-Sleep 1; [void](Panel); Picture 'enpanel'; On-Panel 318 34; Click; [void](Panel); Picture 'enmore'
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1; [void][Win]::SetCursorPos(5, 5)
 Stop-Process -Id $id; Start-Sleep 1; Start-Process $link; Start-Sleep 8; Write-Host "RESULT started from the Start menu: $((Mine).Count)"
 [System.Windows.Forms.SendKeys]::SendWait('^{ESC}'); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('nearo'); Start-Sleep 6; Picture 'search'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
@@ -265,7 +275,7 @@ $blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' });
 Add-Type -Namespace Try -Name Front -MemberDefinition '[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint id); public static uint Id() { uint id; GetWindowThreadProcessId(GetForegroundWindow(), out id); return id; }'
 function Front { (Get-Process -Id ([Try.Front]::Id())).ProcessName }
 $other = Start-Process "$PSScriptRoot\out\player.exe" 'other' -PassThru; Start-Sleep 3
-function Open-Nearo { [void][Win]::SetCursorPos(300, 500); Click; $was = Front; Room; [void](Under $midX $low); RightClick; $open = Panel; On-Panel 100 ($q.B - $q.T - 34); Click; Start-Sleep 12; "panel $open, before $was, now $(Front)" }
+function Open-Nearo { [void][Win]::SetCursorPos(300, 500); Click; $was = Front; Room; [void](Under $midX $low); RightClick; $open = Panel; [void](Panel); On-Panel 274 34; Click; Start-Sleep 12; "panel $open, before $was, now $(Front)" }
 Write-Host "RESULT opened from the panel over another program with Nearo in its title: $(Open-Nearo)"; Picture 'site'
 Start-Process msedge 'about:blank'; Start-Sleep 5; [void](New-Object -ComObject WScript.Shell).AppActivate($other.Id); Start-Sleep 1
 Write-Host "RESULT and the open one comes back: $(Open-Nearo)"; Picture 'sitefront'; Stop-Process $other; Start-Sleep 1

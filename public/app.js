@@ -1291,6 +1291,15 @@ function handSounds() {
   handed = now;
   ws.send(now);
 }
+// What it offers to do is what was used last here, and the ones written here.
+let choicesAre = '';
+function handChoices() {
+  if (!deskOpen || !/Windows/.test(navigator.userAgent) || ws?.readyState !== WebSocket.OPEN) return;
+  const now = JSON.stringify({ choices: { ...recent, next: myAct, own } });
+  if (now === choicesAre) return;
+  choicesAre = now;
+  ws.send(now);
+}
 // What the desktop program on this computer writes is in the same language.
 function tellLang() {
   if (/Windows/.test(navigator.userAgent) && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ lang }));
@@ -2064,6 +2073,7 @@ if (myStatus.custom && !own.some(one => same(one, myStatus.custom))) own.unshift
 function keepOwn(list) {
   own = list.slice(0, OWN);
   try { localStorage.setItem(ownKey, JSON.stringify(own)); } catch {}
+  handChoices();
   drawOwn();
 }
 
@@ -2126,7 +2136,7 @@ function remember(list, one, seen, equal = Object.is) {
   const at = list.findIndex(other => equal(other, one));
   return at >= 0 && at < seen ? list : [one, ...list.filter((_, i) => i !== at)].slice(0, 8);
 }
-const keepActs = () => { try { localStorage.setItem(actKey, JSON.stringify({ ...myAct, ...recent })); } catch {} };
+const keepActs = () => { try { localStorage.setItem(actKey, JSON.stringify({ ...myAct, ...recent })); } catch {} handChoices(); };
 const shortLabels = { phone: 'tilePhone', laptop: 'tileLaptop', out: 'tileOut' };
 function tileOf(kind, custom) {
   const button = document.createElement('button'), face = document.createElement('span'), label = document.createElement('span');
@@ -2518,9 +2528,10 @@ function connect() {
       umbrella = message.umbrella !== false;
       room.go(yard, met); // already there when the page opens
       met = true;
-      if (deskOpen !== (message.desk === true)) handed = '';
+      if (deskOpen !== (message.desk === true)) handed = choicesAre = '';
       deskOpen = message.desk === true;
       handSounds();
+      handChoices();
       friend = message.friend;
       if (myShare?.app && message.mine?.app === myShare.app && message.mine.id === myShare.id && message.mine.title !== myShare.title) nameShare(message.mine);
       hearSame();

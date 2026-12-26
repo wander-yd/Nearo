@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 12 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 13 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -65,6 +65,7 @@ static void keep(const wchar_t *key, int value) { keep(key, std::to_wstring(valu
 #include "words.h"
 #include "link.h"
 #include "room.h"
+#include "acts.h"
 static void readAngle() {
   wstring text = readText((L"angle-" + look).c_str(), L"");
   angle = text.empty() ? 3.14159265358979 / (look == L"duo" ? 2 : 4) : _wtof(text.c_str());
@@ -103,6 +104,8 @@ static int emptyBelow(int height) { // clear rows under the picture, so its feet
 static void paint();
 static void raisePanel();
 static void raiseCard();
+static void drawPanel();
+static void openPanel(bool fromClock, bool toDo = false);
 static bool menuOpen = false; // the panel is open
 static int sliding = 0;       // the slider on it being dragged
 static HWND deepest;                 // never shown, below every other window: tells when the desktop itself was called up
@@ -158,15 +161,25 @@ static wstring sceneHere() {
 static void say(const wstring &text) { if (web) web->PostWebMessageAsString(text.c_str()); }
 static wstring sceneShown; // what the page or the picture shows now
 static wstring keyOf(const wstring &scene);
-static void open() {
-  sceneShown = sceneHere();
+static wstring inUrl(const wstring &text) {
   wstring safe;
-  for (char c : utf8(sceneShown)) {
+  for (char c : utf8(text)) {
     wchar_t code[4];
     swprintf_s(code, L"%%%02X", (unsigned char)c);
     safe += code;
   }
-  wstring url = wstring(SITE) + L"/index.html?look=" + look + L"&scene=" + safe + L"&key=" + keyOf(sceneShown) + L"&saver=" + std::to_wstring(saver)
+  return safe;
+}
+static wstring wornNow() { return me.look.empty() ? L"null" : me.look; }
+static void open() {
+  if (forTiles) {
+    if (!web) return;
+    if (roomFiles.empty()) loadRoom();
+    web->Navigate((wstring(SITE) + L"/index.html?look=cabin&tiles=" + inUrl(wornNow())).c_str());
+    return;
+  }
+  sceneShown = sceneHere();
+  wstring url = wstring(SITE) + L"/index.html?look=" + look + L"&scene=" + inUrl(sceneShown) + L"&key=" + keyOf(sceneShown) + L"&saver=" + std::to_wstring(saver)
     + L"&tilt=" + std::to_wstring(tilt) + L"&angle=" + std::to_wstring(angle) + L"&opacity=" + std::to_wstring(opacity / 100.0);
   if (!web) return;
   if (roomFiles.empty()) loadRoom();
@@ -290,6 +303,11 @@ static void turn(double by) {
 }
 
 static void hear(const wstring &text) {
+  if (text.rfind(L"tiles ", 0) == 0) {
+    if (storeTiles(text) && menuOpen) { readTiles(true); drawPanel(); }
+    if (painter) PostMessageW(ears, WM_APP + 1, 0, 0); // not from inside the page's own call
+    return;
+  }
   if (painter && text.rfind(L"picture ", 0)) return; // only its pictures count
   if (text.rfind(L"size ", 0) == 0) {
     if (swscanf_s(text.c_str(), L"size %d %d", &roomWidth, &roomHeight) == 2) place();
@@ -452,15 +470,34 @@ static bool onMate(POINT at) { // is the friend, or the animal in their place, t
 static void refresh();
 static void play(int who, const wchar_t *kind) { if (!plain) say(L"react " + std::to_wstring(who) + L" " + kind); }
 static bool stopped = false; // the focus was ended by hand
+static Person before_;        // the focus that was stopped a moment ago
+static ULONGLONG undoUntil = 0;
+static bool canUndo() { return GetTickCount64() < undoUntil && timerOf(me) != FOCUSING && before_.end > nowMs() + 5000; }
+static void doAct(const Act &one) { // now, or during the focus
+  undoUntil = 0;
+  if (timerOf(me) == FOCUSING) {
+    actDuring(one);
+    nextAct = one;
+    keepChoices();
+  } else {
+    if (timerOf(me) == RESTING) me.end = 0; // picking a status ends the break
+    me.status = one.kind;
+    if (one.kind == L"custom") { me.emoji = one.emoji; me.words = one.words; }
+  }
+  sendMine();
+  refresh();
+}
 static void press(int id) {
   long long now = nowMs();
   if (id == SIGN_IN) askForCode();
-  else if (id == PICK_STATUS || id == PICK_TIME || id == TAP_MATE) {
-    auto what = id == PICK_STATUS ? STATUSES : id == PICK_TIME ? TIMES : MATE;
+  else if (id == PICK_STATUS) return openPanel(false, true);
+  else if (id == PICK_TIME || id == TAP_MATE) {
+    auto what = id == PICK_TIME ? TIMES : MATE;
     opened = opened == what ? CLOSED : what;
   } else if (id >= SHORT_FOCUS && id <= MORE_TIME) {
     focusFor = id == SHORT_FOCUS ? 25 : id == LONG_FOCUS ? 50 : id == OPEN_FOCUS ? 0 : !focusFor ? 25 : std::clamp(focusFor + (id == LESS_TIME ? -5 : 5), 5, 120);
     keep(L"focus", focusFor);
+    undoUntil = 0;
   } else if (id == HOME_PAGE) openSite();
   else if (id == WAVE || id == HEART) {
     if (GetTickCount64() - wavedAt < 3000) return;
@@ -469,8 +506,16 @@ static void press(int id) {
     wavedAt = GetTickCount64();
     if (mate.later && timerOf(mate) == FOCUSING) announce(T(L"對方專注結束後會看到"));
     else { play(seat, kind); if (plain) announce(id == WAVE ? T(L"你揮了揮手 👋") : T(L"你送了愛心 ❤️")); }
+  } else if (id == TIMER && canUndo()) { // it goes on as if nothing had happened
+    me.end = before_.end; me.up = before_.up; me.rest = before_.rest; me.from = before_.from;
+    undoUntil = 0;
+    stopped = false;
+    sendMine();
   } else if (id == TIMER) { // as on the page: only a focus without a set length has a break when you stop it
     stopped = timerOf(me) == FOCUSING;
+    undoUntil = stopped ? GetTickCount64() + 8000 : 0;
+    before_ = me;
+    if (!stopped && !nextAct.kind.empty()) actDuring(nextAct); // chosen for it before
     bool counted = stopped && me.up && now - me.up >= 60000;
     me.rest = counted ? restAfter(now - me.up) : focusFor > 30 ? 2 * BREAK : BREAK;
     me.end = counted ? now : stopped ? 0 : now + (focusFor ? focusFor : 240) * 60000LL; // counting up stops by itself after four hours
@@ -479,20 +524,13 @@ static void press(int id) {
     opened = CLOSED;
     sendMine();
   }
-  else if (id >= OWN_STATUS) {
-    if (timerOf(me) == RESTING) me.end = 0; // picking a status ends the break
-    opened = CLOSED;
-    me.status = id == OWN_STATUS ? L"custom" : statuses[id - STATUS_1].kind;
-    sendMine();
-  }
   refresh();
 }
 
 // ---- the panel, on a right click or from the icon next to the clock
 static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
-enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, FRONT, HIDE_FULL, CORNER, USE, STARTUP, TILT_LOW, TILT_MIDDLE, TILT_HIGH, REST_BREAKS, REST_SMALL, SKY, OPEN_SITE, SIGN, QUIT };
+enum { LOOK = 50, SAVER = 60, LOCK, THROUGH, FRONT, HIDE_FULL, CORNER, USE, STARTUP, TILT_LOW, TILT_MIDDLE, TILT_HIGH, REST_BREAKS, REST_SMALL, SKY, OPEN_SITE, SIGN, QUIT };
 static bool hidden = false; // something fills the screen
-static void drawPanel();
 
 static void setSize(int value) { size = std::clamp(value, 30, 400); if (!sliding) keep(L"size", size); place(); drawPanel(); }
 static void setOpacity(int value) {
@@ -608,12 +646,31 @@ static void updateWhenQuiet() {
   if (!startNew()) updateReady = tried < 3;
 }
 static void closePainter();
+static void startWeb(HWND host);
 static ULONGLONG paintingSince = 0, paintingMost = 90000;
 static void watchPainter() { // one that never finishes would leave the old picture up for good
   if (!painter || GetTickCount64() - paintingSince < paintingMost) return;
   paintingMost = std::min<ULONGLONG>(paintingMost * 2, 30 * 60000);
   closePainter();
   show();
+}
+// The small pictures on the panel, once for every look and room. Power saving starts the web part for a moment.
+static void tilesWhenQuiet() {
+  static int tried = 0;
+  static ULONGLONG askedAt = 0;
+  const wstring key = tilesKey();
+  if (key == tilesKept) return;
+  if (key != tilesAsked) tried = 0;
+  if (linked != ONLINE || tried >= 3 || !roomWaiting.empty() || roomAsked || painter || hidden || hovering || GetCapture() == window || (askedAt && GetTickCount64() - askedAt < 90000)) return;
+  if (saver ? !plain || sheet.empty() : !web || plain) return;
+  tried++;
+  askedAt = GetTickCount64();
+  tilesAsked = key;
+  if (!saver) return say(L"tiles " + wornNow());
+  forTiles = true;
+  painter = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, L"NearoNews", L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  paintingSince = GetTickCount64();
+  startWeb(painter);
 }
 static void changeRoom(const wstring &hash) {
   useRoom(hash);
@@ -626,12 +683,14 @@ static void roomWhenQuiet() {
   changeRoom(std::exchange(roomWaiting, L""));
 }
 // ---- what comes from Nearo
-static void refresh() { // shows how things are now, in the room and on the card
+static void refresh() { // shows how things are now, in the room, on the card and on the panel
+  noteUsed();
   if (sceneHere() != sceneShown) {
     if (saver) show();
     else if (web) say(L"scene " + (sceneShown = sceneHere()));
   }
   drawCard();
+  if (menuOpen && page == DOING) drawPanel();
 }
 static void everySecond() {
   static Timer before = IDLE;
@@ -655,6 +714,7 @@ static void everySecond() {
   updateWhenQuiet();
   roomWhenQuiet();
   watchPainter();
+  tilesWhenQuiet();
   refresh();
 }
 static void hearNews(const wstring &text) {
@@ -662,6 +722,7 @@ static void hearNews(const wstring &text) {
   if (!JsonObject::TryParse(text, all)) return;
   wstring type = textIn(all, L"type");
   if (type == L"sounds") { if (JsonObject handed = partOf(all, L"sounds")) hearHanded(handed); return drawPanel(); }
+  if (type == L"choices") { if (JsonObject handed = partOf(all, L"choices")) { useChoices(handed); keepChoices(); } return; } // the panel shows it the next time it opens
   if (type == L"react") {
     wstring kind = textIn(all, L"kind");
     if (kind != L"wave" && kind != L"heart" && kind != L"drink") return;
@@ -840,6 +901,7 @@ static void closePainter() {
   closeWeb();
   DestroyWindow(painter);
   painter = nullptr;
+  forTiles = false;
 }
 static void makeWindow(bool forPicture) {
   HWND old = window;
@@ -907,7 +969,10 @@ static void show() {
     painter = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, L"NearoNews", L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     paintingSince = GetTickCount64();
     startWeb(painter);
-  } else if (web && scene != sceneShown) open();
+  } else {
+    const bool other = std::exchange(forTiles, false); // the room first; the small pictures get another turn
+    if (web && (other || scene != sceneShown)) open();
+  }
 }
 
 int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
@@ -932,6 +997,8 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   GetPrivateProfileStringW(L"nearo", L"server", server.c_str(), other, 200, settingsFile.c_str()); // for trying it with another server
   server = other;
   readMine();
+  readChoices();
+  readTiles(false);
   focusFor = readNumber(L"focus", focusFor);
   restBreaks = readNumber(L"breaks", 0);
   restSmall = readNumber(L"small", 0);

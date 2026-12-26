@@ -7,9 +7,9 @@ i { position: absolute; left: 0; top: 0; pointer-events: none; }
 </style>
 <div id="room"><canvas></canvas><i id="seat0-scene"></i><i id="seat1-scene"></i></div>
 <script>
-// What the program asked for: ?look=cabin|floor|duo &scene=<json> &tilt=20|50 &saver=1&key=<picture name>. Read before the room is built.
+// What the program asked for: ?look=cabin|floor|duo &scene=<json> &tilt=20|50 &saver=1&key=<picture name>, or &tiles=<a look as json> for the small pictures alone. Read before the room is built.
 const asked = new URLSearchParams(location.search);
-window.desk = { look: asked.get('look') || 'floor', scene: asked.get('scene'), saver: asked.get('saver') === '1', key: asked.get('key') };
+window.desk = { look: asked.get('look') || 'floor', scene: asked.get('scene'), tiles: asked.get('tiles'), saver: asked.get('saver') === '1', key: asked.get('key') };
 document.documentElement.style.opacity = asked.get('opacity') || 1;
 desk.angle = Number(asked.get('angle')) || (desk.look === 'duo' ? Math.PI / 2 : Math.PI / 4);
 desk.tilt = { 20: 20, 50: 50 }[asked.get('tilt')]; // how high the camera looks from, in degrees; else as on the site
