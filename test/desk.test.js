@@ -318,6 +318,12 @@ test('"just the two of us" brings a tub for whoever takes a bath, and an armchai
   assert.equal(await there({ pet: true, mine: null, asleep: false, plans: '' }, does('bath')), 'chair');
   assert.equal(await there(does('laptop'), does('laptop')), 'desk');
   assert.equal(await there(does('rest'), does('eat')), 'sofa');
+  // Whoever goes on with the same thing sits as the new place asks: their laptop stood inside the desk, still as high as a lap.
+  const forward = () => page.evaluate(async () => { const { scene } = await import('/room/shapes.js'); return scene.children.filter(one => one.userData.person).map(one => one.children[0].position.z); });
+  await there(does('laptop'), does('eat'));
+  assert.deepEqual(await forward(), [.62, .62], 'on the sofa');
+  await there(does('laptop'), does('laptop'));
+  assert.deepEqual(await forward(), [.35, .35], 'both on their stools');
   assert.deepEqual(page.errors, []);
   await page.context().close();
 });
