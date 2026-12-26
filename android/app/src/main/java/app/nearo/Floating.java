@@ -29,8 +29,8 @@ import java.util.Set;
  * It is off until the page's settings turn it on.
  *
  * The page gets window.nearoFloat: it sends "on <the account's token>", "off" or "ask", and hears "on" or "off".
- * "card <what the card offers>" and "tiles <names> <pictures>" are for FloatActs.java. It may also hear "write": they
- * want to write a status of their own.
+ * "card <what the card offers>" and "tiles <names> <pictures>" are for FloatActs.java. It may also hear "own <the ones
+ * written on the card>", or "write": they want to write one, and the card does not know how yet.
  * "lang <tag>" says which language Nearo is in, for everything the app itself writes.
  * To take the floating room out again: the Float*.java files, this one, its lines in MainActivity and the manifest.
  */
@@ -104,6 +104,8 @@ public class Floating extends BroadcastReceiver {
   private void tell() {
     if (page == null) return;
     page.postMessage(isOn(activity) ? "on" : "off");
+    String written = FloatActs.written(activity);
+    if (written != null) page.postMessage("own " + written);
     if (writes) page.postMessage("write");
     writes = false;
   }

@@ -978,7 +978,9 @@ public class FloatService extends Service {
   private int barBelow() { return manager.getMaximumWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom; }
 
   private LayoutParams cardPlace() {
-    LayoutParams spot = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL | LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+    // The keyboard only goes to a window that can have the focus. The app below keeps it otherwise.
+    LayoutParams spot = window((card.writes() ? 0 : LayoutParams.FLAG_NOT_FOCUSABLE) | LayoutParams.FLAG_NOT_TOUCH_MODAL | LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+    spot.softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING; // the card itself makes room
     Rect whole = bounds();
     card.standOn(barBelow());
     spot.width = Math.min(px(420), whole.width());

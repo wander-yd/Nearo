@@ -21,7 +21,7 @@ import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
 import { applyChange, changeOf, cleanTaste } from '/taste.js';
 import { createPhoneMusic } from '/phone-music.js';
-import { cleanAct, cleanCustom, cleanStatus, cleanWritten, emojiFor, fromWords, fitsFocus, groups, ownDoes, poseOf, statuses } from '/status.js';
+import { cleanAct, cleanCustom, cleanStatus, emojiFor, fromWords, fitsFocus, fitting, groups, ownDoes, poseOf, statuses } from '/status.js';
 import { setupReadingKey } from '/reading-key.js';
 import { setupBooks } from '/books-panel.js';
 import { setupFriends } from '/friends.js';
@@ -1435,7 +1435,11 @@ const room = createRoom(byId('scene'), viewSettings, { name: location.pathname, 
 let floating = false, floatingNow = () => {};
 if (window.nearoFloat) {
   nearoFloat.onmessage = event => {
-    if (event.data === 'write') { // from its card, where one cannot type
+    if (event.data.startsWith('own ')) { // written on its card, while this page slept
+      addOwn(JSON.parse(event.data.slice(4)));
+      return floatingNow();
+    }
+    if (event.data === 'write') { // from its card, before version 17
       showSheet('status', start);
       openStatus();
       showGroup('own');
@@ -2086,6 +2090,11 @@ function keepOwn(list) {
   handChoices();
   drawOwn();
 }
+// Written in a floating room, newest first.
+function addOwn(written) {
+  const fresh = written.map(cleanCustom).filter(one => one && !own.some(other => same(one, other)));
+  if (fresh.length) keepOwn([...fresh, ...own]);
+}
 
 // ---- Pictures of yourself doing each thing, made from the room in the look you wear.
 const doing = Object.keys(statuses);
@@ -2562,6 +2571,7 @@ function connect() {
       if (next.end !== turn.end) again = false;
       turn = next;
       if (!unchanged) myStatus = { kind: status, since: Date.now(), custom: custom ?? myStatus.custom };
+      addOwn([status === 'custom' && custom, turn.act === 'custom' && turn.own]); // it may have been written there
       if (stateOf(turn, Date.now()) === 'focus') recent.focus = remember(recent.focus, cleanAct(turn), 8, sameAct);
       else if (!unchanged && status !== 'custom') recent.now = remember(recent.now, status, 8);
       keepActs();
@@ -2569,8 +2579,7 @@ function connect() {
       publish();
       render();
     } else if (message.type === 'wrote') { // in a floating room of yours
-      const fresh = cleanWritten(message.own).filter(one => !own.some(other => same(one, other)));
-      if (fresh.length) keepOwn([...fresh, ...own]);
+      addOwn(message.own);
     } else if (message.type === 'look') { // chosen on another device, or on this one
       const look = cleanSaved(message.look);
       if (lookSaves || !look || JSON.stringify(look) === JSON.stringify(savedLooks)) return;
@@ -3012,7 +3021,8 @@ function handCard() {
   if (!hasCard) return;
   const [rhythm, onHour] = focusPanel.chosen();
   const seen = ({ act, own }) => (own ? { act, own: { ...own, does: ownDoes(own.emoji) } } : { act });
-  const next = JSON.stringify({ rhythm, onHour, act: seen(myAct), now: recent.now.map(act => ({ act })), focus: recent.focus.map(seen), own: own.map(custom => seen({ act: 'custom', own: custom })) });
+  const next = JSON.stringify({ rhythm, onHour, act: seen(myAct), now: recent.now.map(act => ({ act })), focus: recent.focus.map(seen), own: own.map(custom => seen({ act: 'custom', own: custom })),
+    writing: { ...fitting, emojis: [...ownForm.querySelectorAll('button[data-emoji]')].map(button => button.dataset.emoji) } });
   if (next !== cardIs) nearoFloat.postMessage('card ' + (cardIs = next));
 }
 // Its pictures, as one strip. Drawn again on another day, because the room may have changed.

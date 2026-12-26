@@ -400,25 +400,41 @@ try {
     await goes(false);
     await closeCard();
   });
-  await part('one of your own is written in Nearo', async () => {
+  await part('one of your own is written on the card', async () => {
+    shell('settings put secure show_ime_with_hard_keyboard 1');
+    const typing = () => /mInputShown=true/.test(shell('dumpsys input_method'));
     await openCard();
     await press('Mine');
     shot('4-mine');
     await press('New');
-    await until('Nearo', onTop, 15_000);
-    await until('the form', () => page.run(`!document.getElementById('own-form').hidden && !document.getElementById('status-panel').hidden`), 15_000);
-    await page.run(`document.getElementById('own-words').value = 'Tea with Bea'; document.getElementById('own-words').dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('own-form').requestSubmit()`);
-    await sleep(1000);
-    await page.run(`document.querySelector('.sheet:not([hidden]) [data-close]').click()`); // or the next tap in Nearo would only close it
-    await dialer();
-    await until('it for the other one', () => presence().friend?.custom?.words === 'Tea with Bea', 15_000);
+    await until('the keyboard', typing, 10_000);
     await sleep(1500);
-    await openCard(); // at their own ones, because they do one of those
+    shot('4-write');
+    shell('input text Tea%swith%sBea');
+    await sleep(1000);
+    shot('4-written');
+    find('Tea with Bea');
+    await press('Use'); // it only takes the tap when the keyboard does not cover it
+    await until('it for the other one', () => { const { status, custom } = presence().friend ?? {}; return status === 'custom' && custom.emoji + custom.words === '☕Tea with Bea'; }, 10_000);
+    await until('no keyboard', () => !typing(), 10_000);
+    await sleep(700);
     shot('4-own');
+    find('Tea with Bea');
+    // Back leaves the form and closes nothing else.
+    await press('New');
+    await until('the keyboard', typing, 10_000);
+    shell('input keyevent 4');
+    await until('no keyboard', () => !typing(), 10_000);
+    await sleep(700);
+    if (!/text="Tea with Bea"/.test((shell('uiautomator dump --windows /sdcard/ui.xml'), shell('cat /sdcard/ui.xml')))) await press('Back'); // the first one was for the keyboard
     find('Tea with Bea');
     await press('Recent');
     await press('Here');
     await closeCard();
+    shell('am start -W -n app.nearo/.MainActivity');
+    await until('Nearo', onTop, 15_000);
+    await until('it among those in Nearo', () => page.run(`JSON.parse(localStorage.getItem('body-doubling:own-statuses')).some(one => one.words === 'Tea with Bea')`), 15_000);
+    await dialer();
   });
   await part('speaks the language chosen in Nearo', async () => {
     for (const [language, daily, cook, wave] of [['zh', '生活', '煮饭', '挥手'], ['hant', '生活', '煮飯', '揮手'], ['en', 'Daily', 'Cook', 'Wave']]) {
