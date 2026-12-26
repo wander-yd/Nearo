@@ -463,4 +463,96 @@ export function penguin(slot, asleep, plans = '', style = {}) {
   return finish();
 }
 
-export const animals = { cat, capybara, shiba, rabbit, penguin };
+// A flat piece cut from an outline in [forward, up], for fins. It stands upright and points forward along z.
+function fin(outline, thick) {
+  const cut = new T.Shape(outline.map(([z, y]) => new T.Vector2(z, y)));
+  return new T.ExtrudeGeometry(cut, { depth: thick, bevelEnabled: true, bevelThickness: .03, bevelSize: .03, bevelSegments: 1 }).translate(0, 0, -thick / 2).rotateY(-Math.PI / 2);
+}
+
+// What makes it a shark: the fin on its back, the tail like a half moon, a pointed nose and a row of teeth.
+// The tail bends to the side, or from the front nobody would see it.
+const sharkCoats = { blue: ['#83b4d8', '#f7f3ea', '#5a8bb5'], grey: ['#8d929c', '#f4f0ea', '#6b707b'], pink: ['#eba3ae', '#fff3ee', '#cc7d8b'] };
+export function shark(slot, asleep, plans = '', style = {}) {
+  const [skin, pale, dark] = sharkCoats[style.coat ?? 'blue'], side = slot ? 1 : -1;
+  const { eyes, finish } = company('shark', slot, (part, body) => {
+    const low = asleep ? .1 : 0;
+    part(ball(.6, .5 - low, .72), skin, [0, .52 - low, -.12], 'body');
+    part(ball(.5, .4 - low, .6), pale, [0, .36 - low / 2, .1], 'belly');
+    const back = part(fin([[.3, 0], [-.3, 0], [-.42, .56], [-.3, .6]], .1), dark, [0, .94 - low * 2, -.16], 'fin', body);
+    back.rotation.x = -.1;
+    const fins = [];
+    for (const s of [-1, 1]) {
+      const shoulder = group(body, [s * (asleep ? .4 : .5), .34 - low, asleep ? .24 : .12]);
+      fins.push([shoulder, s]);
+      const flap = part(ball(.33, .07, .2), dark, [s * .1, -.08, .1], 'side' + s, shoulder);
+      flap.rotation.set(0, s * (asleep ? -1.1 : -.75), s * -.4);
+    }
+    const tail = group(body, [side * .2, .42 - low, -.5]), end = group(tail, [side * .62, .12, -.02], side * .95);
+    part(new T.TubeGeometry(new T.CatmullRomCurve3([[-.2, .04, .1], [.2, 0, 0], [.62, .12, -.02]].map(([x, y, z]) => new T.Vector3(side * x, y, z))), 6, .2, 7), skin, null, 'tail', tail);
+    part(fin([[.14, .06], [-.12, -.3], [-.34, -.36], [-.14, .08], [-.38, .58], [-.14, .5]], .1), dark, [0, .06, 0], 'fluke', end);
+    const head = group(body, asleep ? [0, .5, .5] : [0, .78, .42]), face = group(head);
+    face.rotation.x = -.16;
+    part(ball(.58, .46, .5), skin, [0, 0, 0], 'head', face);
+    part(ball(.36, .24, .34), skin, [0, .06, .36], 'head', face);
+    part(ball(.5, .3, .42), pale, [0, -.2, .12], 'jaw', face);
+    // a wide grin with teeth; asleep it is only a line
+    const grin = group(face, [0, asleep ? -.13 : -.105, .5]); // opens downwards in a yawn
+    part(new T.BoxGeometry(.6, asleep ? .06 : .17, .06), '#7c2f35', [0, asleep ? -.03 : -.085, 0], '', grin, { id: 'detail' });
+    if (!asleep) for (const x of [-.225, -.075, .075, .225]) part(new T.ConeGeometry(.08, .13, 4).rotateX(Math.PI), '#ffffff', [x, -.16, .55], '', face, { id: 'detail' });
+    for (const s of [-1, 1]) for (const z of [-.02, -.18]) part(new T.BoxGeometry(.05, .24, .06), dark, [s * .56, -.02, z], '', face, { id: 'detail' }); // gills
+    const extra = ({ act, into, happy, yawn, moving }) => {
+      if (act === 'wag') moving();
+      grin.scale.y = 1 + yawn;
+      // swishes its tail, never backwards into the seat; its fins paddle when it is petted
+      const beat = Math.floor(into * 5) % 2;
+      tail.rotation.y = act === 'wag' && into < 1.4 || happy ? -side * beat * (asleep ? .2 : .5) : 0;
+      for (const [shoulder, s] of fins) shoulder.rotation.z = happy && !asleep && into < 1.6 ? s * beat * .5 : 0;
+    };
+    return { extra, head, face, top: [0, .45, -.02], blanket: [.42, -.2], neck: asleep ? { at: [0, .4, .2], round: .56, tilt: .4 } : { at: [0, .56, .2], round: .56, tilt: .4 } };
+  }, asleep, plans, style);
+  eyes(.4, .12, .37, [.15, .17]);
+  return finish();
+}
+
+// What makes it a duck: the broad flat bill, a round head on a boat of a body and a tail that points up.
+const duckCoats = { yellow: ['#f8d95a', '#f0c23c', '#ef8a3a'], white: ['#fbf8f0', '#e6ddd0', '#f0a040'], mallard: ['#b9a48c', '#8a6f58', '#e8b23e'] };
+export function duck(slot, asleep, plans = '', style = {}) {
+  const coat = style.coat ?? 'yellow', [down, wing, bill] = duckCoats[coat], crown = coat === 'mallard' ? '#3f7a5c' : down;
+  const { eyes, finish } = company('duck', slot, (part, body) => {
+    part(ball(.6, .46, .7), down, [0, .46, -.1], 'body');
+    part(ball(.48, .46, .4), coat === 'mallard' ? '#7a4a38' : down, [0, .54, .28], coat === 'mallard' ? 'breast' : 'body');
+    const tail = group(body, [0, .72, -.62]);
+    part(new T.ConeGeometry(.2, .42, 5).scale(1.2, 1, .7), wing, [0, .12, -.06], 'tail', tail).rotation.x = -.5;
+    const wings = [];
+    for (const s of [-1, 1]) {
+      const shoulder = group(body, [s * .52, .7, .1]);
+      wings.push([shoulder, s]);
+      if (plans !== 'sleep') part(ball(.13, .28, .44), wing, [s * .06, -.16, -.22], 'wing' + s, shoulder).rotation.x = .25;
+      part(ball(.2, .07, .24), bill, [s * .24, .07, .6], 'paw' + s);
+    }
+    const head = group(body, asleep ? [0, .86, .36] : [0, 1.3, .24]), face = group(head);
+    face.rotation.x = -.14;
+    if (!asleep) part(ball(.32, .4, .32), crown, [0, -.36, -.02], 'head', head);
+    if (coat === 'mallard' && !asleep) part(new T.CylinderGeometry(.36, .4, .1, 10), '#fbf8f0', [0, -.42, 0], 'ring', head);
+    part(ball(.5, .47, .47), crown, [0, 0, 0], 'head', face);
+    part(ball(.27, .08, .26), bill, [0, -.08, .56], 'bill', face);
+    const jaw = group(face, [0, -.12, .42]); // the lower half of the bill, only seen in a yawn
+    part(ball(.2, .05, .2), '#c8604a', [0, 0, .16], 'jaw', jaw);
+    const extra = ({ act, into, happy, yawn, moving }) => {
+      jaw.visible = yawn > .15;
+      jaw.rotation.x = .75 * yawn;
+      if (act === 'flap' || act === 'wag') moving();
+      const up = asleep ? 0 : act === 'flap' && into < 1.2 || happy && into < 1.2 ? (Math.floor(into * 8) % 2 ? .35 : 1.1) : 0;
+      for (const [shoulder, s] of wings) shoulder.rotation.z = s * up;
+      // wiggles its tail, a little even in its sleep
+      tail.rotation.z = act === 'wag' && into < 1.4 || happy ? (Math.floor(into * 8) % 2 ? 1 : -1) * (asleep ? .15 : .4) : 0;
+      tail.position.x = -tail.rotation.z * .25;
+    };
+    part(ball(.2, .12, .14), bill, [0, -.04, .45], 'bill', face);
+    return { extra, head, face, top: [0, .43, 0], blanket: [.42, -.2], neck: asleep ? { at: [0, .5, .3], round: .52, tilt: .4 } : { at: [0, .92, .2], round: .42 } };
+  }, asleep, plans, style);
+  eyes(.25, .08, .42);
+  return finish();
+}
+
+export const animals = { cat, capybara, shiba, rabbit, penguin, shark, duck };

@@ -1,13 +1,15 @@
 // What the animal that keeps you company can be, and how it is dressed. Used by the page and the server.
 // The first of each list is the usual one. A pet: { animal, styles }, where styles keeps what each
 // animal had on: { cat: { coat, load, wear } }. room/animals.js draws them.
-export const animals = ['cat', 'capybara', 'shiba', 'rabbit', 'penguin'];
+export const animals = ['cat', 'capybara', 'shiba', 'rabbit', 'penguin', 'shark', 'duck'];
 export const coats = {
   cat: ['grey', 'orange', 'black', 'white', 'calico', 'brown'],
   capybara: ['brown', 'cream', 'cocoa', 'pink'],
   shiba: ['red', 'black', 'cream'],
   rabbit: ['brown', 'white', 'grey'],
   penguin: ['navy', 'baby'],
+  shark: ['blue', 'grey', 'pink'],
+  duck: ['yellow', 'white', 'mallard'],
 };
 // The cat carries things on its back, the others on their head.
 const onHead = ['yuzu', 'duck', 'berry', 'towel', 'sprout'];
@@ -15,6 +17,7 @@ export const loads = {
   cat: ['toast', 'onigiri', 'pudding', 'salmon', 'cake', 'none'],
   capybara: [...onHead, 'none'],
   shiba: ['none', ...onHead], rabbit: ['none', ...onHead], penguin: ['none', ...onHead],
+  shark: ['none', ...onHead], duck: ['none', ...onHead],
 };
 export const wears = ['beret', 'straw', 'party', 'crown', 'flower', 'bow', 'scarf'];
 // Things of which only one can be worn at a time are in one group. The people in looks.js use these too.
