@@ -6,13 +6,13 @@ import { hold } from './motion.js';
 
 const TURN = Math.PI * 2, PIXEL = 1 / 12.4; // breathing moves by whole pixels, so nothing shimmers
 const EVERY = 18, START = 6; // one thing every 18 seconds, 6 seconds in
-const SECONDS = { look: 4.6, ear: .6, yawn: 2.8, stretch: 4.4, chew: 6.4, flap: 1.4, happy: 2.6 };
+const SECONDS = { look: 4.6, ear: .6, yawn: 2.8, stretch: 4.4, chew: 6.4, flap: 1.4, wag: 1.6, happy: 2.6 };
 export const petActs = {
   cat: ['look', 'ear', 'yawn', 'look', 'ear', 'stretch'],
   capybara: ['look', 'chew', 'ear', 'yawn', 'chew', 'ear'],
   shiba: ['look', 'ear', 'yawn'], rabbit: ['look', 'ear', 'yawn'],
   penguin: ['look', 'flap', 'yawn'], // no ears to flick
-  shark: ['look', 'yawn'], duck: ['look', 'yawn'],
+  shark: ['look', 'yawn'], duck: ['look', 'flap', 'wag', 'yawn', 'wag'],
 };
 
 // at(s, few) gives [name, seconds into it], or ['', 0] while nothing happens.
