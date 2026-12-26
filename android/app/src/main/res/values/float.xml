@@ -58,4 +58,10 @@
   <string name="group_work">Tasks</string>
   <string name="group_daily">Daily</string>
   <string name="group_fun">Fun</string>
+  <string name="float_begin">Start focus</string>
+  <string name="float_stop">End focus</string>
+  <string name="float_undo">Undo</string>
+  <string name="float_new">New</string>
+  <string name="group_recent">Recent</string>
+  <string name="group_own">Mine</string>
 </resources>
