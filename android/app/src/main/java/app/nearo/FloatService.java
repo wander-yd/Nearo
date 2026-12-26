@@ -85,6 +85,7 @@ public class FloatService extends Service {
   private FloatPicture sheet;
   private FloatWeather weather;
   private Home home;
+  private boolean sky; // the weather shows; the choice in Nearo stays as it is
   private boolean always, covered; // always: over every app; covered: another app is open and it stays on the home screen
   private FloatPage live, painter; // painter draws the next picture for power saving
   private boolean liveDrawn, renewing;
@@ -162,6 +163,7 @@ public class FloatService extends Service {
     sits = prefs.getBoolean("sits", true);
     y = prefs.getInt("y", 0);
     always = prefs.getBoolean("always", true);
+    sky = prefs.getBoolean("sky", true);
     home = new Home(this);
     inside = prefs.getBoolean("inside", false);
     saver = prefs.getBoolean("saver", true);
@@ -260,6 +262,14 @@ public class FloatService extends Service {
     bubbles();
   }
 
+  boolean sky() { return sky; }
+
+  void setSky(boolean next) {
+    sky = next;
+    prefs.edit().putBoolean("sky", sky).apply();
+    showScene();
+  }
+
   /** Over every app, or only on the home screen. */
   boolean always() { return always || !Home.mayAsk(this); }
 
@@ -303,7 +313,7 @@ public class FloatService extends Service {
   /** The cabin has a window for it. */
   private void weather() {
     boolean window = look.equals("cabin");
-    weather.show(window ? "clear" : link.weather(), !asleep && !covered);
+    weather.show(window || !sky ? "clear" : link.weather(), !asleep && !covered);
     weather.fit(roomWidth, roomHeight, foot);
   }
 
@@ -444,7 +454,7 @@ public class FloatService extends Service {
     weather();
     renew();
     if (files.hash() == null) return; // the icon stays until the site has answered
-    String scene = link.scene(time(), look.equals("cabin"));
+    String scene = link.scene(time(), look.equals("cabin") && sky);
     if (saver) { bubbles(); showPicture(scene); return; }
     if (live == null) openLive(scene);
     else if (!scene.equals(shown)) live.say("scene " + scene);

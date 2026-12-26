@@ -95,6 +95,7 @@ class FloatCard extends ScrollView {
 
     LinearLayout where = row();
     choice(where, "📌", R.string.float_always, () -> room.always(), () -> room.setAlways(!room.always()));
+    choice(where, "🌦️", R.string.float_sky, room::sky, () -> room.setSky(!room.sky()));
 
     slider(R.string.float_size, FloatService.SMALLEST, FloatService.LARGEST, room.size, room::setSize);
     slider(R.string.float_opacity, 20, 100, room.opacity, room::setOpacity);
