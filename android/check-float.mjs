@@ -50,19 +50,19 @@ const wrap = document.getElementById('room'), canvas = wrap.querySelector('canva
 const [w, h] = look === 'duo' ? [146, 136] : [232, 226], colours = { focus: '#4a6fa5', phone: '#8a5fb0', break: '#5c9c62', here: '#e0a850', eat: '#d9534f', sleep: '#334', pet: '#ddd' };
 const draw = (scene, x, y, n) => {
   ink.fillStyle = scene.time === 'day' ? '#cfa77a' : '#6b4c35'; ink.fillRect(x + 20, y + 60, w - 40, h - 70);
-  scene.seats.forEach((who, i) => { ink.fillStyle = who.pet ? colours.pet : colours[who.state === 'idle' ? who.kind : who.state] ?? '#0ff'; ink.fillRect(x + (i ? w - 90 : 50), y + 50, 40, h - 90); ink.fillStyle = '#fff'; ink.fillText(String(n), x + (i ? w - 80 : 60), y + 80); });
+  scene.seats.forEach((who, i) => { ink.fillStyle = who.pet ? colours.pet : colours[who.state === 'idle' ? who.kind : who.state] ?? '#0ff'; ink.fillRect(x + (i ? w - 65 : 25), y + 50, 40, h - 90); ink.fillStyle = '#fff'; ink.fillText(String(n), x + (i ? w - 80 : 60), y + 80); });
 };
 tell('size ' + w + ' ' + h);
 if (saver) {
   canvas.width = w * 8; canvas.height = h * 5;
   const heads = [];
-  for (let n = 0; n < 40; n++) { draw(JSON.parse(window.desk.scene), n % 8 * w, Math.floor(n / 8) * h, n); heads.push(70, 45, w - 70, 45); }
+  for (let n = 0; n < 40; n++) { draw(JSON.parse(window.desk.scene), n % 8 * w, Math.floor(n / 8) * h, n); heads.push(45, 45, w - 45, 45); }
   tell('picture ' + key + ' ' + btoa(atob(canvas.toDataURL('image/png').split(',')[1]) + 'heads ' + heads.join(' ')));
 } else {
   canvas.width = w; canvas.height = h; canvas.style.width = '100%';
   draw(JSON.parse(window.desk.scene), 0, 0, 'live');
   wrap.dataset.kind = 'live'; wrap.dataset.drawn = '1';
-  tell('heads 70 45 ' + (w - 70) + ' 45');
+  tell('heads 45 45 ' + (w - 45) + ' 45');
   window.hear = text => { tell('heard ' + text); if (text.startsWith('scene ')) { ink.clearRect(0, 0, w, h); draw(JSON.parse(text.slice(6)), 0, 0, 'live'); } };
 }
 tell('ready');
@@ -73,7 +73,7 @@ const call = async (method, path, token, body) => {
   assert.ok(response.ok, path + ' ' + response.status);
   return response.status === 204 ? null : response.json();
 };
-const account = async letter => (await call('POST', '/api/account', '', { self: letter.repeat(32), rooms: [] })).token;
+const account = async letter => (await call('POST', '/api/account', '', { self: letter.repeat(32), rooms: [], look: { hair: letter === 'a' ? 'buzz' : 'long', shirt: 0 } })).token;
 let page, friend, browser;
 try {
   adb('wait-for-device');
@@ -210,6 +210,84 @@ try {
     say({ react: 'heart' });
     await until('the heart', () => /bubble \d ❤/.test(log()), 10_000);
     shot('4-heart');
+  });
+  await part('pushed into an edge half of them stays, or a tab, and a tap brings them back', async () => {
+    const wide = Number(/(\d+)x\d+\s*$/.exec(shell('wm size'))[1]), before = room(), stands = () => log().match(/stands .*/g)?.at(-1);
+    const push = async (from, to) => { const [x, y] = middle(from); shell(`input swipe ${x} ${y} ${x + to} ${y - 100} 600`); await sleep(1500); };
+    // By the left, the middle or the right of them, to where the finger is this far from the edge.
+    const pull = async (part, to) => { const from = room(), y = middle(from)[1]; shell(`input swipe ${Math.round(from.left + from.width * part)} ${y} ${to} ${y - 100} 600`); await sleep(1500); };
+    const count = () => (log().match(/stands /g) ?? []).length;
+    const seat = icon => log().match(/over their heads: .*/g).at(-1).slice(18).trim().split(' ').indexOf(icon);
+    does('eat');
+    await until('what the other one does', () => seat('🍜') >= 0, 10_000);
+
+    await push(before, wide - before.right + Math.round(before.width * .3));
+    assert.equal(stands(), 'stands half in the edge');
+    const half = room();
+    assert.ok(Math.abs(half.left + half.width / 2 - wide) < 3 && half.shown, JSON.stringify(half));
+    await until('the other one on the side in sight', () => seat('🍜') === 0, 20_000);
+    await sleep(700);
+    shot('9-half');
+    await tap(half.left + Math.round(half.width / 4), middle(half)[1]);
+    assert.deepEqual([room().left, room().top], [before.left, before.top], 'where they were');
+    assert.equal(windows().length, 1, 'and no card');
+
+    for (const part of [.15, .5, .85]) {
+      await pull(part, wide - 5);
+      assert.equal(stands(), 'stands behind a tab', 'held at ' + part);
+      if (part > .8) break;
+      await tap(...middle(windows()[0]));
+      assert.equal(stands(), 'stands free');
+    }
+    assert.ok(windows().length === 2 && !room().shown, JSON.stringify(windows()));
+    const tab = windows()[0];
+    assert.equal(tab.right, wide);
+    shot('9-tab');
+    say({ react: 'wave' });
+    await until('the wave', () => /bubble \d 👋/.test(log().slice(log().lastIndexOf('behind a tab'))), 10_000);
+    shot('9-wave');
+    // The other edge, straight from the tab: a pull inwards from there must not be Android's Back.
+    const front = shell('dumpsys activity activities').match(/topResumedActivity=.*/)?.[0], n = count();
+    shell(`input swipe ${wide - 12} ${middle(tab)[1]} 30 ${middle(tab)[1] - 60} 700`);
+    await until('them to land', () => count() > n, 5000);
+    await sleep(700);
+    assert.equal(shell('dumpsys activity activities').match(/topResumedActivity=.*/)?.[0], front, 'not Back');
+    assert.equal(stands(), 'stands free');
+    assert.equal(windows().length, 1);
+    await pull(.8, Math.round(room().left + before.width * .4));
+    assert.equal(stands(), 'stands half in the edge');
+    assert.ok(Math.abs(room().right - room().width / 2) < 3, JSON.stringify(room()));
+    await until('the other one on that side now', () => seat('🍜') === 1, 20_000);
+    await sleep(700);
+    shot('9-left');
+    await pull(.8, 5);
+    assert.equal(stands(), 'stands behind a tab');
+    assert.equal(windows()[0].left, 0);
+    // Kept while the screen turns and while the phone sleeps.
+    const upright = windows()[0];
+    shell('wm set-ignore-orientation-request true; wm user-rotation lock 1'); // the dialer itself would stay upright
+    try {
+      await sleep(3000);
+      shot('9-turned');
+      assert.ok(windows()[0].shown && windows()[0].left < 100 && windows()[0].bottom <= wide, JSON.stringify(windows()));
+    } finally {
+      shell('wm user-rotation lock 0; wm set-ignore-orientation-request false');
+      await sleep(3000);
+    }
+    assert.equal(windows()[0].top, upright.top, 'back where it was');
+    shell('input keyevent 223');
+    await sleep(3000);
+    shell('input keyevent 224; wm dismiss-keyguard');
+    await until('the tab again', () => windows().length === 2 && windows()[0].shown, 15_000);
+    await until('its connection', () => log().lastIndexOf('connected') > log().lastIndexOf('asleep'), 20_000);
+    await tap(...middle(windows()[0]));
+    assert.equal(windows().length, 1);
+    assert.equal(stands(), 'stands free');
+    const [x, y] = middle(room()), [toX, toY] = middle(before);
+    shell(`input swipe ${x} ${y} ${toX} ${toY} 600`); // for what follows
+    await sleep(1500);
+    assert.ok(Math.abs(room().left - before.left) < 12 && Math.abs(room().top - before.top) < 12, JSON.stringify([before, room()]));
+    does('sleep');
   });
   await part('the card plays and pauses another music app', async () => {
     adb('install', '-r', player);
@@ -425,8 +503,13 @@ try {
     try { await open(); } catch (error) {
       // Just after the screen comes on, this Android sometimes loses track of what is in front: Nearo opens, and the app
       // behind it takes its place again without anyone asking. Then Nearo says that it went off screen.
-      if (!/ Nearo *: Off screen/.test(shell('logcat -d -s Nearo'))) throw error;
+      // Or it accepts that Nearo comes to the front and never carries it out; the home screen gets it out of that.
+      const accepted = /START u0 .*app\.nearo\/\.MainActivity.*BAL_ALLOW/.test(shell('logcat -d -s ActivityTaskManager').slice(-3000));
+      if (!accepted && !/ Nearo *: Off screen/.test(shell('logcat -d -s Nearo'))) throw error;
       console.log('Android sent Nearo back; once more');
+      shell('input keyevent 3');
+      await sleep(1500);
+      await dialer();
       await open();
     }
     await until('no window over it', () => !room()?.shown, 10_000);
