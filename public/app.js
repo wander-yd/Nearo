@@ -1552,11 +1552,11 @@ function showDecor(focusing) {
     }
   }
   for (const button of decorPanel.querySelectorAll('[data-set], .paint')) button.disabled = focusing;
-  const note = focusing ? 'decorFocus' : byId('scene').dataset.kind === 'pictures' ? 'decorStored' : '';
+  const { why, kind, calm } = byId('scene').dataset; // why: short, so a picture of the screen tells what went wrong
+  const note = focusing ? 'decorFocus' : kind === 'pictures' ? 'decorStored' : calm ? 'decorCalm' : '', again = ['decorStored', 'decorCalm'].includes(note);
   decorNote.hidden = !note;
-  const { why } = byId('scene').dataset; // short, so a picture of the screen tells what went wrong
-  if (note) setText(decorNote, t(note) + (note === 'decorStored' && why ? ` (${why})` : ''));
-  byId('decor-3d').hidden = note !== 'decorStored';
+  if (note) setText(decorNote, t(note) + (again && why ? ` (${why})` : ''));
+  byId('decor-3d').hidden = !again;
 }
 byId('decor-3d').addEventListener('click', () => room.again());
 let shownKind = '';
@@ -1696,6 +1696,19 @@ function showAsk(friendHere, friendName) {
   if (askPair.parentNode !== scene) scene.append(askPair);
 }
 
+// The stored pictures know nobody's own clothes or animal. Whoever keeps seeing them is told once, or it looks like someone else's room.
+const PATIENCE = 12_000; // 3D that comes back soon is not worth a word
+let storedSince = 0, toldStored = false;
+function tellStored(now) {
+  const { kind, why } = byId('scene').dataset;
+  if (kind !== 'pictures' || !why) storedSince = 0;
+  else if (!storedSince) storedSince = now;
+  else if (!toldStored && now - storedSince > PATIENCE && !document.hidden && !notice.classList.contains('shown')) {
+    toldStored = true;
+    showNotice('storedLooks', 12_000);
+  }
+}
+
 // In the room a new version waits while you focus or use the mini window.
 let waitingVersion = null;
 onNewVersion = version => { waitingVersion = version; };
@@ -1763,6 +1776,7 @@ function render() {
   together.hidden = !(state === 'focus' && friendHere && friendState !== 'idle'
     && friend.end > now && !friend.up && !turn.up && Math.abs(friend.end - turn.end) < 1000);
   updateWavable(friendHere && friend.online);
+  tellStored(now);
   phase.hidden = !together.hidden;
   const focusing = state === 'focus' || (friendHere && friendState === 'focus');
   showDecor(focusing);
