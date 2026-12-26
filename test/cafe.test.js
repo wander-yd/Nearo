@@ -88,7 +88,7 @@ test('the two see each other, their focus and their waves, and the home shows wh
   assert.deepEqual([first.seat, second.seat], [0, 1]);
   assert.equal(first.name, '小安');
   assert.equal(two.news.me, second.id);
-  assert.equal(atHome.news.cafe.count, 2);
+  await when(() => atHome.news.cafe.count === 2);
 
   const end = Date.now() + 25 * 60_000;
   one.say({ end, up: 0, rest: 300_000, name: '小安', status: 'custom', custom: { emoji: '🎮', words: '秘密' } });
