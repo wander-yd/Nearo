@@ -21,7 +21,7 @@ import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
 import { applyChange, changeOf, cleanTaste } from '/taste.js';
 import { createPhoneMusic } from '/phone-music.js';
-import { cleanAct, cleanCustom, cleanStatus, emojiFor, fromWords, fitsFocus, groups, ownDoes, poseOf, statuses } from '/status.js';
+import { cleanAct, cleanCustom, cleanStatus, cleanWritten, emojiFor, fromWords, fitsFocus, groups, ownDoes, poseOf, statuses } from '/status.js';
 import { setupReadingKey } from '/reading-key.js';
 import { setupBooks } from '/books-panel.js';
 import { setupFriends } from '/friends.js';
@@ -2568,6 +2568,9 @@ function connect() {
       try { localStorage.setItem(statusKey, JSON.stringify(myStatus)); } catch {}
       publish();
       render();
+    } else if (message.type === 'wrote') { // in a floating room of yours
+      const fresh = cleanWritten(message.own).filter(one => !own.some(other => same(one, other)));
+      if (fresh.length) keepOwn([...fresh, ...own]);
     } else if (message.type === 'look') { // chosen on another device, or on this one
       const look = cleanSaved(message.look);
       if (lookSaves || !look || JSON.stringify(look) === JSON.stringify(savedLooks)) return;

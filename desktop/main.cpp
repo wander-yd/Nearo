@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 14 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 15 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -167,7 +167,7 @@ static void place(bool slide) {
     const RECT &work = tabWork = info.rcWork;
     size_t first = mask.find(L'1');
     const int above = rows && first != wstring::npos ? (int)(first / columns) * h / rows : 0;
-    y = std::clamp(tuckY - h / 2, (int)work.top - above, std::max((int)work.top - above, (int)work.bottom - h + emptyBelow(h)));
+    y = std::clamp(tuckY - h / 2, (int)work.top - above, std::max((int)work.top - above, (int)work.bottom - (rows ? h - emptyBelow(h) : h / 2))); // not known yet how much is empty: then where it was
     if (!there || !endsHere(info, tuckSide, { 0, y, 0, y + h })) { tuck = FREE; peeking = false; keep(L"tuck", tuck); } // that screen is gone, or another one is beside it
     else {
       out = tuckSide > 0 ? work.right : work.left - w; // just out of sight
@@ -198,6 +198,7 @@ static void place(bool slide) {
   } else if (gliding && glideTo.x == (away() ? out : x) && glideTo.y == y && was.right - was.left == w) {} // on its way there
   else {
     if (gliding) { KillTimer(window, 4); gliding = false; }
+    glideTo = { x, y };
     SetWindowPos(window, depth(), x, y, w, h, SWP_NOACTIVATE);
   }
   if (controller && !painter) controller->put_Bounds({ 0, 0, w, h });
@@ -820,7 +821,8 @@ static void hearNews(const wstring &text) {
   if (!JsonObject::TryParse(text, all)) return;
   wstring type = textIn(all, L"type");
   if (type == L"sounds") { if (JsonObject handed = partOf(all, L"sounds")) hearHanded(handed); return drawPanel(); }
-  if (type == L"choices") { if (JsonObject handed = partOf(all, L"choices")) { useChoices(handed); keepChoices(); } return; } // the panel shows it the next time it opens
+  if (type == L"choices") { if (JsonObject handed = partOf(all, L"choices")) { useChoices(handed); mergeWritten(); keepChoices(); } return; }
+  if (type == L"fitting") return useFitting(all); // the panel shows it the next time it opens
   if (type == L"react") {
     wstring kind = textIn(all, L"kind");
     if (kind != L"wave" && kind != L"heart" && kind != L"drink") return;

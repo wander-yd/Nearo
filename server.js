@@ -9,7 +9,7 @@ import * as signin from './signin.js';
 import { byHand, cleanBooks, cleanHandBook, isByHand } from './books.js';
 import { createCafes } from './cafe.js';
 import { cleanLook, cleanSaved } from './public/looks.js';
-import { cleanAct, cleanChoices, cleanCustom, cleanStatus } from './public/status.js';
+import { cleanAct, cleanChoices, cleanCustom, cleanStatus, cleanWritten, fitting } from './public/status.js';
 import { cleanShare, songLink } from './public/share.js';
 import { gather, isList } from './public/tunes.js';
 import { applyChange, cleanChange, cleanTaste } from './public/taste.js';
@@ -1052,6 +1052,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
   if (closed && !small) cafes.wentHome(code, account);
   previous?.close(4004, 'Opened in another tab');
   if (saved && !small) send(ws, { type: 'look', look: saved }); // it may have missed a change
+  if (place === 'desk') send(ws, { type: 'fitting', ...fitting }); // for a status written there
   ws.alive = true;
   ws.on('error', () => ws.terminate());
   ws.on('pong', () => { ws.alive = true; });
@@ -1071,7 +1072,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
       for (const other of room.values()) if (other !== person && other.ws) send(other.ws, { type: 'film', film });
       return;
     }
-    if (bytes.length > ('choices' in message ? LONGEST_LIST : LONGEST)) return ws.close(1009);
+    if (bytes.length > ('choices' in message || 'wrote' in message ? LONGEST_LIST : LONGEST)) return ws.close(1009);
     if ('cam' in message) {
       if (!closed || small) return;
       person.cam = ['on', 'away'].includes(message.cam) ? message.cam : null;
@@ -1107,6 +1108,11 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
     // The same way it hands over what the program offers to do. Only to their own computer, and nothing is kept.
     if ('choices' in message) {
       if (place === 'ws' && person.desk) send(person.desk, { type: 'choices', choices: cleanChoices(message.choices) });
+      return;
+    }
+    // And back: what was written there goes into the page's own list. The program says it again until the page has it.
+    if ('wrote' in message) {
+      if (small && person.ws) send(person.ws, { type: 'wrote', own: cleanWritten(message.wrote) });
       return;
     }
     // A song shown to the other one. Only in memory, and gone when the page closes.

@@ -42,6 +42,9 @@ export function cleanChoices(from) {
   return { now: list(from?.now, 8).filter(kind => Object.hasOwn(statuses, kind ?? '')), focus: list(from?.focus, 8).map(one => cleanAct(one ?? {})), next: cleanAct(from?.next ?? {}), own: own.map(one => ({ ...one, does: ownDoes(one.emoji) })) };
 }
 
+// What was written in a floating room and goes into the page's list.
+export const cleanWritten = list => (Array.isArray(list) ? list.slice(0, 15).map(one => cleanCustom(one)).filter(Boolean) : []);
+
 // What someone is seen doing for a status they wrote, by its emoji. The others just sit, or write during a focus.
 const same = Object.fromEntries(Object.entries(statuses).filter(([kind]) => fitsFocus(kind)).map(([kind, emoji]) => [emoji, kind]));
 const does = { ...same, '📖': 'read', '✏️': 'write', '📝': 'write', '🍵': 'drink', '🧋': 'drink', '🏋️': 'gym', '🏃': 'walk', '👟': 'walk', '🌱': 'water', '🎵': 'music' };
@@ -82,6 +85,8 @@ const meanings = [
   ['🎨', /\b(draw\w*|paint\w*|art)\b|画|畫/i],
   ['💤', /\b(nap\w*|sleep\w*)\b|睡|休息/i],
 ];
+// The same rules for the floating rooms, which can't run this file.
+export const fitting = { does, meanings: meanings.map(([emoji, meaning]) => [emoji, meaning.source]) };
 const unlettered = words => { const all = graphemes(words.trim()); return all.length > 0 && all.every(one => isEmoji(one) || !one.trim()) ? all.filter(isEmoji) : null; };
 // Words that are only emoji: the first one is the status, the others stay as its words.
 export function fromWords(words, emoji) {

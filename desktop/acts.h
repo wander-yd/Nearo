@@ -19,7 +19,7 @@ static const std::vector<Act> groupActs[] = {
 };
 static std::vector<Act> recentNow = plainActs({ L"here", L"rest", L"laptop", L"eat", L"phone", L"read", L"game", L"out" });
 static std::vector<Act> recentFocus = plainActs({ L"write", L"code", L"read", L"laptop", L"draw", L"music", L"gym", L"yoga" });
-static std::vector<Act> ownActs;
+static std::vector<Act> ownActs, unsaid; // unsaid: those written here that Nearo's page doesn't have yet, see write.h
 static Act nextAct; // for the next focus; no kind: as in the last one
 static bool fitsFocus(const wstring &kind) { return kind != L"here" && kind != L"rest" && kind != L"phone" && kind != L"sleep" && kind != L"out"; }
 
@@ -41,7 +41,11 @@ static void useChoices(const JsonObject &from) {
     if (from.HasKey(name) && from.Lookup(name).ValueType() == JsonValueType::Array) for (auto one : from.GetNamedArray(name)) use(one);
   };
   std::vector<Act> own, now, focus;
-  each(L"own", [&](auto &one) { if (one.ValueType() == JsonValueType::Object) own.push_back({ L"custom", textIn(one.GetObject(), L"emoji"), textIn(one.GetObject(), L"words"), textIn(one.GetObject(), L"does") }); });
+  auto written = [&](const wchar_t *name, std::vector<Act> &into) {
+    each(name, [&](auto &one) { if (one.ValueType() == JsonValueType::Object) into.push_back({ L"custom", textIn(one.GetObject(), L"emoji"), textIn(one.GetObject(), L"words"), textIn(one.GetObject(), L"does") }); });
+  };
+  written(L"own", own);
+  written(L"unsaid", unsaid); // only in our own file
   ownActs = own;
   each(L"now", [&](auto &one) { if (one.ValueType() == JsonValueType::String && *statusNamed(wstring(one.GetString())).kind) now.push_back(plainAct(wstring(one.GetString()))); });
   each(L"focus", [&](auto &one) { if (one.ValueType() == JsonValueType::Object) if (Act act = actFrom(one.GetObject()); !act.kind.empty()) focus.push_back(act); });
@@ -50,11 +54,12 @@ static void useChoices(const JsonObject &from) {
   if (JsonObject next = partOf(from, L"next")) nextAct = actFrom(next);
 }
 static void keepChoices() {
-  wstring now, focus, own;
+  wstring now, focus, own, still;
   for (auto &one : recentNow) now += (now.empty() ? L"" : L",") + inQuotes(one.kind);
   for (auto &one : recentFocus) focus += (focus.empty() ? L"" : L",") + actText(one);
   for (auto &one : ownActs) own += (own.empty() ? L"" : L",") + ownText(one);
-  writeFile(choicesFile(), utf8(L"{\"now\":[" + now + L"],\"focus\":[" + focus + L"],\"own\":[" + own + L"]" + (nextAct.kind.empty() ? L"" : L",\"next\":" + actText(nextAct)) + L"}"));
+  for (auto &one : unsaid) still += (still.empty() ? L"" : L",") + ownText(one);
+  writeFile(choicesFile(), utf8(L"{\"now\":[" + now + L"],\"focus\":[" + focus + L"],\"own\":[" + own + L"],\"unsaid\":[" + still + L"]" + (nextAct.kind.empty() ? L"" : L",\"next\":" + actText(nextAct)) + L"}"));
 }
 static void readChoices() {
   JsonObject all = nullptr;
