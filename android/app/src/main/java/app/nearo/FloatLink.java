@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import java.io.IOException;
+import java.util.Calendar;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import okhttp3.OkHttpClient;
@@ -33,7 +34,7 @@ class FloatLink {
 
   /** Someone, as the server tells it. */
   static class Person {
-    long end, up, rest = 5 * 60_000;
+    long end, up, rest = 5 * 60_000, from; // as in public/turns.js
     String status = "here", emoji = "", words = "", name = "", act = "write"; // act: what they do during a focus
     JSONObject look, pet, own; // own: their own words for that, { emoji, words }
     boolean away, online, later;
@@ -42,6 +43,7 @@ class FloatLink {
       end = from.optLong("end");
       up = from.optLong("up");
       rest = from.optLong("rest", 5 * 60_000);
+      this.from = from.optLong("from");
       status = from.optString("status", "here");
       JSONObject custom = from.optJSONObject("custom");
       emoji = custom == null ? "" : custom.optString("emoji");
@@ -239,19 +241,79 @@ class FloatLink {
   private static JSONObject write(Person who) throws JSONException {
     return turn(who).put("status", who.status).put("custom", custom(who)).put("name", who.name).put("look", who.look).put("pet", who.pet);
   }
-  private static JSONObject turn(Person who) throws JSONException { return new JSONObject().put("end", who.end).put("up", who.up).put("rest", who.rest).put("act", who.act).put("own", who.own == null ? JSONObject.NULL : who.own); }
+  private static JSONObject turn(Person who) throws JSONException { return new JSONObject().put("end", who.end).put("up", who.up).put("rest", who.rest).put("from", who.from).put("act", who.act).put("own", who.own == null ? JSONObject.NULL : who.own); }
   private static Object custom(Person who) throws JSONException {
     return who.emoji.isEmpty() ? JSONObject.NULL : new JSONObject().put("emoji", who.emoji).put("words", who.words);
   }
 
   // ---- what goes to Nearo
   /** What this person does; during a focus, what they do meanwhile. */
-  void choose(String status) {
+  void choose(FloatActs.One one) {
     String state = me.state(System.currentTimeMillis());
-    if (state.equals("break")) me.end = 0; // picking a status ends the break
-    if (state.equals("focus")) { me.act = status; me.own = null; } else me.status = status;
+    if (state.equals("focus")) { me.act = one.act(); me.own = one.own(); }
+    else {
+      if (state.equals("break")) me.end = 0; // picking a status ends the break
+      me.status = one.act();
+      if (one.own() != null) { me.emoji = one.own().optString("emoji"); me.words = one.own().optString("words"); }
+    }
+    say();
+  }
+
+  private void say() {
     sendMine();
     owner.changed();
+  }
+
+  // Starting and stopping, as public/turns.js and app.js do.
+  private static final long MINUTE = 60_000, LONGEST = 240 * MINUTE;
+  private long[] stopped; // the turn that was just stopped, and when
+  /** no minutes: it counts up. */
+  void begin(int minutes, int rest, boolean onHour, FloatActs.One meanwhile) {
+    long now = System.currentTimeMillis();
+    me.up = minutes == 0 ? now : 0;
+    me.end = minutes == 0 ? now + LONGEST : stopAt(minutes, rest, onHour, now);
+    me.from = minutes == 0 ? 0 : me.end - minutes * MINUTE;
+    me.rest = (minutes == 0 ? 5 : rest) * MINUTE;
+    me.act = meanwhile.act();
+    me.own = meanwhile.own();
+    stopped = null;
+    say();
+  }
+
+  /** With the hour, it stops at the next break that is at least ten minutes away. */
+  private static long stopAt(int minutes, int rest, boolean onHour, long now) {
+    if (!onHour || 60 % (minutes + rest) != 0) return now + minutes * MINUTE;
+    Calendar hour = Calendar.getInstance();
+    hour.setTimeInMillis(now);
+    hour.set(Calendar.MINUTE, 0);
+    hour.set(Calendar.SECOND, 0);
+    hour.set(Calendar.MILLISECOND, 0);
+    long stop = hour.getTimeInMillis() + minutes * MINUTE;
+    while (stop - now < 10 * MINUTE) stop += (minutes + rest) * MINUTE;
+    return stop;
+  }
+
+  /** Counting up ends with a break. Anything else is a stop, which a slip can undo for a few seconds. */
+  void stop() {
+    long now = System.currentTimeMillis(), length = now - me.up;
+    if (me.up > 0 && length >= MINUTE) {
+      me.end = now;
+      me.rest = (length <= 25 * MINUTE ? 5 : length <= 50 * MINUTE ? 8 : 10) * MINUTE;
+    } else {
+      stopped = new long[] { me.end, me.up, me.rest, me.from, now };
+      me.end = 0;
+    }
+    me.up = me.from = 0;
+    say();
+  }
+
+  boolean canUndo() { return stopped != null && System.currentTimeMillis() - stopped[4] < 8000 && me.end == 0; }
+
+  void undo() {
+    if (!canUndo()) return;
+    me.end = stopped[0]; me.up = stopped[1]; me.rest = stopped[2]; me.from = stopped[3];
+    stopped = null;
+    say();
   }
 
   private void sendMine() {

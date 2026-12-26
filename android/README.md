@@ -10,4 +10,4 @@ To release a new version:
 
 Phones install it the next time Nearo is off screen with no focus running. Once merged, the "App release" workflow also puts the APK on the repo's Releases page.
 
-The room over other apps is off until it is switched on in Nearo's settings. It runs in its own process: `Floating.java` is the switch, `FloatService.java` the window, `FloatLink.java` its line to Nearo and `FloatRoom.java` the room's page, which it shares with the desktop program (`../desktop/page`). The emulator cannot draw 3D, so `check-float.mjs` gives it a plain page instead.
+The room over other apps is off until it is switched on in Nearo's settings. It runs in its own process: `Floating.java` is the switch, `FloatService.java` the window, `FloatLink.java` its line to Nearo and `FloatRoom.java` the room's page, which it shares with the desktop program (`../desktop/page`). `FloatCard.java` is the card that a tap opens; what it offers, with pictures of yourself, comes from the page each time Nearo is open (`FloatActs.java`, `handCard` in `../public/app.js`). The emulator cannot draw 3D, so `check-float.mjs` gives it a plain page instead.

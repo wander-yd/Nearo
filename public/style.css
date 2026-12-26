@@ -283,7 +283,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .keys button { flex: none; }
 .keys li > span { flex: 1; min-width: 0; }
 #friends-barred h3 { margin: 18px 0 0; font-size: .9rem; color: #c9b8a7; }
-#signin-other:not([hidden]) { display: block; padding: 12px 0; color: #f5e8d5; }
+#signin-other:not([hidden]) { display: block; min-height: 44px; padding: 12px 0; color: #f5e8d5; }
 .field { display: grid; grid-template-columns: 6em 1fr; align-items: center; gap: 8px; margin-top: 10px; }
 .field span { font-size: .95rem; color: #c9b8a7; }
 .field + .grid { margin-top: 12px; }

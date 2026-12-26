@@ -26,7 +26,7 @@ after(async () => {
 });
 
 test('the Android card offers the same things under the same tabs', () => {
-  const card = readFileSync(new URL('../android/app/src/main/java/app/nearo/FloatCard.java', import.meta.url), 'utf8');
+  const card = readFileSync(new URL('../android/app/src/main/java/app/nearo/FloatActs.java', import.meta.url), 'utf8');
   const list = card.slice(card.indexOf('KINDS = {'), card.indexOf('  };', card.indexOf('KINDS = {'))).split(/^    \{/m).slice(1);
   assert.deepEqual(list.map(tab => Object.fromEntries([...tab.matchAll(/new Kind\("(\w+)", "([^"]+)"/g)].map(([, kind, icon]) => [kind, icon]))), Object.values(groups));
   const stops = /STOPS = Set\.of\(([^)]*)\)/.exec(card)[1].match(/\w+/g);

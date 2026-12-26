@@ -393,13 +393,33 @@ public class FloatService extends Service {
   /** A second tap within a few seconds does nothing, as on the site. */
   void react(String kind) { link.react(kind); }
 
-  void openNearo() {
+  void openNearo() { openNearo(false); }
+
+  /** write: where they can write a status of their own. */
+  void openNearo(boolean write) {
     closeCard();
     opened = SystemClock.elapsedRealtime();
-    comeForward();
+    startActivity(nearo().putExtra(Floating.WRITE, write));
   }
 
-  private void comeForward() { startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+  private void comeForward() { startActivity(nearo()); }
+  private Intent nearo() { return new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); }
+
+  // ---- a focus. The page may be asleep, so the phone is told from here when to ring.
+  void startFocus(FloatActs acts) {
+    link.begin(acts.minutes, acts.rest, acts.onHour, acts.meanwhile);
+    TimerEnd.schedule(this, link.me.end);
+  }
+
+  void stopFocus() {
+    link.stop();
+    TimerEnd.cancel(this);
+  }
+
+  void undoStop() {
+    link.undo();
+    if (link.me.end > System.currentTimeMillis()) TimerEnd.schedule(this, link.me.end);
+  }
 
   // ---- what is shown
   private class People implements FloatLink.Owner {

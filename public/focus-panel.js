@@ -110,6 +110,7 @@ export function mountFocusPanel(root, { t, time, begin, join, resized }) {
       } else if (!root.hidden) tick();
     },
     draw,
+    chosen: () => [list()[pick], onHour],
     // The rhythm for the next round, or null when it should not start by itself.
     again: () => (next && list()[pick][0] ? [list()[pick], onHour] : null),
   };
