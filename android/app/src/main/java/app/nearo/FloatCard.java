@@ -122,7 +122,7 @@ class FloatCard extends ScrollView {
       name.setText(link.mate.name.isEmpty() ? "…" : link.mate.name);
       does.setText(link.mateHere ? told(context, link.mate) : context.getString(R.string.float_gone));
       mine.setVisibility(busy() ? VISIBLE : GONE);
-      mine.setText(me.name + "  " + icon(me) + (me.up > 0 ? "" : "  → " + DateFormat.getTimeFormat(context).format(new Date(me.end))));
+      mine.setText((me.name.isEmpty() ? "" : me.name + "  ") + icon(me) + (me.up > 0 ? "" : "  → " + DateFormat.getTimeFormat(context).format(new Date(me.end))));
       for (View button : greetings) { button.setEnabled(link.mateHere && link.connected); button.setAlpha(button.isEnabled() ? 1 : .4f); }
     });
   }

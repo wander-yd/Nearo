@@ -99,6 +99,7 @@ test('the floating card gets what only this page knows, and can ask for a place 
   });
   await page.goto(server.url + roomPath());
   await roomReady(page);
+  await openPanel(page, 'settings'); // where it is switched on: that must not keep the pictures back
   await until(page, 'the pictures', () => told.some(text => text.startsWith('tiles ')), undefined, 30_000);
   const [card, tiles] = await page.evaluate(() => ['card ', 'tiles '].map(start => told.find(text => text.startsWith(start)).slice(start.length)));
   const { rhythm, onHour, act, now, focus, own } = JSON.parse(card);

@@ -3004,7 +3004,7 @@ function handTiles() {
 }
 if (hasCard) {
   const renew = () => {
-    if (document.hidden || !floating || (openSheet && openSheet.id !== 'menu-panel')) return; // other panels may draw pictures of their own
+    if (document.hidden || !floating || ['look-panel', 'books-panel'].includes(openSheet?.id)) return; // these draw pictures of their own
     handCard();
     let last = null;
     try { last = localStorage.getItem(cardTilesKey); } catch {}

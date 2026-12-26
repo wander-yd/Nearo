@@ -300,6 +300,7 @@ try {
     await until('the form', () => page.run(`!document.getElementById('own-form').hidden && !document.getElementById('status-panel').hidden`), 15_000);
     await page.run(`document.getElementById('own-words').value = 'Tea with Bea'; document.getElementById('own-words').dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('own-form').requestSubmit()`);
     await sleep(1000);
+    await page.run(`document.querySelector('.sheet:not([hidden]) [data-close]').click()`); // or the next tap in Nearo would only close it
     await dialer();
     await until('it for the other one', () => presence().friend?.custom?.words === 'Tea with Bea', 15_000);
     await sleep(1500);
