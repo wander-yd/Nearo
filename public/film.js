@@ -20,7 +20,7 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
   let told = ''; // what the server last heard
   // In the Android app the camera goes on behind other apps while the floating room is there (Film.java says so).
   const app = window.nearoFilm ?? null;
-  let stays = true, saidApp = 'off', busy = 0; // busy: a camera is being opened
+  let stays = true, saidApp = 'off', rested = false; // rested: the camera was let go of, and opens again with Nearo
   if (app) {
     app.onmessage = ({ data }) => {
       if (data === 'stop') stop(); else stays = data === 'stay';
@@ -39,8 +39,8 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
   async function open() {
     const mine = ++opening;
     problem.hidden = true;
+    rested = false;
     let next = null;
-    busy++;
     try {
       next = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 24 }, facingMode: facing } });
     } catch (error) {
@@ -49,7 +49,7 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
       problem.textContent = t({ NotAllowedError: app ? 'filmBlockedApp' : 'filmBlocked', NotFoundError: 'filmNone' }[error.name] ?? 'filmBusy');
       problem.hidden = false;
       return changed();
-    } finally { busy--; }
+    }
     if (mine !== opening) return void next.getTracks().forEach(track => track.stop());
     stream = next;
     const [track] = stream.getVideoTracks();
@@ -74,7 +74,7 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
   }
   function stop() {
     opening++;
-    live = false;
+    live = rested = false;
     release();
   }
 
@@ -158,8 +158,8 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
     if (track) track.enabled = !away;
     if (app) { // Android leaves the camera on until the page lets go of it
       if (saidApp !== (live ? 'on' : 'off')) app.postMessage(saidApp = live ? 'on' : 'off');
-      if (away && stream) release();
-      else if (!away && !stream && !busy && (live || looking) && problem.hidden) open();
+      if (away && stream) { release(); rested = true; }
+      else if (!away && rested) open();
     }
 
     const want = live && !away ? friend()?.watch : null;

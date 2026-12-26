@@ -30,7 +30,7 @@ function find(name, more = '') {
 }
 // Presses a button on the card, found by its name as a screen reader would.
 const press = name => tap(...middle(find(name)));
-const openCard = async () => { if (windows().length === 1) await tap(...middle(room())); assert.equal(windows().length, 2, 'the card is open'); };
+const openCard = async () => { for (let n = 0; n < 2 && windows().length === 1; n++) await tap(...middle(room())); /* a tap can get lost while Android is still moving windows */ assert.equal(windows().length, 2, 'the card is open'); };
 const closeCard = async () => { if (windows().length > 1) await tap(20, 300); assert.equal(windows().length, 1); };
 const dialer = async () => { // not Settings: Android hides floating windows there
   shell('am start -W -a android.intent.action.DIAL');
@@ -476,7 +476,9 @@ try {
     await sleep(500);
     await page.run(`document.getElementById('cam-go').click()`);
     await until('the end', () => !service(), 10_000);
-    await dialer(); // opening Nearo has brought the room back
+    shell('am start -W -a android.intent.action.DIAL');
+    await shade('The room is put away');
+    await until('the room', () => room()?.shown, 10_000);
     console.log(film());
   });
   await part('comes back after an update of the app', async () => {

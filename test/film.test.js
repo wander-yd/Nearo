@@ -250,6 +250,18 @@ test('from version 11 on the app shows its own, behind other apps only while it 
   await theirs.waitForSelector('#their', { state: 'hidden' });
   assert.ok(await off());
   assert.deepEqual(await mine.evaluate(() => said), ['off', 'on', 'off']);
+
+  // Turned off with its own button it does not open once more.
+  await show(mine);
+  await app('stay');
+  await moving(theirs, 'the picture back');
+  await mine.evaluate(() => { const real = navigator.mediaDevices.getUserMedia; window.opened = 0; navigator.mediaDevices.getUserMedia = function (wish) { opened++; return real.call(this, wish); }; });
+  await mine.click('#cam');
+  await mine.click('#cam-go');
+  await theirs.waitForSelector('#their', { state: 'hidden' });
+  await sleep(500);
+  assert.equal(await mine.evaluate(() => opened), 0);
+  assert.ok(await off());
 });
 
 test('the server hands it only to the other one at home, and only what a camera needs', { skip }, async () => {
