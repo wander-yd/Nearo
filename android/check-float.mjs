@@ -416,6 +416,7 @@ try {
     await press('While using the app');
     await until('your own picture', () => page.run(`document.getElementById('cam-preview').videoWidth > 0`), 20_000);
     assert.equal(service(), false, 'nobody else sees it yet');
+    await until('the button for the other camera', () => page.run(`!document.getElementById('cam-flip').hidden`), 5000);
     shot('8-own');
     await page.tap('#cam-go');
     await until('the service', service, 10_000);
