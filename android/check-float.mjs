@@ -169,6 +169,26 @@ try {
     await tap(...middle(room()));
     assert.equal(windows().length, 1, 'a second tap on the room closes it too');
   });
+  await part('everything on both pages of the card has a name and is large enough for a finger', async () => {
+    const dp = Number(/(\d+)\s*$/.exec(shell('wm density'))[1]) / 160;
+    const measure = () => {
+      find('Settings');
+      const nodes = [...shell('cat /sdcard/ui.xml').matchAll(/<node [^>]*package="app.nearo"[^>]*>/g)].map(([node]) => {
+        const [left, top, right, bottom] = /bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"/.exec(node).slice(1).map(Number);
+        const says = name => new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1];
+        return { name: says('content-desc') || says('text'), presses: says('clickable') === 'true', scrolls: says('scrollable') === 'true', wide: (right - left) / dp, high: (bottom - top) / dp, top, bottom };
+      });
+      const all = nodes.filter(one => one.presses && one.top >= windows()[0].top), cut = nodes.filter(one => one.scrolls).map(one => one.bottom); // the next row only peeps out
+      assert.ok(all.length > 8, JSON.stringify(nodes));
+      return all.filter(one => !one.name || one.wide < 43.5 || (one.high < 43.5 && !cut.includes(one.bottom)));
+    };
+    await openCard();
+    assert.deepEqual(measure(), []);
+    await press('Settings');
+    shot('5-settings');
+    assert.deepEqual(measure(), []);
+    await closeCard();
+  });
   await part('the weather is the one chosen in Nearo', async () => {
     for (const weather of ['rain', 'snow', 'clear']) {
       await page.run(`document.querySelector('.seg [data-weather=${weather}]').click()`);
@@ -178,7 +198,7 @@ try {
       if (weather !== 'snow') continue;
       // Its switch hides it on this phone only.
       await openCard();
-      await press('Size and look');
+      await press('Settings');
       await press('Weather');
       assert.match(settings(), /name="sky" value="false"/);
       shot('3-no-weather');
@@ -420,7 +440,7 @@ try {
   });
   await part('looks, turning, size and opacity', async () => {
     await openCard();
-    await press('Size and look');
+    await press('Settings');
     shot('5-more');
     for (const [name, key] of [['Cabin', 'cabin'], ['Just us', 'duo'], ['No walls', 'floor']]) {
       await press(name);
@@ -438,7 +458,7 @@ try {
     assert.ok(after.alpha > .4 && after.alpha < .9, 'alpha ' + after.alpha);
   });
   await part('the live room takes over from the picture, and back', async () => {
-    await press('Live 3D');
+    await press('Power saving');
     await until('the live room', () => /NearoFloat: drawn/.test(log()), 60_000);
     const news = () => (log().match(/heard scene /g) ?? []).length;
     await until('what happened while it opened', news, 10_000);
@@ -466,12 +486,12 @@ try {
     shell('input keyevent 3');
     await until('the room at home again', () => room()?.shown, 10_000);
     await openCard();
-    await press('Size and look');
+    await press('Settings');
     await press('Always on top');
     await closeCard();
     await dialer();
     await openCard();
-    await press('Size and look');
+    await press('Settings');
   });
   await part('tap through reaches the app behind', async () => {
     await press('Tap through');
@@ -517,8 +537,8 @@ try {
   };
   await part('makes way for Nearo and comes back', visit);
   await part('and as the live room too', async () => {
-    const live = async name => { await openCard(); await press('Size and look'); await press(name); await closeCard(); };
-    await live('Live 3D');
+    const live = async name => { await openCard(); await press('Settings'); await press(name); await closeCard(); };
+    await live('Power saving');
     await sleep(3000);
     await visit();
     await live('Power saving');

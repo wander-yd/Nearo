@@ -2,14 +2,13 @@
   <string name="float_name">浮动小屋</string>
   <string name="float_on">Nearo 正在浮动</string>
   <string name="float_touch">恢复可以点</string>
-  <string name="float_live">即时 3D</string>
   <string name="float_saver">省电</string>
   <string name="float_floor">没有墙</string>
   <string name="float_cabin">整间小屋</string>
   <string name="float_duo">两个人</string>
   <string name="float_size">大小</string>
   <string name="float_opacity">透明度</string>
-  <string name="float_through">点穿</string>
+  <string name="float_through">穿过</string>
   <string name="float_untouched">点通知里的「恢复可以点」就能再碰到</string>
   <string name="float_always">一直在最上面</string>
   <string name="float_allow">在这里允许 Nearo，它才知道你在桌面</string>
@@ -23,7 +22,7 @@
   <string name="float_bring">放回来</string>
   <string name="float_put">收起</string>
   <string name="float_gone">不在</string>
-  <string name="float_looks">大小和样子</string>
+  <string name="float_looks">设置</string>
   <string name="float_back">返回</string>
   <string name="float_music">音乐</string>
   <string name="float_play">播放</string>
@@ -64,4 +63,7 @@
   <string name="group_recent">常用</string>
   <string name="group_own">我的</string>
   <string name="float_sky">天气</string>
+  <!-- the same as float_always and float_saver, short enough to stand below a button -->
+  <string name="float_top">最上面</string>
+  <string name="float_save">省电</string>
 </resources>

@@ -3,7 +3,6 @@
   <string name="float_name">Floating room</string>
   <string name="float_on">Nearo is floating</string>
   <string name="float_touch">Touchable again</string>
-  <string name="float_live">Live 3D</string>
   <string name="float_saver">Power saving</string>
   <string name="float_floor">No walls</string>
   <string name="float_cabin">Cabin</string>
@@ -24,7 +23,7 @@
   <string name="float_bring">Bring back</string>
   <string name="float_put">Put away</string>
   <string name="float_gone">away</string>
-  <string name="float_looks">Size and look</string>
+  <string name="float_looks">Settings</string>
   <string name="float_back">Back</string>
   <string name="float_music">Music</string>
   <string name="float_play">Play</string>
@@ -65,4 +64,7 @@
   <string name="group_recent">Recent</string>
   <string name="group_own">Mine</string>
   <string name="float_sky">Weather</string>
+  <!-- the same as float_always and float_saver, short enough to stand below a button -->
+  <string name="float_top">On top</string>
+  <string name="float_save">Save power</string>
 </resources>

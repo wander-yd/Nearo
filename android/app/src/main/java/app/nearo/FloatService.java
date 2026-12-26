@@ -60,7 +60,7 @@ import java.util.Map;
  * quick settings (FloatTile.java) bring it back. Switched on and off by Floating.java.
  */
 public class FloatService extends Service {
-  static final int SMALLEST = 80, LARGEST = 360; // dp for the whole room's width
+  static final int SMALLEST = 80, LARGEST = 360, USUAL = 220; // dp for the whole room's width
   private static final int NORMAL = 232; // that width in room pixels; the two people alone are less wide
   private static final double STEP = Math.PI / 20;
   static final String SHOW = "show", HIDE = "hide", OFF = "off", AWAY = "away", BACK = "back", WORDS = "words"; // WORDS: in another language now
@@ -172,7 +172,7 @@ public class FloatService extends Service {
     home = new Home(this);
     inside = prefs.getBoolean("inside", false);
     saver = prefs.getBoolean("saver", true);
-    size = prefs.getInt("size", 220);
+    size = prefs.getInt("size", USUAL);
     opacity = prefs.getInt("opacity", 100);
     angle = prefs.getInt("angle-" + look, look.equals("duo") ? 5 : 0);
     windows = createDisplayContext(getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY))

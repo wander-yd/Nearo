@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -78,27 +79,31 @@ class FloatCard extends ScrollView {
     buttons();
 
     into = looks;
-    LinearLayout turns = row();
-    picture(turns, R.drawable.float_back, R.string.float_back, () -> turnPage(false));
-    turner(turns, R.drawable.float_left, R.string.float_left, () -> room.turn(-1));
-    turner(turns, R.drawable.float_right, R.string.float_right, () -> room.turn(1));
-    choice(turns, "👆", R.string.float_through, () -> false, room::tapThrough);
-
-    LinearLayout modes = row();
-    choice(modes, "🧊", R.string.float_live, () -> !room.saver, () -> room.setSaver(false));
-    choice(modes, "🔋", R.string.float_saver, () -> room.saver, () -> room.setSaver(true));
+    LinearLayout top = row();
+    top.setGravity(Gravity.CENTER_VERTICAL);
+    round(top, R.drawable.float_back, R.string.float_back, 0, () -> turnPage(false));
+    TextView title = text(18, TEXT);
+    title.setText(R.string.float_looks);
+    title.setTypeface(null, Typeface.BOLD);
+    title.setPadding(dp(4), 0, 0, 0);
+    top.addView(title, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+    turner(top, R.drawable.float_left, R.string.float_left, () -> room.turn(-1));
+    turner(top, R.drawable.float_right, R.string.float_right, () -> room.turn(1));
 
     LinearLayout shapes = row();
-    look(shapes, room, "🛋️", R.string.float_floor, "floor");
-    look(shapes, room, "🏠", R.string.float_cabin, "cabin");
-    look(shapes, room, "👥", R.string.float_duo, "duo");
+    look(shapes, R.drawable.float_look_floor, R.string.float_floor, "floor");
+    look(shapes, R.drawable.float_look_cabin, R.string.float_cabin, "cabin");
+    look(shapes, R.drawable.float_look_duo, R.string.float_duo, "duo");
 
-    LinearLayout where = row();
-    choice(where, "📌", R.string.float_always, () -> room.always(), () -> room.setAlways(!room.always()));
-    choice(where, "🌦️", R.string.float_sky, room::sky, () -> room.setSky(!room.sky()));
+    slider(R.drawable.float_size, R.string.float_size, FloatService.SMALLEST, FloatService.LARGEST, room.size, FloatService.USUAL, room::setSize);
+    slider(R.drawable.float_opacity, R.string.float_opacity, 20, 100, room.opacity, 100, room::setOpacity);
 
-    slider(R.string.float_size, FloatService.SMALLEST, FloatService.LARGEST, room.size, room::setSize);
-    slider(R.string.float_opacity, 20, 100, room.opacity, room::setOpacity);
+    LinearLayout switches = row();
+    ((LinearLayout.LayoutParams) switches.getLayoutParams()).setMargins(0, dp(10), 0, dp(4));
+    circle(switches, R.drawable.float_saver, R.string.float_save, R.string.float_saver, () -> room.saver, () -> room.setSaver(!room.saver));
+    circle(switches, R.drawable.float_front, R.string.float_top, R.string.float_always, room::always, () -> room.setAlways(!room.always()));
+    circle(switches, R.drawable.float_sky, R.string.float_sky, R.string.float_sky, room::sky, () -> room.setSky(!room.sky()));
+    circle(switches, R.drawable.float_through, R.string.float_through, R.string.float_through, () -> false, room::tapThrough); // it closes the card
     redraw();
   }
 
@@ -150,6 +155,7 @@ class FloatCard extends ScrollView {
       button.addView(name, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(43)));
       button.addView(line, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(3)));
       button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40f5e8d5), null, shape(TEXT, dp(8))));
+      button.setContentDescription(name.getText());
       button.setOnClickListener(view -> { tab = own; shelf.scrollTo(0, 0); refresh(); });
       row.addView(button, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
       refreshers.add(() -> {
@@ -175,18 +181,12 @@ class FloatCard extends ScrollView {
     for (FloatActs.One one : acts.under(tab, busy)) {
       if (at++ % ACROSS == 0) row = shelfRow();
       Tile picture = new Tile(getContext(), acts.picture(one), one.icon());
-      TextView name = cell(row, picture, one.name(getContext()), () -> { acts.used(one, busy()); room.link.choose(one); });
-      rings.add(() -> {
-        boolean on = doing(one);
-        picture.choose(on);
-        name.setTextColor(on ? Color.WHITE : 0xffe4d6c5);
-        name.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
-        ((View) name.getParent()).setSelected(on);
-      });
+      TextView name = cell(row, picture, TILE, one.name(getContext()), () -> { acts.used(one, busy()); room.link.choose(one); });
+      rings.add(() -> choose(picture, name, doing(one)));
     }
     if (tab == FloatActs.OWN) { // writing needs the keyboard, and so Nearo itself
       if (at % ACROSS == 0) row = shelfRow();
-      cell(row, new Tile(getContext(), null, null), getContext().getString(R.string.float_new), () -> room.openNearo(true));
+      cell(row, new Tile(getContext(), null, null), TILE, getContext().getString(R.string.float_new), () -> room.openNearo(true));
     }
   }
 
@@ -197,9 +197,9 @@ class FloatCard extends ScrollView {
     return row;
   }
 
-  private TextView cell(LinearLayout row, Tile picture, String name, Runnable action) {
+  private TextView cell(LinearLayout row, Tile picture, int high, String name, Runnable action) {
     LinearLayout cell = page(getContext());
-    cell.addView(picture, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(TILE + 2 * Tile.AROUND)));
+    cell.addView(picture, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(high + 2 * Tile.AROUND)));
     TextView label = text(13, 0xffe4d6c5);
     label.setText(name);
     label.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -208,6 +208,13 @@ class FloatCard extends ScrollView {
     cell.setOnClickListener(view -> { action.run(); refresh(); });
     row.addView(cell, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
     return label;
+  }
+
+  private static void choose(Tile picture, TextView name, boolean on) {
+    picture.choose(on);
+    name.setTextColor(on ? Color.WHITE : 0xffe4d6c5);
+    name.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+    ((View) name.getParent()).setSelected(on);
   }
 
   private boolean busy() { return state(room.link.me).equals("focus"); }
@@ -293,7 +300,7 @@ class FloatCard extends ScrollView {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF box = new RectF();
     private final Path corners = new Path();
-    private boolean chosen;
+    private boolean chosen, whole; // whole: all of the picture, on the colour of a button
 
     Tile(Context context, Bitmap picture, String icon) {
       super(context);
@@ -326,9 +333,14 @@ class FloatCard extends ScrollView {
         canvas.drawText("+", box.centerX(), middle, paint);
         return;
       }
-      paint.setColor(EMPTY);
+      paint.setColor(whole ? BUTTON : EMPTY);
       canvas.drawPath(corners, paint);
-      if (picture == null) { paint.setColor(TEXT); canvas.drawText(icon, box.centerX(), middle, paint); }
+      if (whole) {
+        float scale = Math.min(box.width() * .92f / picture.getWidth(), box.height() * .9f / picture.getHeight());
+        float wide = picture.getWidth() * scale / 2, high = picture.getHeight() * scale / 2;
+        paint.setFilterBitmap(true);
+        canvas.drawBitmap(picture, null, new RectF(box.centerX() - wide, box.centerY() - high, box.centerX() + wide, box.centerY() + high), paint);
+      } else if (picture == null) { paint.setColor(TEXT); canvas.drawText(icon, box.centerX(), middle, paint); }
       else {
         // Whole pixels stay sharp and the edge stays smooth: the picture is the colour of the rounded shape.
         BitmapShader pixels = new BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
@@ -410,52 +422,46 @@ class FloatCard extends ScrollView {
 
   private interface Check { boolean on(); }
 
-  private void look(LinearLayout row, FloatService room, String icon, int name, String value) {
-    choice(row, icon, name, () -> room.look.equals(value), () -> room.setLook(value));
+  private void look(LinearLayout row, int image, int name, String value) {
+    Tile picture = new Tile(getContext(), BitmapFactory.decodeResource(getResources(), image), "");
+    picture.whole = true;
+    TextView label = cell(row, picture, 78, getContext().getString(name), () -> room.setLook(value));
+    refreshers.add(() -> choose(picture, label, room.look.equals(value)));
   }
 
-  private TextView choice(LinearLayout row, String icon, int name, Check check, Runnable action) {
-    TextView button = new TextView(getContext());
-    button.setText(icon + "\n" + getContext().getString(name));
-    button.setTextSize(13);
-    button.setGravity(Gravity.CENTER);
-    button.setMaxLines(2);
-    button.setPadding(dp(2), dp(6), dp(2), dp(6));
-    button.setMinHeight(dp(48));
-    button.setContentDescription(getContext().getString(name));
-    button.setOnClickListener(view -> { action.run(); refresh(); });
-    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1);
-    params.setMargins(dp(3), dp(3), dp(3), dp(3));
-    row.addView(button, params);
-    refreshers.add(() -> {
-      paint(button, check.on() ? CHOSEN : BUTTON);
-      button.setTextColor(check.on() ? DARK : TEXT);
-      button.setTypeface(null, check.on() ? Typeface.BOLD : Typeface.NORMAL);
-      button.setSelected(check.on());
-    });
-    return button;
-  }
-
-  /** A drawn icon alone. */
-  private ImageView picture(LinearLayout row, int icon, int name, Runnable action) {
+  /** A round button with its name below, gold while it is on. said: its whole name, for a screen reader. */
+  private void circle(LinearLayout row, int icon, int name, int said, Check check, Runnable action) {
+    LinearLayout cell = page(getContext());
+    cell.setGravity(Gravity.CENTER_HORIZONTAL);
     ImageView button = new ImageView(getContext());
     button.setImageResource(icon);
-    button.setColorFilter(TEXT);
     button.setScaleType(ImageView.ScaleType.CENTER);
-    paint(button, BUTTON);
-    button.setContentDescription(getContext().getString(name));
-    button.setOnClickListener(view -> { action.run(); refresh(); });
-    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1);
-    params.setMargins(dp(3), dp(3), dp(3), dp(3));
-    button.setMinimumHeight(dp(48));
-    row.addView(button, params);
-    return button;
+    GradientDrawable disc = shape(BUTTON, dp(26));
+    RippleDrawable paper = new RippleDrawable(ColorStateList.valueOf(0x40f5e8d5), disc, null);
+    button.setBackground(paper);
+    cell.addView(button, new LinearLayout.LayoutParams(dp(52), dp(52)));
+    TextView label = text(13, QUIET);
+    label.setText(name);
+    label.setPadding(0, dp(6), 0, 0);
+    label.setGravity(Gravity.CENTER);
+    cell.addView(label);
+    cell.setContentDescription(getContext().getString(said));
+    cell.setOnClickListener(view -> { action.run(); refresh(); });
+    row.addView(cell, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+    refreshers.add(() -> {
+      boolean on = check.on();
+      disc.setColor(on ? CHOSEN : BUTTON);
+      paper.setColor(ColorStateList.valueOf(on ? 0x40251b15 : 0x40f5e8d5));
+      button.setColorFilter(on ? DARK : TEXT);
+      label.setTextColor(on ? TEXT : QUIET);
+      cell.setSelected(on);
+    });
   }
 
   /** Turns one step on a tap and keeps turning while held. */
   @SuppressLint("ClickableViewAccessibility")
   private void turner(LinearLayout row, int icon, int name, Runnable step) {
-    ImageView button = picture(row, icon, name, step);
+    ImageView button = round(row, icon, name, 0, step);
     Runnable again = new Runnable() {
       @Override public void run() { step.run(); button.postDelayed(this, 90); }
     };
@@ -466,28 +472,34 @@ class FloatCard extends ScrollView {
     });
   }
 
-  private void slider(int name, int min, int max, int value, IntConsumer change) {
+  /** whole: what counts as 100%. */
+  private void slider(int icon, int name, int min, int max, int value, int whole, IntConsumer change) {
     LinearLayout row = row();
     row.setGravity(Gravity.CENTER_VERTICAL);
-    TextView label = new TextView(getContext());
-    label.setText(name);
-    label.setTextColor(TEXT);
-    label.setTextSize(13);
-    row.addView(label, new LinearLayout.LayoutParams(dp(64), LayoutParams.WRAP_CONTENT));
+    ImageView label = new ImageView(getContext());
+    label.setImageResource(icon);
+    label.setColorFilter(TEXT);
+    LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(dp(24), dp(24));
+    first.leftMargin = dp(6);
+    row.addView(label, first);
+    TextView part = text(14, QUIET);
+    part.setGravity(Gravity.END);
+    part.setText(value * 100 / whole + "%");
     SeekBar bar = new SeekBar(getContext());
     bar.setMin(min);
     bar.setMax(max);
     bar.setProgress(value);
     bar.setProgressTintList(ColorStateList.valueOf(CHOSEN));
-    bar.setThumbTintList(ColorStateList.valueOf(CHOSEN));
+    bar.setThumbTintList(ColorStateList.valueOf(0xfffff3dc));
     bar.setProgressBackgroundTintList(ColorStateList.valueOf(TRACK));
     bar.setContentDescription(getContext().getString(name));
     bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-      @Override public void onProgressChanged(SeekBar bar, int value, boolean byHand) { if (byHand) change.accept(value); }
+      @Override public void onProgressChanged(SeekBar bar, int value, boolean byHand) { part.setText(value * 100 / whole + "%"); if (byHand) change.accept(value); }
       @Override public void onStartTrackingTouch(SeekBar bar) { }
       @Override public void onStopTrackingTouch(SeekBar bar) { }
     });
-    row.addView(bar, new LinearLayout.LayoutParams(0, dp(44), 1));
+    row.addView(bar, new LinearLayout.LayoutParams(0, dp(46), 1));
+    row.addView(part, new LinearLayout.LayoutParams(dp(44), LayoutParams.WRAP_CONTENT));
   }
 
   private void redraw() {
@@ -505,17 +517,6 @@ class FloatCard extends ScrollView {
     LinearLayout row = new LinearLayout(getContext());
     into.addView(row, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
     return row;
-  }
-
-  /** A button's colour, which lights up under the finger. The same drawing stays, or the light would stop at once. */
-  private void paint(View button, int color) {
-    if (!(button.getBackground() instanceof RippleDrawable)) {
-      float round = dp(12);
-      button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40ffffff), shape(color, round), shape(TEXT, round)));
-    }
-    RippleDrawable paper = (RippleDrawable) button.getBackground();
-    ((GradientDrawable) paper.getDrawable(0)).setColor(color);
-    paper.setColor(ColorStateList.valueOf(color == CHOSEN ? 0x40251b15 : 0x40f5e8d5));
   }
 
   static GradientDrawable shape(int color, float corner) {
