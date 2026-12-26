@@ -256,6 +256,11 @@ Try-It 'tabagain' "look=duo`r`n$kept" 10; Write-Host "RESULT still there after a
 [void][Win]::SetCursorPos($e.L + 14, $e.T + 26); Start-Sleep -Milliseconds 60; Click; Start-Sleep 1; Room; Picture 'tabback'; Write-Host "RESULT a click on the tab: $(Edge)"
 Push -1 200; [void][Win]::SetCursorPos(500, 300); Start-Sleep 1; Picture 'tableft'; Write-Host "RESULT the tab on the left: $(Edge)"
 [void][Win]::SetCursorPos($e.L + 14, $e.T + 26); Start-Sleep -Milliseconds 60; [Win]::mouse_event(2, 0, 0, 0, 0); foreach ($x in 60, 160, 300, 420) { Start-Sleep -Milliseconds 60; [void][Win]::SetCursorPos($x, 400) }; Start-Sleep -Milliseconds 200; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1; Room; Write-Host "RESULT dragged out of the tab: $(Edge)"
+# ---- a status of your own, written in the panel
+To-Do; On-Panel 308 84; Click; On-Tile 0; Click; Picture 'writeempty'; [System.Windows.Forms.SendKeys]::SendWait('guitar practice'); Start-Sleep 1; $open = Panel; Picture 'writing'
+[System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1; Write-Host "RESULT written: panel open $open, then $(Panel), $((Friend 'seen').custom | ConvertTo-Json -Compress)"; Picture 'written'
+On-Tile 1; Click; [System.Windows.Forms.SendKeys]::SendWait('在寫程式'); Start-Sleep 1; Picture 'writinghant'; On-Panel 319 206; Click; On-Panel 316 88; Click; Write-Host "RESULT with another emoji: $((Friend 'seen').custom | ConvertTo-Json -Compress)"; Picture 'writtentwo'
+On-Tile 2; Click; [System.Windows.Forms.SendKeys]::SendWait('nothing{ESC}'); Start-Sleep 1; $back = Panel; Esc; Write-Host "RESULT Esc goes back to the tiles: $back, then closes: $(Panel)"; Write-Host "RESULT Nearo hears of both when it opens: $(Friend 'written' | ConvertTo-Json -Compress)"
 Stop-Process $p; Start-Sleep 1; Try-It 'halfsaver' "look=floor`r`nsaver=1`r`ntuck=1`r`ntuckSide=1`r`ntuckX=1014`r`ntuckY=500" 30; Write-Host "RESULT half in power saving: $(Edge)"
 Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
 Stop-Process $p; Start-Sleep 1
@@ -292,7 +297,7 @@ Stop-Process -Id $id; Start-Sleep 1; Start-Process $link; Start-Sleep 8; Write-H
 [System.Windows.Forms.SendKeys]::SendWait('^{ESC}'); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('nearo'); Start-Sleep 6; Picture 'search'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
 
 # ---- the friend is away and the animal is a rabbit in a crown; then the site gets another room, and one that doesn't work
-[void](Friend 'leave'); [void](Friend 'pet'); Start-Sleep 4; Picture 'pet'; Push 1 0; [void][Win]::SetCursorPos(500, 300); Start-Sleep 4; Picture 'halfpet'; Write-Host "RESULT half with an animal: $(Edge)"; [void](Under ([int](($r.L + 1024) / 2)) $low); Click
+[void](Friend 'leave'); [void](Friend 'pet'); Start-Sleep 4; Picture 'pet'; Push 1 0; [void][Win]::SetCursorPos(500, 300); Start-Sleep 4; Picture 'halfpet'; Write-Host "RESULT half with an animal: $(Edge)"; [void](Under ([int](($r.L + 1024) / 2)) $low); Click; [void][Win]::SetCursorPos(5, 5)
 $inside = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); [void](Friend 'paint?how=blue'); Start-Sleep 25; Picture 'newroom'
 $blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); Write-Host "RESULT another room on the site: '$inside' became '$blue', same program $((Mine).Count)"
 [void](Friend 'paint?how=broken'); Start-Sleep 90; Picture 'brokenroom'; Write-Host "RESULT a room that doesn't work: '$((Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }))'"

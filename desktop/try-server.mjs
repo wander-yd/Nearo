@@ -60,6 +60,17 @@ const does = {
     page.close();
     return { took };
   },
+  // Andrew's page opens with an empty list of its own statuses, and hears which were written in the program.
+  async written() {
+    const page = new WebSocket(site.replace('http', 'ws') + '/r/' + room + '?id=' + hex32(), ['nearo', mine.token]);
+    const wrote = [];
+    page.on('message', text => { const news = JSON.parse(text); if (news.type === 'wrote') wrote.push(news.own); });
+    await new Promise(done => page.on('open', done));
+    page.send(JSON.stringify({ choices: { now: [], focus: [], own: [] } }));
+    await sleep(1500);
+    page.close();
+    return { wrote };
+  },
   // Andrew chooses a status in Nearo.
   async mine(asked) {
     const page = new WebSocket(site.replace('http', 'ws') + '/r/' + room + '?id=' + hex32(), ['nearo', mine.token]);

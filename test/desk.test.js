@@ -334,6 +334,23 @@ test('a page in a browser on Windows hands them over by itself, and again after 
   assert.deepEqual(user.errors, []);
 });
 
+test('a status written in the desktop program comes into the list of the page, once', async () => {
+  const path = roomPath(), user = await newUser(browser, { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
+  await user.goto(server.url + path);
+  await roomReady(user);
+  const id = await user.evaluate(path => JSON.parse(localStorage.getItem('body-doubling:' + path)).id, path), friend = await enter(path, hex32()), desk = await enter(path, id, true);
+  const { does, meanings } = await desk.wait('which emoji fits', m => m.type === 'fitting');
+  assert.equal(does['🎸'], 'guitar');
+  for (const [words, emoji] of [['Guitar practice', '🎸'], ['在寫程式', '⌨️'], ['reading', '📚']]) assert.equal(meanings.find(([, meaning]) => new RegExp(meaning, 'i').test(words))?.[0], emoji);
+  const first = { emoji: '🥰', words: 'calling' }, second = { emoji: '☕', words: '喝茶' };
+  desk.say({ wrote: [first, null, { words: '' }] });
+  desk.say({ wrote: [second, first] });
+  const { choices } = await desk.wait('both back', m => m.type === 'choices' && m.choices.own.length === 2);
+  assert.deepEqual(choices.own, [{ ...second, does: 'drink' }, { ...first, does: 'here' }]);
+  assert.ok(!friend.heard.some(m => ['wrote', 'fitting'].includes(m.type)), 'the friend hears nothing of it');
+  assert.deepEqual(user.errors, []);
+});
+
 test('the desktop page draws someone doing each thing, for the panel, whatever part of the cabin it shows', async () => {
   const { files } = buildPage(), page = await newUser(browser);
   await page.route('http://desk.test/**', route => {

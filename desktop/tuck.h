@@ -70,8 +70,9 @@ static void letGo(POINT at) { // the room was dragged here
     tuckSide = side;
     tuckX = side > 0 ? info.rcWork.right - 10 : info.rcWork.left + 10;
     tuckY = (r.top + r.bottom) / 2;
-    keepTuck();
     place(true);
+    tuckY = glideTo.y + (r.bottom - r.top) / 2; // where it came to rest
+    keepTuck();
   } else {
     tuck = FREE;
     keepTuck();

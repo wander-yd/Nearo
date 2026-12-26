@@ -26,6 +26,7 @@ static const Word words[] = {
   { L"{} 來了", L"{} 来了", L"{} is here" }, { L"這首歌現在播不了", L"这首歌现在播不了", L"This song can't play right now" }, { L"在這裡 👋", L"在这里 👋", L"Here 👋" }, { L"按住 Ctrl 就點得到小屋", L"按住 Ctrl 就点得到小屋", L"Hold Ctrl to click the room" },
   { L"在「開始」也找得到 Nearo 了 ✨", L"在「开始」也找得到 Nearo 了 ✨", L"Nearo is in the Start menu now ✨" }, { L"已更新到新版 ✨", L"已更新到新版 ✨", L"Updated ✨" },
   // the panel
+  { L"在做什麼", L"在做什么", L"What are you doing?" },
   { L"常用", L"常用", L"Recent" }, { L"做事", L"做事", L"Tasks" }, { L"生活", L"生活", L"Daily" }, { L"活動", L"活动", L"Fun" }, { L"我的", L"我的", L"Mine" }, { L"新的", L"新的", L"New" }, { L"不在", L"不在", L"Away" }, { L"設定", L"设置", L"Settings" },
   { L"沒有牆", L"没有墙", L"No walls" }, { L"整間", L"整间", L"Cabin" }, { L"兩個人", L"两个人", L"Just us" }, { L"低", L"低", L"Low" }, { L"中", L"中", L"Mid" }, { L"高", L"高", L"High" },
   { L"音樂", L"音乐", L"Music" }, { L"省電", L"省电", L"Saver" }, { L"固定", L"固定", L"Lock" }, { L"穿過", L"穿过", L"Through" }, { L"天氣", L"天气", L"Weather" }, { L"打開 Nearo", L"打开 Nearo", L"Open Nearo" }, { L"更多", L"更多", L"More" },
