@@ -91,9 +91,9 @@ test('two hear the same song at the same moment, and the same one after it', asy
   await a.click('.song-list [data-pick] >> nth=0');
   await plays(a);
   await a.evaluate(() => { window.players.at(-1).currentTime = 190; });
-  await a.click('.pal >> nth=0'); // one tap shows what plays
-  await until(b, 'the name', () => / · Band \d$/.test(document.querySelectorAll('.pal')[1].querySelector('.pal-song').textContent));
-  await b.click('.pal >> nth=1');
+  await a.click('.pal.mine'); // one tap shows what plays
+  await until(b, 'the name', () => / · Band \d$/.test(document.querySelector('.pal:not(.mine)').querySelector('.pal-song').textContent));
+  await b.click('.pal:not(.mine)');
   await plays(b);
   const near = async () => { const [x, y] = await Promise.all([now(a), now(b)]); return x && y && x.song === y.song && Math.abs(x.at - y.at) < 1.6 ? x : null; };
   const before = await near();
@@ -172,12 +172,12 @@ test('songs can be shuffled or repeated, and the one shown to the friend changes
   await a.click('.song-list [data-pick] >> nth=0');
   await plays(a);
   const first = await song(a), end = () => a.evaluate(() => { const player = window.players.at(-1); player.currentTime = player.duration - .2; });
-  const theirs = () => b.textContent('.pal >> nth=1');
-  await a.click('.pal >> nth=0');
-  await until(b, 'the first song', () => document.querySelectorAll('.pal')[1].textContent.includes('Band'));
+  const theirs = () => b.textContent('.pal:not(.mine)');
+  await a.click('.pal.mine');
+  await until(b, 'the first song', () => document.querySelector('.pal:not(.mine)').textContent.includes('Band'));
   const before = await theirs();
   await a.click('[data-part=music] [data-do=next]');
-  await until(b, 'the next song', before => { const now = document.querySelectorAll('.pal')[1].textContent; return now.includes('Band') && now !== before; }, before);
+  await until(b, 'the next song', before => { const now = document.querySelector('.pal:not(.mine)').textContent; return now.includes('Band') && now !== before; }, before);
   assert.notEqual(await song(a), first);
   await a.click('[data-do=order]');
   await a.click('[data-do=order]');
@@ -187,7 +187,7 @@ test('songs can be shuffled or repeated, and the one shown to the friend changes
   await end();
   await until(a, 'the same one again', () => window.players.some(one => !one.paused && one.currentTime > 0 && one.currentTime < 20));
   assert.equal(await song(a), again);
-  await b.click('.pal >> nth=1');
+  await b.click('.pal:not(.mine)');
   await until(a, 'no order of their own while two listen', () => !document.querySelector('[data-do=order]'));
   assert.deepEqual([a.errors, b.errors], [[], []]);
 });

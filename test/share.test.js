@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { cleanShare, linkFor, readLink } from '../public/share.js';
+import { presets, shirts } from '../public/looks.js';
 import { songs } from '../public/sounds.js';
 import { together } from '../public/share.js';
 import { strings } from '../public/strings.js';
@@ -33,8 +34,10 @@ async function enter(path) {
   await page.click('#sound-tab-songs');
   return page;
 }
-const pal = (page, n) => page.locator('.pal').nth(n);
-const says = (page, n, text) => until(page, 'the tape to say ' + text, ([n, text]) => document.querySelectorAll('.pal')[n]?.querySelector('.pal-song').textContent.trim() === text, [n, text]);
+// 0: your own tape, 1: your friend's.
+const whose = ['.pal.mine', '.pal:not(.mine)'];
+const pal = (page, n) => page.locator(whose[n]);
+const says = (page, n, text) => until(page, 'the tape to say ' + text, ([tape, text]) => document.querySelector(tape)?.querySelector('.pal-song').textContent.trim() === text, [whose[n], text]);
 
 test('links to songs are understood, everything else is refused', () => {
   assert.deepEqual(together, songs);
@@ -65,7 +68,7 @@ test('one of Nearo’s songs plays from the same place for both, until one stops
   assert.deepEqual(await began(a), await began(b));
   await a.screenshot({ path: join(output, 'share-together.png') });
   await a.click('[data-part=music] [data-do=pause]');
-  await until(b, 'the tape of A to be empty', () => !document.querySelectorAll('.pal')[1].classList.contains('on'));
+  await until(b, 'the tape of A to be empty', () => !document.querySelector('.pal:not(.mine)').classList.contains('on'));
   assert.equal(await b.getAttribute('[data-part=music] [data-do=pause]', 'aria-label'), strings.zh.soundPause(strings.zh.soundSongs), 'B listens on');
   await b.reload();
   await roomReady(b);
@@ -101,4 +104,30 @@ test('a song from a music app opens in the app the other one uses', async () => 
   await b.close();
   await until(a, 'gone with the page', () => !document.querySelector('a.pal'));
   assert.deepEqual(a.errors, []);
+});
+
+test('the black cat\'s tape is left and the white cat\'s right, for both', async () => {
+  const path = roomPath(), wear = (page, look) => page.evaluate(look => { localStorage.setItem('body-doubling:look', JSON.stringify(look)); }, look);
+  // The white one comes first, so the seats are the other way round.
+  const white = await enter(path), black = await enter(path);
+  for (const [page, look] of [[white, presets.white], [black, presets.black]]) {
+    await wear(page, look);
+    await page.reload();
+    await roomReady(page);
+    await openPanel(page, 'sound');
+    await page.click('#sound-tab-songs');
+  }
+  const row = page => page.$$eval('.pal', tapes => tapes.map(tape => [tape.classList.contains('mine'), tape.querySelector('svg rect').getAttribute('fill')]));
+  const [dark, light] = [shirts[presets.black.shirt], shirts[presets.white.shirt]];
+  for (const page of [white, black]) await until(page, 'both hoods', ([dark, light]) => [...document.querySelectorAll('.pal')].map(tape => tape.querySelector('svg rect').getAttribute('fill')).join() === [dark, light].join(), [dark, light]);
+  assert.deepEqual(await row(black), [[true, dark], [false, light]]);
+  assert.deepEqual(await row(white), [[false, dark], [true, light]]);
+  await white.screenshot({ path: join(output, 'share-sides.png') });
+  await black.close();
+  await white.reload(); // alone
+  await roomReady(white);
+  await openPanel(white, 'sound');
+  await white.click('#sound-tab-songs');
+  assert.deepEqual(await row(white), [[false, dark], [true, light]]);
+  assert.deepEqual(white.errors, []);
 });

@@ -174,7 +174,7 @@ export function mountSoundPanel(box, sounds, mine, tunes, pals, t, failed, phone
   }
 
   function drawPals(now) {
-    const { shown, me, friend, app } = pals.state(), songOf = share => (share?.song ? songText(share.song) : share ? [share.title, share.artist].filter(Boolean).join(' · ') || musicApps[share.app] : '');
+    const { shown, left, me, friend, app } = pals.state(), songOf = share => (share?.song ? songText(share.song) : share ? [share.title, share.artist].filter(Boolean).join(' · ') || musicApps[share.app] : '');
     find('.pals').hidden = !shown;
     if (me.share) asking = asking === 'song' ? '' : asking;
     if (!friend.share?.app) asking = asking === 'app' ? '' : asking;
@@ -182,20 +182,23 @@ export function mountSoundPanel(box, sounds, mine, tunes, pals, t, failed, phone
     if (!shown) return;
     const joined = Boolean(friend.share?.song) && now.together?.song === friend.share.song && Math.abs(now.together.at - friend.share.at) < 1000;
     if (isTune(friend.share?.song)) tunes.load(styleOf(friend.share.song)).catch(() => {}); // for its name
-    redraw('.pals', [me, friend, app, asking, joined, songOf(me.share), songOf(friend.share), now.canShare && now.song, now.canShare && songText(now.song)], () => {
+    redraw('.pals', [left, me, friend, app, asking, joined, songOf(me.share), songOf(friend.share), now.canShare && now.song, now.canShare && songText(now.song)], () => {
       const side = (who, on, tag, attributes, sign, song) => {
         const box = document.createElement('span');
         box.innerHTML = catTape(who.colour, Boolean(who.share), who === me && !who.share ? '<path d="M65 37v24M53 49h24" stroke="#ebc28b" stroke-width="4" stroke-linecap="round"/>' : '');
         const name = make('span', { class: 'pal-song' }, song || '\u00a0');
-        return make(tag, { class: 'pal' + (on ? ' on' : ''), ...attributes }, box.firstChild, ...sign ? [make('span', { class: 'pal-sign' }, icon(sign))] : [], name);
+        return make(tag, { class: 'pal' + (who === me ? ' mine' : '') + (on ? ' on' : ''), ...attributes }, box.firstChild, ...sign ? [make('span', { class: 'pal-sign' }, icon(sign))] : [], name);
       };
       const mineOn = Boolean(me.share?.song), theirs = songOf(friend.share), ours = me.share ? songOf(me.share) : now.canShare ? songText(now.song) : '';
-      return [
+      const tapes = [
         side(me, mineOn, 'button', { 'data-pal': me.share ? 'stop' : now.canShare ? 'this' : 'song', 'aria-label': me.share ? t('soundShareStop', ours) : t('soundShare') + (ours && ': ' + ours) }, me.share ? signs.cross : '', ours),
         !friend.share ? side(friend, false, 'div', { 'aria-label': friend.name, role: 'img' }, '', '')
           : friend.share.song ? side(friend, true, 'button', { 'data-pal': 'join', 'aria-label': t('soundTogether', friend.name, theirs), 'aria-pressed': joined }, joined ? parts.music[1] : '<path d="M8 5l11 7-11 7z"/>', theirs)
           : app ? side(friend, false, 'a', { href: linkFor(friend.share, app), target: '_blank', rel: 'noopener noreferrer', 'aria-label': t('soundOpenIn', theirs, musicApps[app]) }, out, theirs)
           : side(friend, false, 'button', { 'data-pal': 'app', 'aria-label': t('soundTogether', friend.name, theirs) }, out, theirs),
+      ];
+      return [
+        ...left ? tapes : tapes.reverse(),
         // The first time: which music app do you use?
         ...asking === 'app' ? [make('div', { class: 'pal-apps' }, ...Object.keys(musicApps).map(name => make('a', { href: linkFor(friend.share, name), target: '_blank', rel: 'noopener noreferrer', 'data-app': name }, musicApps[name])))] : [],
       ];

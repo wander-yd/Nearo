@@ -1327,14 +1327,34 @@ function endShare() {
   const { together } = sounds.state();
   if (myShare?.song && together?.at !== myShare.at) setShare(together);
 }
-const hoodOf = (look, otherwise) => shirts[look?.shirt] ?? otherwise;
+// The tapes stay where they are and look the same to both: the darker hood left, like the black cat, the lighter one right.
+const palSideKey = 'body-doubling:tape-side';
+const hoodOf = (look, index) => shirts[look?.shirt] ?? shirts[seatDefaults[index].look.shirt];
+const lightness = hood => [.3, .59, .11].reduce((sum, part, i) => sum + part * parseInt(hood.slice(1 + i * 2, 3 + i * 2), 16), 0);
+function hoods() {
+  const mine = hoodOf(myLook, seat);
+  let left = lightness(mine) < 128;
+  try {
+    if (!friend) left = JSON.parse(localStorage.getItem(palSideKey)) ?? left; // alone: as it was with your friend
+  } catch {}
+  if (!friend) return { left, mine, theirs: shirts[left ? 5 : 4] };
+  const theirs = hoodOf(friend.look, 1 - seat);
+  left = mine === theirs ? seat === 0 : lightness(mine) < lightness(theirs);
+  try { localStorage.setItem(palSideKey, left); } catch {}
+  return { left, mine, theirs };
+}
 const pals = {
-  state: () => (!settled ? { shown: false, me: {}, friend: {} } : {
-    shown: !accountsOn || sharing(),
-    app: musicApp,
-    me: { share: myShare, colour: hoodOf(myLook, shirts[4]) },
-    friend: { share: friend?.share ?? null, name: cleanName(friend?.name) || partnerName(), colour: hoodOf(friend?.look, shirts[5]) },
-  }),
+  state() {
+    if (!settled) return { shown: false, me: {}, friend: {} };
+    const { left, mine, theirs } = hoods();
+    return {
+      shown: !accountsOn || sharing(),
+      app: musicApp,
+      left, // whether yours is the left one
+      me: { share: myShare, colour: mine },
+      friend: { share: friend?.share ?? null, name: cleanName(friend?.name) || partnerName(), colour: theirs },
+    };
+  },
   share(share) {
     if (share?.song) {
       sounds.joinSong(share.song);
