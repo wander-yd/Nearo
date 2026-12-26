@@ -69,7 +69,6 @@ test('the card of the floating room keeps to the colours and sizes of the page',
   assert.deepEqual(heights.filter(high => high < 44), [], 'at least 44 dp to touch');
   // Emoji are for people: what they do, and what is sent to them. Everything else is a line icon.
   const people = ['👋', '❤️', '📱', '📖', '☕', '🙂', '💬'];
-  const later = ['👆', '🧊', '🔋', '🛋️', '🏠', '👥', '📌', '🌦️']; // the page "Size and look", until it is drawn anew: take them out with it
   const emoji = [...new Set(card.match(/\p{Extended_Pictographic}\ufe0f?/gu))];
-  assert.deepEqual(emoji.filter(one => !people.includes(one) && !later.includes(one)), [], 'use a line icon, as the page does');
+  assert.deepEqual(emoji.filter(one => !people.includes(one)), [], 'use a line icon, as the page does');
 });
