@@ -262,7 +262,7 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
   } else {
     const wchar_t *tabs[] = { T(L"常用"), T(L"做事"), T(L"生活"), T(L"活動"), T(L"我的") };
     for (int i = 0; i < TABS; i++) {
-      const float fifth = (W - 2 * P) / TABS, x = P + i * fifth;
+      const float fifth = (W - 2 * P) / (float)TABS, x = P + i * fifth;
       D2D1_RECT_F at = D2D1::RectF(x, 62, x + fifth, 109);
       place_(TAB_1 + i, at);
       if (under == TAB_1 + i && tab != i) pen.box(D2D1::RectF(x + 2, 64, x + fifth - 2, 104), 8, TEXT_, .08f);
@@ -305,13 +305,14 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     pen.text(focusFor ? std::to_wstring(focusFor) : L"∞", beside, 16, rgb, true, true);
   }
   const bool app = appMusic(), plays = app ? playing == PLAYING : soundOn[MUSIC] && !soundRests[MUSIC];
-  const float from = beside.right + 8, to = from + (app ? 122.f : 46.f);
+  const float from = beside.right + 8, to = from + (app ? 122.f : 78.f);
   ring(pen, D2D1::RectF(from, y, to, y + 44), 22, LINE_, 1, -.5f);
   for (int i = app ? 0 : 1; i <= (app ? 2 : 1); i++) {
-    D2D1_RECT_F at = D2D1::RectF(from + 1 + (app ? i * 40.f : 0), y, from + 41 + (app ? i * 40.f : 4), y + 44);
+    D2D1_RECT_F at = D2D1::RectF(from + 1 + (app ? i * 40.f : 0), y, from + (app ? 41 + i * 40.f : 77), y + 44);
     const int id = app ? SONG_BACK + i : MUSIC_ON;
     place_(id, at);
     if (under == id) pen.box(at, 20, TEXT_, .14f);
+    if (!app) { icon(pen, ICON_NOTE, from + 14, y + 11, TEXT_); at.left += 32; } // it alone would look like another focus
     if (i == 1) playMark(pen, at, plays, TEXT_); else skipMark(pen, at, i == 2, TEXT_);
   }
   D2D1_RECT_F home = square(W - P - 88, y), set = square(W - P - 44, y);
@@ -323,7 +324,8 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
 static void fillShelf() {
   shelfFocus = timerOf(me) == FOCUSING;
   shelf = actsUnder(tab, shelfFocus);
-  shelfRow = 0;
+  shelfRow = 0; // or where the chosen one is
+  for (int i = 0; i < (int)shelf.size(); i++) if (sameAct(shelf[i], actNow())) shelfRow = i / 4;
 }
 static void turnPage(int to) {
   page = to == DOING ? DOING : to == RARE ? RARE : SETTINGS;

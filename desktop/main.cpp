@@ -170,7 +170,7 @@ static wstring inUrl(const wstring &text) {
   }
   return safe;
 }
-static wstring wornNow() { return me.look.empty() ? L"null" : me.look; }
+static wstring wornNow() { return me.look.empty() ? std::to_wstring(seat) : me.look; } // or whose usual one it is
 static void open() {
   if (forTiles) {
     if (!web) return;

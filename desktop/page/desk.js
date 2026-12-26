@@ -1,7 +1,7 @@
 // The page inside the desktop program. The program owns the window, the menu, the mouse
 // and the connection to Nearo; it talks to this page in short text messages:
 //   in:  "turn <angle>", "scene <json>", "react <seat> <wave|heart|drink|surprised>", "opacity <0 to 1>",
-//        "tilt <20, 35 or 50>", "tiles <look as json>"
+//        "tilt <20, 35 or 50>", "tiles <a look as json, or the seat of someone without one>"
 //   out: "size <width> <height>" in room pixels, "mask <columns> <rows> <bits>" where something is drawn,
 //        "heads <x> <y> <x> <y>" just above both heads in room pixels, "picture <key> <base64>" for power saving
 //        (a PNG with the heads of all its sides written behind it), "ready",
@@ -128,7 +128,7 @@ async function drawAllSides() {
 // ---- the small pictures on the panel. They need the whole cabin with everything in its place, so this page
 // opens itself once more, unseen, and that one draws them.
 async function drawTiles() {
-  const worn = cleanLook(JSON.parse(desk.tiles)) ?? usual[0].look, names = Object.keys(tiles);
+  const asked = JSON.parse(desk.tiles), worn = cleanLook(asked) ?? usual[asked === 1 ? 1 : 0].look, names = Object.keys(tiles);
   view = await import('/room/view.js');
   if (!view.start()) throw new Error('no 3D: ' + view.report);
   const strip = document.createElement('canvas'), ink = strip.getContext('2d');

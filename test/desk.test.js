@@ -335,7 +335,7 @@ test('the desktop page draws someone doing each thing, for the panel, whatever p
   const seat = { look: null, state: 'idle', kind: 'rest' };
   await page.goto('http://desk.test/index.html?look=duo&saver=0&key=k&opacity=1&angle=1.57&scene=' + encodeURIComponent(JSON.stringify({ time: 'day', lampOn: false, decor: null, seats: [seat, seat] })));
   await page.waitForFunction(() => window.told?.includes('ready'), null, { timeout: 60_000 });
-  await page.evaluate(() => hear('tiles null'));
+  await page.evaluate(() => hear('tiles 1'));
   await page.waitForFunction(() => window.told.some(text => text.startsWith('tiles ')), null, { timeout: 60_000 });
   const { names, width, height, drawn } = await page.evaluate(async () => {
     const [, names, data] = window.told.find(text => text.startsWith('tiles ')).split(' '), picture = new Image();

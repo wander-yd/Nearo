@@ -62,9 +62,11 @@
 
 | | 网页 | 手机浮动小屋 | Windows |
 | --- | --- | --- | --- |
-| 面板 | `public/index.html`、`style.css` | `FloatCard.java` | `desktop/panel.h`、`card.h` |
+| 面板 | `public/index.html`、`style.css` | `FloatCard.java` | `desktop/panel.h`、`card.h`，图示在 `lines.h` |
 | 字 | `public/strings.js` | `res/values*/float.xml` | `desktop/words.h` |
-| 状态 | `public/status.js` | `FloatActs.java` 的 `KINDS` | `desktop/link.h` 的 `statuses` |
+| 状态 | `public/status.js` | `FloatActs.java` 的 `KINDS` | `desktop/link.h` 的 `statuses`，分页在 `acts.h` |
+| 常用的、自己写的、开始时做什么 | 网页自己记 | 网页交给它：`handCard` | 网页交给它：`handChoices` |
+| 选状态的小图 | 小屋画的 | 网页交给它：`handTiles` | 程序里的小屋自己画：`desk.js` 的 `drawTiles` |
 | 头上的泡泡 | `public/bubbles.js` | `FloatBubbles.java` | `desktop/icons.h` |
 
 程序不能共用画法，所以很容易越走越远。改了一边，就把三边的截图并排看一次。

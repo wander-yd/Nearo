@@ -112,7 +112,7 @@ static std::vector<DWORD> tilePixels;
 static wstring tilesFile() { return folder + L"\\acts"; }
 static wstring tilesKey() {
   ULONGLONG n = 14695981039346656037ULL;
-  for (wchar_t c : me.look + roomName()) { n ^= c; n *= 1099511628211ULL; }
+  for (wchar_t c : (me.look.empty() ? std::to_wstring(seat) : me.look) + roomName()) { n ^= c; n *= 1099511628211ULL; }
   wchar_t text[24];
   swprintf_s(text, L"%016llx", n);
   return text;

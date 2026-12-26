@@ -99,7 +99,7 @@ Hover; Write-Host "RESULT bubble over the friend: $(Bubble) at $($u.L),$($u.T)";
 On-Bubble 63 24; Click; [void](Friend 'say?react=wave'); Start-Sleep 1
 Write-Host "RESULT heart or wave sent: $(Friend 'heard' | ConvertTo-Json -Compress)"
 Picture 'focus'
-Hover; On-Card 63 28 end; Click; Start-Sleep 1; Write-Host "RESULT stopped: $(Friend 'seen' | ConvertTo-Json -Compress)"; Picture 'undo'; Click; Start-Sleep 1; $seen = Friend 'seen'
+Hover; On-Card 63 28 end; Click; Start-Sleep 1; Write-Host "RESULT stopped: $(Friend 'seen' | ConvertTo-Json -Compress)"; Picture 'undo'; On-Card 63 28 end; Click; Start-Sleep 1; $seen = Friend 'seen'
 Write-Host "RESULT and undone: $([Math]::Round(($seen.end - [DateTimeOffset]::Now.ToUnixTimeMilliseconds()) / 60000, 1)) minutes left"; To-Do; On-Tile 1; Click; Write-Host "RESULT coding in the focus: $((Friend 'seen').act)"; Picture 'focuspanel'; On-Panel 34 280; Click; Start-Sleep 1; Write-Host "RESULT stopped from the panel: $((Friend 'seen').end)"; Picture 'undopanel'; Esc
 [void][Win]::SetCursorPos(5, 5); Start-Sleep 2; Picture 'held' # what waited during the focus
 Hover; On-Card 103 28 end; Click; On-Card 60 121; Click; On-Card 63 28 end; Click; Start-Sleep 3; Picture 'countup'
