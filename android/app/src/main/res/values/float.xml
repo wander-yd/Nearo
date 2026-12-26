@@ -64,4 +64,5 @@
   <string name="float_new">New</string>
   <string name="group_recent">Recent</string>
   <string name="group_own">Mine</string>
+  <string name="float_sky">Weather</string>
 </resources>

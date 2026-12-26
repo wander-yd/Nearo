@@ -175,6 +175,17 @@ try {
       await until(weather, () => new RegExp(`&quot;weather&quot;:&quot;${weather}`).test(settings()), 10_000);
       await sleep(600);
       if (weather !== 'clear') shot('3-' + weather);
+      if (weather !== 'snow') continue;
+      // Its switch hides it on this phone only.
+      await openCard();
+      await press('Size and look');
+      await press('Weather');
+      assert.match(settings(), /name="sky" value="false"/);
+      shot('3-no-weather');
+      await press('Weather');
+      assert.match(settings(), /name="sky" value="true"/);
+      shot('3-weather');
+      await closeCard();
     }
   });
   await part('a status and a wave reach the other one, and theirs come back', async () => {
