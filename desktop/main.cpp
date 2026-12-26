@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 11 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 12 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -48,6 +48,7 @@ static bool plain = false; // the window shows a stored picture, without the web
 static wstring folder, settingsFile;
 static wstring look = L"floor";
 static int saver = 0, size = 100, opacity = 100, locked = 0, through = 0, hideFull = 1;
+static int sky = 1; // the weather shows; 0: never, whatever is chosen in Nearo
 static int front = 1; // always before other windows; 0: on the desktop, behind them
 static int tilt = 35; // how high the camera looks from: 20, 35 or 50 degrees
 static double angle = 0; // which side of the room is seen, kept for each look
@@ -77,6 +78,7 @@ static void readSettings() {
   through = readNumber(L"through", through);
   hideFull = readNumber(L"hideFull", hideFull);
   front = readNumber(L"front", front);
+  sky = readNumber(L"sky", sky);
   tilt = readNumber(L"tilt", tilt);
   if (tilt != 20 && tilt != 50) tilt = 35;
   placed = readNumber(L"placed", 0);
@@ -150,7 +152,7 @@ static wstring timeOfDay() {
 }
 static wstring sceneHere() {
   wstring scene = sceneNow(timeOfDay());
-  if (look == L"cabin" && weather != L"clear") scene.insert(1, L"\"weather\":\"" + weather + L"\","); // in its window; see weather.h for the others
+  if (sky && look == L"cabin" && weather != L"clear") scene.insert(1, L"\"weather\":\"" + weather + L"\","); // in its window; see weather.h for the others
   return scene;
 }
 static void say(const wstring &text) { if (web) web->PostWebMessageAsString(text.c_str()); }
@@ -488,7 +490,7 @@ static void press(int id) {
 
 // ---- the panel, on a right click or from the icon next to the clock
 static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
-enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, FRONT, HIDE_FULL, CORNER, USE, STARTUP, TILT_LOW, TILT_MIDDLE, TILT_HIGH, REST_BREAKS, REST_SMALL, OPEN_SITE, SIGN, QUIT };
+enum { LOOK = 10, SAVER = 60, LOCK, THROUGH, FRONT, HIDE_FULL, CORNER, USE, STARTUP, TILT_LOW, TILT_MIDDLE, TILT_HIGH, REST_BREAKS, REST_SMALL, SKY, OPEN_SITE, SIGN, QUIT };
 static bool hidden = false; // something fills the screen
 static void drawPanel();
 
@@ -506,6 +508,7 @@ static void choose(int id) {
     case LOCK: locked = !locked; keep(L"locked", locked); break;
     case THROUGH: through = !through; keep(L"through", through); break;
     case FRONT: front = !front; keep(L"front", front); liftedUntil = 0; place(); break;
+    case SKY: sky = !sky; keep(L"sky", sky); if (look == L"cabin") show(); break;
     case HIDE_FULL: hideFull = !hideFull; keep(L"hideFull", hideFull); break;
     case CORNER: placed = 0; keep(L"placed", 0); place(); break;
     case USE: showUse(); break;
