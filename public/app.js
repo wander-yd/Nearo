@@ -13,6 +13,7 @@ import { airChoices, cleanAir } from '/air.js';
 import { createBubbles, pixels } from '/bubbles.js';
 import { cameraFits, createPhotos, forgetDevice } from '/photos.js';
 import { createFilm } from '/film.js';
+import { createRunning } from '/running.js';
 import { createAlarm, createSounds, firstStations } from '/sounds.js';
 import { mountSoundPanel } from '/sound-panel.js';
 import { createMySongs } from '/my-songs.js';
@@ -1242,6 +1243,7 @@ let saved;
 try { saved = JSON.parse(localStorage.getItem(roomKey)); } catch {}
 const id = saved?.id ?? hex(16);
 let turn = cleanTurn(saved, Date.now()) ?? noTurn;
+let mute = saved?.mute === true; // the phone does not ring at the end of this focus
 let again = saved?.again === true; // after its break, the next round starts by itself
 let friend = null;
 let seat = 0;
@@ -1393,6 +1395,8 @@ let heard = { end: turn.end, state: null };
 function hearTime(state, now) {
   const was = heard;
   heard = { end: turn.end, state };
+  const quietEnd = mute;
+  if (mute && state !== 'focus') { mute = false; publish(); } // the next one rings again
   sounds.setFocus(state === 'focus');
   const { until, next } = quiet(turn, now, sounds.state().quiet);
   sounds.rest(until);
@@ -1401,8 +1405,8 @@ function hearTime(state, now) {
   alarm(!sounds.state().alerts || state === 'idle' ? 0 : state === 'focus' ? turn.end : overAt(turn));
   if (!was.state || was.state === state || was.end !== turn.end) return;
   const over = state === 'break' ? turn.end : overAt(turn);
-  if (now - over < 90_000) sounds.alert(state === 'break' ? 'end' : 'back'); // later than that, it is old news
-  else return;
+  if (now - over >= 90_000) return; // old news
+  if (state !== 'break' || !quietEnd) sounds.alert(state === 'break' ? 'end' : 'back');
   if (state === 'break') stir(); // shows the buttons of the break
   else nextRound();
 }
@@ -1733,6 +1737,7 @@ function render() {
   offerPhoto(state === 'idle' && myStatus.kind === 'out');
   setText(phase, state === 'idle' ? '' : state === 'focus' && !turn.up ? t('until', shortTime(turn.end)) : t(state));
   soundPanel.tick();
+  running?.draw();
   setText(byId('start-label'), t({ focus: 'stop', break: again ? 'nextRound' : 'skipRest', idle: 'start' }[state]));
   more.hidden = state !== 'break';
   const mine = statusText({ status: myStatus.kind, custom: myStatus.custom });
@@ -2029,7 +2034,7 @@ try {
   sessionStorage.removeItem('nearo:cafe-chose');
 } catch {}
 function publish() {
-  try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again })); } catch {}
+  try { localStorage.setItem(roomKey, JSON.stringify({ id, ...turn, again, mute })); } catch {}
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...turn, away: isAway(), name: myName, look: myLook, status: myStatus.kind, custom: myStatus.custom, later: seen('focus').later, ...(choseAt && { ago: Date.now() - choseAt }) }));
 }
 
@@ -2961,6 +2966,17 @@ const films = createFilm({
   changed: () => { if (started) render(); },
 });
 byId('cam-go').addEventListener('click', () => { if (films.press()) closeSheet(true); });
+// Everything of Nearo's own that goes on behind other apps. Music from another app is not Nearo's to end.
+const appVersion = Number(/NearoApp\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0);
+const playsPart = part => ({ on: () => sounds.state().playing[part], set: on => (on ? sounds.pause(part) : sounds.took(part)) });
+const running = window.nearoFloat ? createRunning({ stage, parts: {
+  floating: { has: () => Boolean(token) || floating, on: () => floating, set: on => nearoFloat.postMessage(on ? 'on ' + token : 'off') },
+  film: { has: () => !byId('cam').hidden, on: () => films.live(), set: on => (on ? showSheet('cam', byId('running-row')) : films.press()) }, // you see yourself before they do
+  music: { has: () => sounds.state().song !== 'phone', ...playsPart('music') },
+  room: { has: () => true, ...playsPart('room') },
+  // From version 12 on the app asks whether to ring (MainActivity.java).
+  ring: { has: () => appVersion >= 12 && !turn.up && stateOf(turn, Date.now()) === 'focus', on: () => !mute, set: on => { mute = !on; publish(); }, value: () => shortTime(turn.end) },
+} }) : null;
 let started = false; // the room draws only once all of this file has run
 // The picture on the wall leads to today's photos, or straight to the album without anyone to share with.
 function showAlbumDoor() {

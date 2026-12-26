@@ -42,8 +42,8 @@ import java.util.List;
 
 /** Shows the Nearo site and nothing else. Every other address goes to its own app, never to a browser. */
 public class MainActivity extends Activity {
-  // The end of this room's own timer, as public/app.js keeps it (roomKey), or 0.
-  private static final String TIMER_END = "(() => { try { return JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end || 0; } catch { return 0; } })()";
+  // The end of this room's own timer, as public/app.js keeps it (roomKey), or 0; -1 when it is not to ring.
+  private static final String TIMER_END = "(() => { try { const { end, mute } = JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)); return mute && end > Date.now() ? -1 : end || 0; } catch { return 0; } })()";
 
   private FrameLayout root;
   private WebView web;
@@ -372,6 +372,7 @@ public class MainActivity extends Activity {
       if (visible) return;
       try {
         long end = (long) Double.parseDouble(value);
+        if (end < 0) return;
         if (end > System.currentTimeMillis()) TimerEnd.schedule(this, end);
         else if (picking == null) {
           Shot.file(this).delete(); // the page has long read it
