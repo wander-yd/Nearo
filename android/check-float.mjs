@@ -407,6 +407,9 @@ try {
     };
 
     await nearo();
+    page.close(); // it answers no more after all that came before
+    page = await connect();
+    await until('home', () => page.run(`!document.getElementById('cam').hidden`));
     await page.tap('#cam');
     await sleep(2000);
     shot('8-asks');
