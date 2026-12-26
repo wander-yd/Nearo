@@ -198,7 +198,7 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .seg button[aria-pressed=true] { color: #f5e8d5; }
 .seg button[aria-pressed=true] .i { background: #ebc28b; color: #251b15; }
 @media (max-width: 379px) {
-  .sheet .seg button { min-width: 42px; }
+  .sheet .seg button { min-width: 44px; }
   .seg button .i { width: 38px; height: 38px; }
 }
 /* What the home is furnished with: each dot shows the two colours that come together. */
@@ -229,8 +229,8 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .sheet .part h3 { margin: 0; font-size: 1rem; font-weight: 400; color: inherit; }
 .seg.words::before { inset: 0; }
 .seg.wide { width: auto; margin-top: 12px; }
-.sheet .seg.wide button { flex: 1; }
 .sheet .seg.words button { display: block; min-width: 52px; min-height: 44px; padding: 0 12px; border-radius: 22px; white-space: nowrap; }
+.sheet .seg.wide button { flex: 1 0 auto; padding: 0 8px; }
 .sheet .seg.words button[aria-pressed=true] { background: #ebc28b; color: #251b15; }
 /* Cards of rows, as in a phone's settings. */
 .card { background: #3a3027; border-radius: 18px; overflow: hidden; margin-top: 12px; }

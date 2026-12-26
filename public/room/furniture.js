@@ -248,9 +248,9 @@ export const radioModels = Object.fromEntries(radios.map(name => {
 // ---- sofa, with a checked blanket over the armrest
 const pillow = (at, turn) => { const p = soft(-.4, -.12, -.4, .8, .24, .8, brass, .1, { id: 'pillow' }); p.position.set(...at); p.rotation.set(...turn); };
 moved([4.8, 1.375], plan.sofa.at, { size: [4.6 / 5.5, 1, 1] }, () => {
-  soft(2.3, .3, 0, 5, .75, 2.15, paint.sofa.frame, .18);
-  for (const x of [2.5, 4.75]) soft(x, .8, .2, 2.35, 1.7, .72, paint.sofa.back);
-  for (const x of [2.05, 6.95]) soft(x, .3, 0, .6, 2.25, 1.35, paint.sofa.frame, .16);
+  soft(2.3, .3, 0, 5, .75, 2.15, paint.sofa.frame, .18, { id: 'sofaback' });
+  for (const x of [2.5, 4.75]) soft(x, .8, .2, 2.35, 1.7, .72, paint.sofa.back, undefined, { id: 'sofaseat' + x });
+  for (const x of [2.05, 6.95]) soft(x, .3, 0, .6, 2.25, 1.35, paint.sofa.frame, .16, { id: 'sofaarm' + x });
   pillow([3.1, 1.0, 1.25], [-.35, .3, -.2]);
   {
     const check = (i, k) => (i % 2 && k % 2 ? '#a8483f' : i % 2 || k % 2 ? '#d58a70' : '#f3e3c3'), blanket = { id: 'blanket' };
@@ -268,9 +268,9 @@ moved([4.8, 1.375], plan.sofa.at, { size: [4.6 / 5.5, 1, 1] }, () => {
 // ---- an armchair by the fire
 {
   const to = group(scene, [plan.chair.at[0], 0, plan.chair.at[1]], plan.chair.turn), frame = paint.sofa.chair;
-  soft(-1.075, -1.1, 0, 2.2, .6, 1.95, frame, .16, { to });
-  soft(-.875, -.7, .15, 1.8, 1.7, .65, paint.sofa.cushion, .13, { to });
-  for (const x of [-1.325, .825]) soft(x, -1.1, 0, .5, 2.2, 1.2, frame, .14, { to });
+  soft(-1.075, -1.1, 0, 2.2, .6, 1.95, frame, .16, { to, id: 'chairback' });
+  soft(-.875, -.7, .15, 1.8, 1.7, .65, paint.sofa.cushion, .13, { to, id: 'chairseat' });
+  for (const x of [-1.325, .825]) soft(x, -1.1, 0, .5, 2.2, 1.2, frame, .14, { to, id: 'chairarm' + x });
 }
 
 // ---- coffee table with hot cocoa and snacks
@@ -482,7 +482,7 @@ export function furnish(decor) {
 
 // ---- a desk for two, with a stool each
 moved([0, 0], plan.desk.at, {}, () => {
-  soft(-2.2, -.65, 1.3, 4.4, 1.3, .2, '#a87650', .05);
+  soft(-2.2, -.65, 1.3, 4.4, 1.3, .2, '#a87650', .05, { id: 'desktop' });
   for (const x of [-2.05, 1.8]) box(x, -.5, 0, .25, 1, 1.3, '#5e3b2a', { id: 'tableleg' });
   box(-1.8, .35, .75, 3.6, .1, .5, '#8f6040', { id: 'tableleg' });
   for (const [x, colour] of [[-1.05, '#74a78e'], [1.05, paint.sofa.cushion]]) {

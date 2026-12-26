@@ -29,7 +29,8 @@ function travelHat(part, to, [x, y, z], size = 1) {
   part(ball(.37, .22, .37), '#c8453a', [0, .09, 0], 'hat', hat);
   part(ball(.09, .09, .09), '#f7efe0', [0, .33, 0], 'bobble', hat);
 }
-const packed = (part, body) => suitcase(part, group(body, [-1.38, -.05, .5], Math.PI / 4 - .3));
+// On the armrest beside the first seat, and on the empty cushion beside the second.
+const packed = (part, body, slot) => suitcase(part, group(body, [-1.38, slot ? .1 : .44, .5], Math.PI / 4 - .3));
 // Blanket, its hem and a pillow, for someone lying down.
 function bed(part, body, [y, z], width = .86) {
   part(brick(width, .4, .74, .7), '#5f7fb0', [0, y, z], 'blanket', body);
@@ -219,7 +220,7 @@ export function cat(slot, asleep, plans = '', { coat = 'grey', load = 'toast', w
       ears.push({ ear, s, turn: s * -.35 });
       part(new T.ConeGeometry(.17, .34, 4), grey, [0, .17, 0], 'ear', ear);
     }
-    packed(part, seat);
+    packed(part, seat, slot);
   }
   // The tail stands between the toast and the back of the seat, and bends to the side only above the toast. Asleep it
   // lies along the cat's side. Keep it in front of z = -.93, where the back of the sofa begins.
@@ -296,15 +297,15 @@ export function capybara(slot, asleep, plans = '', { coat = 'brown', load = 'yuz
     part(brick(.86, .16, .5, .7), '#f3ead8', [0, .05, .95], 'pillow');
     nightcap(part, group(head, [0, .42, -.08]));
     if (load === 'yuzu') {
-      part(ball(.24, .21, .24), '#f4b731', [.98, .2, .55], 'yuzu');
-      part(new T.BoxGeometry(.18, .06, .12), '#6f9a4a', [1.03, .42, .55], 'leaf');
-    } else if (balanced) onTop[load](part, group(body, [.98, -.38, .55]));
+      part(ball(.24, .21, .24), '#f4b731', [.86, .2, 1.02], 'yuzu');
+      part(new T.BoxGeometry(.18, .06, .12), '#6f9a4a', [.91, .42, 1.02], 'leaf');
+    } else if (balanced) onTop[load](part, group(body, [.86, -.38, 1.02]));
   }
   if (plans === 'out') {
     part(new T.CylinderGeometry(.38, .44, .16, 9), '#c8453a', [0, .42, .02], 'hat', head);
     part(ball(.38, .24, .38), '#c8453a', [0, .52, .02], 'hat', head);
     part(new T.CylinderGeometry(.68, .74, .26, 9), '#4f8a6a', [0, 1.0, .02], 'scarf');
-    packed(part, body);
+    packed(part, body, slot);
   }
   const { move, play } = lively('capybara', slot, asleep, { to: body, head, eyes, ears, loose, low: .4, extra({ act, into, during, yawn, moving }) {
     if (act === 'chew') moving();
@@ -330,7 +331,7 @@ function company(kind, slot, build, asleep, plans, { load = 'none', wear = [] } 
   let loose = null;
   const lifted = plans ? .3 : hatHeight(wear);
   if (load !== 'none') {
-    if (plans === 'sleep') onTop[load](part, group(body, [.98, -.38, .55]));
+    if (plans === 'sleep') onTop[load](part, group(body, [.86, -.38, 1.02]));
     else onTop[load](part, loose = group(group(face, [top[0], top[1] - .42 + lifted, top[2]])));
   }
   if (!plans) dress(part, wear, { head: face, body, top, neck });
@@ -341,7 +342,7 @@ function company(kind, slot, build, asleep, plans, { load = 'none', wear = [] } 
   if (plans === 'out') {
     travelHat(part, face, [top[0], top[1] + .02, top[2]]);
     dress(part, ['scarf'], { head: face, body, top, neck });
-    packed(part, body);
+    packed(part, body, slot);
   }
   const eyes = (x, y, z, [wide, tall] = [.13, .16]) => {
     for (const s of [-1, 1]) {
@@ -388,7 +389,7 @@ export function shiba(slot, asleep, plans = '', style = {}) {
       part(new T.ConeGeometry(.1, .22, 4), '#f3cfae', [0, .16, .08], 'inner' + s, ear);
       part(new T.BoxGeometry(.12, .07, .05), pale, [s * .22, .26, .42], '', face, { id: 'detail' }); // the pale spots over its eyes
     }
-    const tail = group(body, [0, asleep ? .4 : .6, -.6]);
+    const tail = group(body, [0, asleep ? .5 : .78, asleep ? -.38 : -.42]); // curled over its back, clear of the seat's
     part(new T.TorusGeometry(.22, .14, 6, 10, 4.6), fur, [0, asleep ? .22 : .24, -.12], 'tail', tail).rotation.y = Math.PI / 2;
     // wags when it is petted, a little even in its sleep
     const extra = ({ happy, into }) => { tail.rotation.z = happy ? (Math.floor(into * 8) % 2 ? 1 : -1) * (asleep ? .12 : .3) : 0; };
@@ -403,7 +404,7 @@ export function rabbit(slot, asleep, plans = '', style = {}) {
   const [fur, pale, inner] = rabbitCoats[style.coat ?? 'brown'];
   const { eyes, finish } = company('rabbit', slot, (part, body) => {
     part(ball(.6, asleep ? .46 : .56, .66), fur, [0, asleep ? .42 : .5, -.18], 'body');
-    part(ball(.2, .2, .16), pale, [0, .4, -.84], 'tail');
+    part(ball(.2, .2, .16), pale, [0, .4, -.75], 'tail');
     if (!asleep) part(ball(.36, .34, .2), pale, [0, .46, .38], 'chest');
     for (const s of [-1, 1]) {
       part(ball(.2, .12, .34), pale, [s * .3, .1, asleep ? .54 : .34], 'paw' + s);
