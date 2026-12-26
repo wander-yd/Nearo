@@ -354,7 +354,7 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
   }
   if (pose === 'nap') { // dozes off with a cheek on one hand, the other on a small cushion
     reach(-1.2, .1, -.9, -1.1);
-    part(brick(1.1, .24, .6, .7), '#8fb7d6', [0, .32, .72], 'cushion', held);
+    part(brick(.66, .24, .6, .7), '#8fb7d6', [-.13, .32, .72], 'cushion', held); // between the pens and the books
     letters = group(root);
     for (const [x, y, size] of [[0, 0, .3], [slot ? .5 : -.5, .5, .42]]) for (const [dx, dy, w, tilt] of [[0, .5, 1, 0], [0, 0, 1.25, .8], [0, -.5, 1, 0]]) part(new T.BoxGeometry(size * w, size * .24, .08), '#fff6e4', [x + dx * size, y + dy * size, 0], '', letters, { id: 'detail', flat: true }).rotation.z = tilt;
   }
@@ -529,8 +529,8 @@ export function person(slot, look, pose, { atDesk = false, stands = onFeet(pose)
       const up = pose === 'stretch' ? hold(s % 6, 1.6, 3.6, moving, .4) : hold(seldom, 17, 18.3, moving, .4);
       hand(0, [.56 + up * .74, .02 + up * 1.23, .5 - up * .4], .2 + up * .3); // leans on both hands; stretching goes up and out, because straight up the short arms end in the hair
       hand(1, [-.56 - up * .74, .02 + up * 1.23, .5 - up * .4], .2 + up * .3);
-      body.rotation.x = .1 - .26 * up;
-      hx -= .1 * up;
+      body.rotation.x = .1 - .1 * up; // further back the hood would go into the seat's
+      hx -= .04 * up;
       if (up > .7) shut = true;
     }
     if (pose === 'stand') { // stops on a walk and looks round
