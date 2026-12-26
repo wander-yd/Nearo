@@ -396,14 +396,19 @@ try {
     const nearo = async () => { shell('am start -W -n app.nearo/.MainActivity'); await until('Nearo', onTop, 15_000); await sleep(1500); };
 
     // Presses a button among the notifications, which may be folded up.
-    const shade = async name => {
+    const shade = async (name, row) => {
       shell('cmd statusbar expand-notifications');
       await sleep(1500);
       shell('input swipe 270 900 270 150 400');
       await sleep(1500);
       shot('8-' + name.split(' ')[0].toLowerCase());
-      try { await press(name); } catch { await press('Expand'); await press(name); }
-      shell('cmd statusbar collapse');
+      try {
+        if (row) { // folded up: its own arrow opens it
+          await tap(479, middle(find(row))[1]);
+          shot('8-notice-open');
+        }
+        await press(name);
+      } finally { shell('cmd statusbar collapse'); }
     };
 
     await nearo();
@@ -452,7 +457,7 @@ try {
     // The notification's button ends it.
     await dialer();
     await moves('behind another app again');
-    await shade('Turn camera off');
+    await shade('Turn camera off', 'Your camera is on');
     await until('the end', async () => !service() && await watcher.evaluate(() => document.getElementById('their').hidden), 15_000);
     await nearo();
     assert.equal(await page.run(`document.getElementById('cam').classList.contains('live')`), false);
