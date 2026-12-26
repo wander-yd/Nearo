@@ -2,16 +2,18 @@
 // set TEST_DATABASE_URL, otherwise these tests are skipped. They use a database of their own.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createServer } from 'node:http';
 import pg from 'pg';
 import { WebSocket } from 'ws';
-import { launch, newUser, roomPath, roomReady, startServer, until } from './helpers.js';
+import { launch, newUser, openPanel, roomPath, roomReady, startServer, until } from './helpers.js';
 
 const database = process.env.TEST_DATABASE_URL;
 const skip = database ? false : 'set TEST_DATABASE_URL to run sign-up tests';
 const name = 'nearo_signup_' + process.pid;
 const hex32 = () => randomBytes(16).toString('hex');
-let server, browser, sql, own, first;
+let server, browser, sql, own, first, keys;
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 }); // stands in for Google's
 
 before(async () => {
   if (!database) return;
@@ -20,12 +22,15 @@ before(async () => {
   await sql.query('CREATE DATABASE ' + name);
   own = new URL(database);
   own.pathname = '/' + name;
-  server = await startServer({ env: { DATABASE_URL: own.href, SIGN_UP: '' } });
+  keys = createServer((request, response) => response.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'one' }] })));
+  await new Promise(done => keys.listen(0, done));
+  server = await startServer({ env: { DATABASE_URL: own.href, SIGN_UP: '', GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'x', GOOGLE_KEYS_URL: 'http://localhost:' + keys.address().port } });
   browser = await launch();
 });
 after(async () => {
   await browser?.close();
   await server?.stop();
+  keys?.close();
   await sql?.query('DROP DATABASE IF EXISTS ' + name + ' WITH (FORCE)');
   await sql?.end();
 });
@@ -112,8 +117,67 @@ test('a friend who was let in at the café can have an account, once', { skip },
   guest.ws.send(JSON.stringify({ befriend: guest.news.people.find(one => !one.guest).id, token }));
   await when(() => host.news.people.some(one => one.tie === 'asks'));
   assert.equal((await make('x', { pass: guest.pass })).status, 403);
-  host.ws.close();
-  guest.ws.close();
+  // They are friends now. One of the two invites them, and they come in without a code or a knock.
+  host.ws.send(JSON.stringify({ befriend: host.news.people.find(one => one.guest).id }));
+  await when(async () => (await call('GET', '/api/friends', first)).friends?.length);
+  const { friends: [{ id }] } = await call('GET', '/api/friends', first), { pairing: { home } } = await call('GET', '/api/me', token);
+  guest.ws.send(JSON.stringify({ leave: true }));
+  await when(() => host.news.people.length === 1);
+  let invites = [];
+  const atHome = new WebSocket(server.url.replace('http', 'ws') + '/r/' + home + '?id=' + hex32(), ['nearo', token]);
+  atHome.on('message', bytes => { invites = JSON.parse(bytes).invites ?? invites; });
+  await when(() => atHome.readyState === WebSocket.OPEN);
+  host.ws.send(JSON.stringify({ invite: id }));
+  await when(() => invites.length);
+  const back = open(['nearo-cafe', invites[0].key]);
+  await when(() => back.ws.readyState === WebSocket.OPEN);
+  back.ws.send(JSON.stringify({ knock: { name: '阿哲', look: 0, token } }));
+  await when(() => back.news?.people.length === 2);
+  for (const ws of [host.ws, guest.ws, atHome, back.ws]) ws.close();
+});
+
+test('a new device of someone who has an account still gets in: 8 digits, passkey, Google', { skip }, async () => {
+  const token = page => page.evaluate(() => localStorage.getItem('body-doubling:token'));
+  const arrived = async page => {
+    await page.waitForURL(/\/r\//);
+    return (await call('GET', '/api/me', await token(page))).self;
+  };
+  const { self } = await call('GET', '/api/me', first);
+  const reader = async (page, passkeys = []) => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    for (const credential of passkeys) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+    return async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
+  };
+  // From the front page, as anybody would.
+  const digits = await newUser(browser), passkeys = await reader(digits);
+  await digits.goto(server.url + '/');
+  await digits.click('#have-account');
+  await digits.fill('#pair-input', (await call('POST', '/api/pair', first, {})).code);
+  await digits.click('#pair-submit');
+  assert.equal(await arrived(digits), self);
+
+  await roomReady(digits);
+  await openPanel(digits, 'settings');
+  await digits.click('#signins');
+  await digits.click('#add-passkey');
+  await digits.waitForSelector('#signin-list li');
+  const finger = await newUser(browser);
+  await reader(finger, await passkeys());
+  await finger.goto(server.url + '/pair');
+  await finger.click('#signin-passkey');
+  assert.equal(await arrived(finger), self);
+
+  const google = async started => {
+    const { state, nonce } = started, base64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const text = base64({ alg: 'RS256', kid: 'one' }) + '.' + base64({ iss: 'https://accounts.google.com', aud: 'test-client', sub: 'an', email: 'an@example.com', nonce, exp: Date.now() / 1000 + 600 });
+    return { state, token: text + '.' + sign('RSA-SHA256', Buffer.from(text), privateKey).toString('base64url') };
+  };
+  assert.equal((await call('POST', '/api/google/finish', first, await google(await call('POST', '/api/google/start', first, { app: true, add: true })))).status, 204);
+  const signedIn = await call('POST', '/api/google/finish', null, await google(await call('POST', '/api/google/start', null, { app: true })));
+  assert.equal((await call('GET', '/api/me', signedIn.token)).self, self);
+  assert.deepEqual([digits.errors, finger.errors], [[], []]);
 });
 
 test('SIGN_UP=open lets everybody in', { skip }, async () => {

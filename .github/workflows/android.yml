@@ -4,7 +4,7 @@ name: Android app
 # comes out unsigned; it is signed by hand with the key kept outside this repo.
 on:
   pull_request:
-    paths: ['android/**', 'desktop/page/**', 'desktop/build-page.mjs', '.github/workflows/android.yml']
+    paths: ['android/**', 'desktop/page/**', 'desktop/build-page.mjs', 'test/helpers.js', '.github/workflows/android.yml']
 
 jobs:
   android:
