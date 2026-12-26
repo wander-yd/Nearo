@@ -244,6 +244,7 @@ test('from version 11 on the app shows its own, behind other apps only while it 
   await until(theirs, 'away', () => document.getElementById('their-words').textContent === '离开一下');
   assert.ok(await off(), 'the camera itself is off');
   await setHidden(mine, false);
+  await app('stay');
   await moving(theirs, 'the picture back');
   await app('stop');
   await theirs.waitForSelector('#their', { state: 'hidden' });

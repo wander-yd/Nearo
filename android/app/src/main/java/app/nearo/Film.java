@@ -29,7 +29,7 @@ import java.util.Set;
  * soon as the phone is locked or the room is put away, it rests until Nearo itself is on the screen again.
  *
  * The page gets window.nearoFilm: it says "on" while the other one may see it and "off" after that, and hears "stay"
- * or "rest", for when Nearo leaves the screen, and "stop" when the notification's button was pressed.
+ * or "rest" while it is on, and "stop" when the notification's button was pressed.
  */
 public class Film extends Service {
   private static final int NOTICE = 9; // TimerEnd has 1, FloatService 7, Playing 8
@@ -44,8 +44,8 @@ public class Film extends Service {
     @Override public void run() {
       clock.removeCallbacks(this);
       if (!live) return;
-      if (!may()) resting = behind;
-      tell(resting || !may() ? "rest" : "stay");
+      if (behind && !may()) resting = true;
+      tell(resting ? "rest" : "stay");
       if (resting) end();
       else clock.postDelayed(this, 1000);
     }
@@ -56,9 +56,9 @@ public class Film extends Service {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
     WebViewCompat.addWebMessageListener(web, "nearoFilm", Set.of(site), (view, message, origin, mainFrame, reply) -> {
       if (!mainFrame) return;
-      if (page != reply) told = "";
       page = reply;
       live = "on".equals(message.getData());
+      told = "";
       Log.i("Nearo", "Camera " + message.getData());
       if (!live) end(); else if (!behind) begin();
       look.run();

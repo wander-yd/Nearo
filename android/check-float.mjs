@@ -443,7 +443,8 @@ try {
     shell('wm dismiss-keyguard');
     await sleep(3000);
     assert.equal(service(), false);
-    assert.equal(await page.run(`document.getElementById('cam-preview').srcObject`), null, 'the camera is off');
+    const rested = () => page.run(`document.getElementById('cam-preview').srcObject === null`);
+    await until('the camera to be off', rested, 10_000).catch(async error => { console.log('hidden, live:', await page.run(`document.hidden + ' ' + document.getElementById('cam').className`)); throw error; });
     await nearo();
     await moves('the picture again', 40_000);
 

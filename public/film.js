@@ -20,7 +20,7 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
   let told = ''; // what the server last heard
   // In the Android app the camera goes on behind other apps while the floating room is there (Film.java says so).
   const app = window.nearoFilm ?? null;
-  let stays = false, saidApp = 'off', busy = 0; // busy: a camera is being opened
+  let stays = true, saidApp = 'off', busy = 0; // busy: a camera is being opened
   if (app) {
     app.onmessage = ({ data }) => {
       if (data === 'stop') stop(); else stays = data === 'stay';
@@ -29,7 +29,7 @@ export function createFilm({ stage, t, notify, paired, friend, name, size, setSi
     app.postMessage('off'); // a new page starts without
     document.addEventListener('visibilitychange', () => changed());
   }
-  const shown = () => !document.hidden || (live && stays);
+  const shown = () => (app && live ? stays : !document.hidden);
   let out = null, into = null; // the links for your picture and for theirs: { n, peer, size, since, works, last }
   let tries = 0, again = 0;
   let place = 'corner';
