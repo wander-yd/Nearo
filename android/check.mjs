@@ -142,8 +142,9 @@ try {
   await askForPhoto(false);
   await touch('Don.t allow');
   await until('the gallery', () => !onTop() && !cameraOnTop(), 20_000);
+  await sleep(2500); // while it still opens, going back twice would leave Nearo too
   shell('input keyevent 4');
-  await until('Nearo again', () => onTop() || void shell('input keyevent 4'), 15_000);
+  await until('Nearo again', onTop, 15_000);
   await until('the page to hear there is none', () => page.run(`window.shot === 'none'`), 10_000);
   await askForPhoto(true);
   await touch('While using the app');
