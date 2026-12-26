@@ -11,6 +11,7 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:${DB_PASSWORD:?See README.md}@db:5432/postgres
       ROOM_SECRET: ${ROOM_SECRET:?See README.md}
+      SIGN_UP: ${SIGN_UP:-}
       JAMENDO_ID: ${JAMENDO_ID:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}

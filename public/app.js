@@ -406,14 +406,15 @@ async function syncAccount() {
   return true;
 }
 
-let tunesOn = false, accountsOn = false, googleOn = false;
+let tunesOn = false, accountsOn = false, googleOn = false, signUpOn = true;
 const configReady = fetch('/api/config', { signal: AbortSignal.timeout(4000) })
-  .then(response => response.json()).then(config => { tunesOn = Boolean(config.tunes); accountsOn = Boolean(config.accounts); googleOn = config.google === true && googleFits; })
+  .then(response => response.json()).then(config => { tunesOn = Boolean(config.tunes); accountsOn = Boolean(config.accounts); signUpOn = config.signUp !== false; googleOn = config.google === true && googleFits; })
   .catch(() => {});
 
 // Gives this browser an account of its own, with everything it has so far. Two
-// tabs opened together must not make one each, so they take turns.
-async function ensureAccount() {
+// tabs opened together must not make one each, so they take turns. Where only invited
+// people can have one, the invite they came with goes along; an error's key is what to show.
+async function ensureAccount(invite = waitingInvite()) {
   await configReady;
   if (token || !accountsOn) return;
   const create = async () => {
@@ -422,9 +423,9 @@ async function ensureAccount() {
     try { token = localStorage.getItem(tokenKey); } catch {}
     if (token) return;
     const everything = () => ({ name: myName, rooms: loadRooms().map(roomPayload), self: selfId(), look: storedLook() });
-    const sent = everything();
+    const sent = { ...everything(), ...(invite && { invite }) };
     const response = await api('/api/account', { method: 'POST', body: sent, auth: false });
-    if (!response.ok) throw new Error(response.status);
+    if (!response.ok) throw Object.assign(new Error(response.status), response.status === 403 && { key: 'inviteOnly' });
     setToken((await response.json()).token);
     // Whatever changed while the account was being made.
     const now = everything(), changed = key => JSON.stringify(now[key]) !== JSON.stringify(sent[key]);
@@ -446,6 +447,9 @@ const bring = () => ({ rooms: loadRooms().map(roomPayload), self: selfId() });
 const post = (path, body = {}, timeout) => api(path, { method: 'POST', body, timeout });
 // An invite that waits until this browser is signed in.
 const inviteKey = 'body-doubling:invite';
+function waitingInvite() {
+  try { return sessionStorage.getItem('body-doubling:invite'); } catch { return null; }
+}
 const optionsFrom = path => async () => {
   const response = await post(path);
   if (!response.ok) throw new Error(response.status);
@@ -520,12 +524,15 @@ async function showSignIn() {
     signingIn = false;
     if (!passkeyButton.hidden) options.prepare();
   };
+  const goOn = () => {
+    const invite = waitingInvite();
+    try { sessionStorage.removeItem(inviteKey); } catch {}
+    location.replace(invite ? '/invite#' + invite : '/');
+  };
   const finish = async result => {
     await arrive(result);
     if (ticket) await post('/api/me/google', { ticket }).catch(() => {});
-    let invite = null;
-    try { invite = sessionStorage.getItem(inviteKey); sessionStorage.removeItem(inviteKey); } catch {}
-    location.replace(invite ? '/invite#' + invite : '/');
+    goOn();
   };
   const refused = (response, unknown) => ({ 404: unknown, 429: 'signInBusy', 400: 'signInFail' })[response.status] ?? 'accountError';
 
@@ -558,7 +565,9 @@ async function showSignIn() {
     ticket = result.ticket;
     byId('signin-ways').hidden = true;
     byId('signin-new').hidden = false;
-    return 'asked';
+    const newcomer = signUpOn || Boolean(waitingInvite());
+    byId('google-first').hidden = !newcomer;
+    return newcomer ? 'asked' : 'inviteOnly';
   };
   googleButton.addEventListener('click', () => attempt(async () => {
     if (!askApp) return goToGoogle(false);
@@ -581,7 +590,7 @@ async function showSignIn() {
     await ensureAccount();
     const response = await post('/api/me/google', { ticket });
     if (!response.ok) return response.status === 409 ? 'googleTaken' : refused(response, 'signInFail');
-    location.replace('/');
+    goOn();
   }));
   // Coming back from Google with the browser's back button shows this page again as it was left.
   addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
@@ -660,9 +669,9 @@ function offerPairing({ title, hint, yes, yesKey, code }) {
     say('linking');
     let problem;
     try {
-      await ensureAccount();
+      await ensureAccount(code);
       problem = await yes();
-    } catch { problem = 'accountError'; }
+    } catch (error) { problem = error.key ?? 'accountError'; }
     if (!problem) return;
     say(problem);
     accept.disabled = problem === 'askSent';
@@ -758,7 +767,7 @@ function setupSignIns() {
     byId('account-status').textContent = '';
     delete byId('account-status').dataset.i18n;
     draw();
-    load().catch(() => say('accountError'));
+    load().catch(error => say(error.key ?? 'accountError'));
   });
   addPasskey.addEventListener('click', async () => {
     if (signingIn) return;
@@ -984,9 +993,9 @@ function showOwnLink(say, welcome = false) {
     hint.dataset.i18n = accountsOn ? 'welcomeHome' : 'welcomeHint';
     hint.textContent = t(hint.dataset.i18n);
     const solo = document.getElementById('solo');
-    solo.hidden = false;
+    solo.hidden = accountsOn && !signUpOn;
     solo.className = 'subtle';
-    solo.addEventListener('click', accountsOn ? () => { say('opening'); goHome().catch(() => say('accountError')); } : goToNewRoom);
+    solo.addEventListener('click', accountsOn ? () => { say('opening'); goHome().catch(error => say(error.key ?? 'accountError')); } : goToNewRoom);
     const code = document.getElementById('have-invite');
     for (const el of [code, document.getElementById('have-account')]) el.hidden = !accountsOn;
     if (accountsOn) { // whoever was sent here has a code: that comes first
@@ -1016,20 +1025,21 @@ if (location.pathname === '/') {
   saveRooms(rooms);
   const wantList = new URLSearchParams(location.search).has('list');
   await configReady;
-  if (wantList && (!accountsOn || location.hash === '#link')) {
+  const outside = accountsOn && !signUpOn && !token; // only an invite or signing in leads further
+  if (wantList && !outside && (!accountsOn || location.hash === '#link')) {
     if (accountsOn) showLinkDevice();
     else showRoomList(rooms);
     await new Promise(() => {});
   }
-  if (accountsOn && (token || rooms.length)) {
+  if (accountsOn && !outside && (token || rooms.length)) {
     try {
       await goHome();
       await new Promise(() => {});
     } catch {} // the server cannot say: open what this browser knows
   }
-  const known = homePath() ?? (rooms.length === 1 || accountsOn ? rooms[0]?.path : null);
+  const known = outside ? null : homePath() ?? (rooms.length === 1 || accountsOn ? rooms[0]?.path : null);
   if (known) location.replace(known);
-  else if (rooms.length) showRoomList(rooms);
+  else if (rooms.length && !accountsOn) showRoomList(rooms);
   else {
     showOnly('link-view');
     const message = document.getElementById('link-message');
@@ -2658,7 +2668,7 @@ function drawPairing() {
     const made = el('button', t(key), { className: look + ' wide' });
     made.addEventListener('click', async () => {
       made.disabled = true;
-      try { await action(); } catch { sayPairing('accountError'); }
+      try { await action(); } catch (error) { sayPairing(error.key ?? 'accountError'); }
       made.disabled = false;
     });
     return made;
@@ -2758,6 +2768,7 @@ async function pairingChanged() {
 }
 // The server closed this room for us: someone else's home, or one whose pairing ended.
 async function putOut(code) {
+  if (!token && !signUpOn) return location.replace(code === 4006 ? '/pair?home' : '/');
   await ensureAccount();
   await readPairing();
   if (homePath() === location.pathname) return location.reload(); // it is ours after all

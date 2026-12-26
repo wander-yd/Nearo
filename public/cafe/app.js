@@ -254,7 +254,7 @@ async function ensureAccount() {
       store('self', self);
     }
     const name = stored('name') || comeName.value.trim() || stored('cafe-name') || '';
-    const response = await fetch('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, rooms: [], self, look: storedJson('look') ?? guestLooks[look] }), signal: AbortSignal.timeout(8000) });
+    const response = await fetch('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, rooms: [], self, look: storedJson('look') ?? guestLooks[look], pass }), signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error(response.status);
     ({ token } = await response.json());
     store('token', token);

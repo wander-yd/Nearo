@@ -33,7 +33,7 @@ export function setupReadingKey({ byId, api, t, ensureAccount, dayName }) {
   const attempt = async work => {
     say('');
     make.disabled = true;
-    try { await work(); } catch { say(t('accountError')); }
+    try { await work(); } catch (error) { say(t(error.key ?? 'accountError')); }
     make.disabled = false;
   };
   byId('reading-row').addEventListener('click', () => {
