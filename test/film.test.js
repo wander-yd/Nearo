@@ -264,6 +264,24 @@ test('from version 11 on the app shows its own, behind other apps only while it 
   assert.ok(await off());
 });
 
+test('the page of what runs behind other apps opens and ends it', { skip }, async () => {
+  const { room, people } = await two('10.9.0.9');
+  const page = await newUser(browser, { ...phone, userAgent: 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/140.0 Mobile NearoApp/12' });
+  await page.addInitScript(() => { window.said = []; window.nearoFilm = { postMessage: text => said.push(text) }; window.nearoFloat = { postMessage() {} }; });
+  const mine = await visit(people[0], room, null, page);
+  const open = async () => { await mine.click('#menu'); await mine.click('#running-row'); };
+  await open();
+  await mine.click('[data-running=film]');
+  await mine.waitForSelector('#cam-panel:visible');
+  await mine.waitForSelector('#cam-go:enabled');
+  assert.deepEqual(await mine.evaluate(() => said), ['off'], 'nobody else sees it yet');
+  await mine.click('#cam-go');
+  await open();
+  await mine.click('[data-running=film][aria-checked=true]');
+  await until(mine, 'the camera off', () => document.getElementById('cam-preview').srcObject === null && said.at(-1) === 'off');
+  assert.deepEqual(await mine.evaluate(() => said), ['off', 'on', 'off']);
+});
+
 test('the server hands it only to the other one at home, and only what a camera needs', { skip }, async () => {
   const { room, people } = await two('10.9.0.7');
   const join = async (token, path = '/r/' + room) => {

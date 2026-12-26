@@ -58,6 +58,7 @@ const sources = Object.entries({
   '/photos.js': ['photos.js', 'text/javascript'],
   '/lock.js': ['lock.js', 'text/javascript'],
   '/film.js': ['film.js', 'text/javascript'],
+  '/running.js': ['running.js', 'text/javascript'],
   '/day.js': ['day.js', 'text/javascript'],
   '/day-wheel.js': ['day-wheel.js', 'text/javascript'],
   '/sounds.js': ['sounds.js', 'text/javascript'],
