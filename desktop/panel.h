@@ -33,6 +33,7 @@ static const char
   *ICON_APP = "4 5 20 5 20 19 4 19 4 5|10 9 15 12 10 15 10 9",
   *ICON_NOTE = "9 18 9 5 19 3 19 16|9 18 8 20 6 20.5 4 19.5 4 17.5 6 16 9 16.5|19 16 18 18 16 18.5 14 17.5 14 15.5 16 14 19 14.5",
   *ICON_RAIN = "7 15 4.5 13.8 3.5 11.5 4.5 9.2 7 8 8.5 5 11.5 3.5 14.8 4.3 16.8 7.3 19.5 8.3 20.5 11 19.6 13.6 17 15|8 17.5 7 20.5|12 17.5 11 20.5|16 17.5 15 20.5",
+  *ICON_SKY = "8 19 5.5 18 4.5 15.8 5.5 13.6 8 12.8 9.5 10.3 12.3 9.5 15 10.6 16.2 13 18.8 13.6 20 15.8 19 18 16.8 19 8 19|6.6 10.2 6.9 8 8.4 6.4 10.5 6 12.6 6.8|9.8 3.5 9.8 2.5|4.9 4.6 4.1 3.8|3 9 2 9|14.6 4.6 15.4 3.8",
   *ICON_CUP = "5 9 17 9 17 15 15 19 7 19 5 15 5 9|17 11 20 11 20 15 17 15|9 3 9 6|13 3 13 6",
   *ICON_PAUSES = "4 8 4 16|8 5 8 19|12 9 12 15|16 12 16 12.1|20 5 20 19",
   *ICON_SIGN = "14 4 19 4 19 20 14 20|4 12 14 12|10 8 14 12 10 16",
@@ -180,12 +181,12 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     pen.text(heights[i], at, 13, on ? DARK : LIGHT, true);
   }
   auto toggle = [&](int i, int id, const char *lines, const wchar_t *name, bool on) {
-    float x = P + i * (third + 8);
-    D2D1_RECT_F at = D2D1::RectF(x, 230, x + third, 288);
+    const float fourth = (W - 2 * P - 24) / 4, x = P + i * (fourth + 8);
+    D2D1_RECT_F at = D2D1::RectF(x, 230, x + fourth, 288);
     place_(id, at);
     pen.box(at, 11, on ? WARM : LIGHT, on ? 1 : under == id ? .22f : .13f);
-    icon(pen, lines, x + third / 2 - 11, 237, on ? DARK : LIGHT);
-    pen.text(name, D2D1::RectF(x, 262, x + third, 282), 13, on ? DARK : LIGHT, true);
+    icon(pen, lines, x + fourth / 2 - 11, 237, on ? DARK : LIGHT);
+    pen.text(name, D2D1::RectF(x - 4, 262, x + fourth + 4, 282), 13, on ? DARK : LIGHT, true);
   };
   // Nearo's own music and surroundings
   slider(MUSIC_BAR, ICON_NOTE, soundVolume[MUSIC], 0, 100, 294, MUSIC_ON, soundOn[MUSIC] && !soundRests[MUSIC]);
@@ -213,6 +214,7 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
   toggle(0, SAVER, ICON_SAVER, T(L"省電"), saver);
   toggle(1, LOCK, ICON_LOCK, T(L"固定"), locked);
   toggle(2, THROUGH, ICON_THROUGH, T(L"穿過"), through);
+  toggle(3, SKY, ICON_SKY, T(L"天氣"), sky);
   D2D1_RECT_F open_ = D2D1::RectF(P, low, W - P - 52, low + 44), more = D2D1::RectF(W - P - 44, low, W - P, low + 44);
   place_(OPEN_SITE, open_);
   pen.box(open_, 11, under == OPEN_SITE ? 0xf0b878 : WARM);
@@ -285,7 +287,8 @@ static void pressPanel(int id) {
   else if (id == MUSIC_ON || id == AROUND_ON) pressSound(id - MUSIC_ON);
   else if (id >= SONG_BACK && id <= SONG_NEXT) { if (id == SONG_PLAY) restPaused = false; pressMedia(id == SONG_BACK ? MEDIA_BACK : id == SONG_NEXT ? MEDIA_NEXT : MEDIA_TOGGLE); }
   else if (id == LESS_MUSIC || id == MORE_MUSIC) { restEvery = std::clamp(restEvery + (id == MORE_MUSIC ? 1 : -1), 5, 60); keep(L"every", restEvery); }
-  else if (id == USE || id == SIGN || id == OPEN_SITE || id == QUIT) { closePanel(); return choose(id); }
+  else if (id == OPEN_SITE) { choose(id); return closePanel(); } // first, while the panel is still the window in use
+  else if (id == USE || id == SIGN || id == QUIT) { closePanel(); return choose(id); }
   else { choose(id); if (id == THROUGH) throughNow = through; }
   drawPanel();
 }

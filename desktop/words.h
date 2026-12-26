@@ -27,7 +27,7 @@ static const Word words[] = {
   { L"在「開始」也找得到 Nearo 了 ✨", L"在「开始」也找得到 Nearo 了 ✨", L"Nearo is in the Start menu now ✨" }, { L"已更新到新版 ✨", L"已更新到新版 ✨", L"Updated ✨" },
   // the panel
   { L"沒有牆", L"没有墙", L"No walls" }, { L"整間", L"整间", L"Cabin" }, { L"兩個人", L"两个人", L"Just us" }, { L"低", L"低", L"Low" }, { L"中", L"中", L"Mid" }, { L"高", L"高", L"High" },
-  { L"音樂", L"音乐", L"Music" }, { L"省電", L"省电", L"Saver" }, { L"固定", L"固定", L"Lock" }, { L"穿過", L"穿过", L"Through" }, { L"打開 Nearo", L"打开 Nearo", L"Open Nearo" }, { L"更多", L"更多", L"More" },
+  { L"音樂", L"音乐", L"Music" }, { L"省電", L"省电", L"Saver" }, { L"固定", L"固定", L"Lock" }, { L"穿過", L"穿过", L"Through" }, { L"天氣", L"天气", L"Weather" }, { L"打開 Nearo", L"打开 Nearo", L"Open Nearo" }, { L"更多", L"更多", L"More" },
   { L"一直在最上面", L"一直在最上面", L"Always on top" }, { L"全螢幕時藏起來", L"全屏时藏起来", L"Hide in full screen" }, { L"開機時打開", L"开机时打开", L"Open with Windows" }, { L"休息時音樂停", L"休息时音乐停", L"Pause music on breaks" },
   { L"專注中小停頓", L"专注中小停顿", L"Short pauses in focus" }, { L"每 {} 分鐘", L"每 {} 分钟", L"Every {} min" }, { L"回到右下角", L"回到右下角", L"Back to the corner" }, { L"用量", L"用量", L"Usage" },
   { L"登入", L"登录", L"Sign in" }, { L"登出", L"退出登录", L"Sign out" }, { L"關閉", L"关闭", L"Quit" },

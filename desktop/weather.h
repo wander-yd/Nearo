@@ -77,7 +77,7 @@ static void keepCompanyClose() {
 static void showWeather() { // every 60 ms
   static int beat = 0, ticks = 0;
   static wstring shown;
-  if (weather == L"clear" || look == L"cabin" || hidden || !rows || roomWidth < 1 || !IsWindowVisible(window)) {
+  if (!sky || weather == L"clear" || look == L"cabin" || hidden || !rows || roomWidth < 1 || !IsWindowVisible(window)) {
     if (cloud) { DestroyWindow(cloud); cloud = nullptr; }
     return;
   }

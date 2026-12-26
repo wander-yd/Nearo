@@ -119,7 +119,7 @@ $n = $r; Room; $open = Panel
 Write-Host "RESULT size dragged to its lowest: room $($n.R - $n.L) wide, now $($r.R - $r.L), panel open $open, moved $($q.L -ne $was.L -or $q.T -ne $was.T), $(Settings)"
 On-Panel 132 164; Click; On-Panel 140 60; Click; Start-Sleep 6; On-Panel 70 204; Click; Start-Sleep 2; Picture 'low'; On-Panel 240 204; Click; Start-Sleep 2; $open = Panel
 Write-Host "RESULT opacity and the whole cabin: panel open $open, $(Settings)"; Picture 'panelcabin'
-On-Panel 140 260; Click; On-Panel 230 260; Click; $open = Panel; Picture 'panelon'
+On-Panel 108 260; Click; On-Panel 175 260; Click; $open = Panel; Picture 'panelon'
 Write-Host "RESULT locked and through: panel open $open, $(Settings)"
 [void](Panel); $t = $q.T; On-Panel 250 398; $since = [Diagnostics.Stopwatch]::StartNew(); [Win]::mouse_event(2, 0, 0, 0, 0); [Win]::mouse_event(4, 0, 0, 0, 0)
 do { Start-Sleep -Milliseconds 20; [void](Panel) } while ($q.T -eq $t -and $since.ElapsedMilliseconds -lt 10000)
@@ -129,7 +129,7 @@ Start-Sleep 1; Picture 'panelmore'; On-Panel 100 117; Click; Write-Host "RESULT 
 Write-Host "RESULT Esc goes back, then closes: $still, $open"; Picture 'through'
 Room; $plain_ = Under $midX $low; [Win]::keybd_event(17, 0, 0, 0); Start-Sleep -Milliseconds 300; $ctrl = Under $midX $low; RightClick; [Win]::keybd_event(17, 0, 2, 0); $open = Panel
 Write-Host "RESULT clicks pass: room catches $plain_, with Ctrl $ctrl, panel opens $open"
-[void](Panel); On-Panel 230 260; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
+[void](Panel); On-Panel 175 260; Click; [void][Win]::SetCursorPos(60, 600); Click; $open = Panel; Room
 Write-Host "RESULT passing off again: room catches $(Under $midX $low), panel after a click elsewhere $open, $(Settings)"
 [void](Under $midX $low); RightClick; [void](Panel); [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{RIGHT}{RIGHT}'); Start-Sleep 1; Write-Host "RESULT keys: $(Settings)"
 [void](Panel); On-Panel 50 260; Click; Start-Sleep 14; $open = Panel; $p.Refresh(); Write-Host "RESULT to power saving from the panel: panel open $open, $((Use).mb) MB, $(Settings)"; Picture 'panelsaver'; On-Panel 70 204; Click; Start-Sleep 14; Picture 'saverlow'
@@ -211,6 +211,9 @@ Stop-Process $p; Start-Sleep 1
 Stop-Process $p; Start-Sleep 1
 Try-It 'rainyfloor' "look=floor" 14
 Room; Write-Host "RESULT the rain lets the mouse through: $(Under $midX $low)"
+function Sky { $w = [Win]::FindWindow('NearoNews', 'weather'); $w -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($w) }
+$was = Sky; RightClick; Start-Sleep 1; [void](Panel); On-Panel 242 260; Click; Start-Sleep 1; $off = Sky; Picture 'skyoff'; Write-Host "RESULT the weather switched off: before $was, off $off, $(Settings)"
+On-Panel 140 60; Click; Start-Sleep 5; [void](Panel); Picture 'skyoffcabin'; On-Panel 242 260; Click; Start-Sleep 5; Picture 'skyoncabin'; On-Panel 50 60; Click; Start-Sleep 5; Write-Host "RESULT and on again: $(Sky)"; [void][Win]::SetCursorPos(60, 600); Click; Start-Sleep 1
 [void](Friend 'mine?status=game'); [void](Friend 'say?status=guitar'); [void][Win]::SetCursorPos(5, 5); Start-Sleep 6; Write-Host "RESULT icons over the floor: $(Icons)"; Picture 'iconsfloor'
 [void](Friend 'say?status=walk'); Start-Sleep 7; Picture 'iconswalk'; [void](Friend 'say?status=guitar')
 Stop-Process $p; Start-Sleep 1; Try-It 'iconscabin' "look=cabin`r`nsaver=1`r`nopacity=70" 20; Write-Host "RESULT icons in power saving: $(Icons), $((Use).mb) MB"; Stop-Process $p; Start-Sleep 1
@@ -259,7 +262,13 @@ $inside = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }
 $blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); Write-Host "RESULT another room on the site: '$inside' became '$blue', same program $((Mine).Count)"
 [void](Friend 'paint?how=broken'); Start-Sleep 90; Picture 'brokenroom'; Write-Host "RESULT a room that doesn't work: '$((Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }))'"
 # ---- Nearo in a window of its own
-Hover; On-Card 24 28 end; Click; Start-Sleep 12; Picture 'site'
+Add-Type -Namespace Try -Name Front -MemberDefinition '[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint id); public static uint Id() { uint id; GetWindowThreadProcessId(GetForegroundWindow(), out id); return id; }'
+function Front { (Get-Process -Id ([Try.Front]::Id())).ProcessName }
+$other = Start-Process "$PSScriptRoot\out\player.exe" 'other' -PassThru; Start-Sleep 3
+function Open-Nearo { [void][Win]::SetCursorPos(300, 500); Click; $was = Front; Room; [void](Under $midX $low); RightClick; $open = Panel; On-Panel 100 ($q.B - $q.T - 34); Click; Start-Sleep 12; "panel $open, before $was, now $(Front)" }
+Write-Host "RESULT opened from the panel over another program with Nearo in its title: $(Open-Nearo)"; Picture 'site'
+Start-Process msedge 'about:blank'; Start-Sleep 5; [void](New-Object -ComObject WScript.Shell).AppActivate($other.Id); Start-Sleep 1
+Write-Host "RESULT and the open one comes back: $(Open-Nearo)"; Picture 'sitefront'; Stop-Process $other; Start-Sleep 1
 Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|chrome|firefox)\.exe' } | ForEach-Object { Write-Host "BROWSER $($_.Name) $($_.CommandLine)" }
 Write-Host "RESULT opens links: $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId)"
 Write-Host "RESULT windows of the browser: $((Get-Process msedge, chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ': ' + $_.MainWindowTitle }) -join ', ')"
