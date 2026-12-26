@@ -315,6 +315,14 @@ test('a page hands over what was used last and what was written, for the panel o
   assert.ok(!friend.heard.some(m => m.type === 'choices'), 'the friend hears nothing of it');
 });
 
+test('fifteen long statuses of your own fit in what the page hands over', async () => {
+  const path = roomPath(), me = hex32(), page = await enter(path, me), desk = await enter(path, me, true);
+  const own = Array.from({ length: 15 }, (_, i) => ({ emoji: '👨‍👩‍👧‍👦', words: '正'.repeat(18) + String(i).padStart(2, '0') })), focus = own.slice(0, 8).map(one => ({ act: 'custom', own: one }));
+  page.say({ choices: { now: ['eat', 'here', 'rest', 'laptop', 'phone', 'read', 'game', 'out'], focus, next: focus[0], own } });
+  assert.equal((await desk.wait('all of them', m => m.type === 'choices')).choices.own.length, 15);
+  assert.equal(page.ws.readyState, WebSocket.OPEN);
+});
+
 test('a page in a browser on Windows hands them over by itself, and again after a change', async () => {
   const path = roomPath(), user = await newUser(browser, { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
   await user.goto(server.url + path);

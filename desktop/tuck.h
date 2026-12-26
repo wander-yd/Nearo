@@ -122,7 +122,7 @@ static void pushed(HRAWINPUT which) {
   RAWINPUT one;
   UINT size_ = sizeof one;
   if (GetRawInputData(which, RID_INPUT, &one, &size_, sizeof(RAWINPUTHEADER)) == (UINT)-1 || one.header.dwType != RIM_TYPEMOUSE || one.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) return;
-  const int by = one.data.mouse.lastX, was = beyond;
+  const int by = one.data.mouse.lLastX, was = beyond;
   if (!by || GetCapture() != window || locked) return;
   POINT at;
   GetCursorPos(&at);
