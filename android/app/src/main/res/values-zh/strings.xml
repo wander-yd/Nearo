@@ -9,4 +9,7 @@
   <string name="timer_title">专注时间结束了</string>
   <string name="timer_text">休息一下吧 🌿</string>
   <string name="update">更新 Nearo</string>
+  <string name="film">镜头</string>
+  <string name="film_on">你的镜头开着</string>
+  <string name="film_off">关掉镜头</string>
 </resources>

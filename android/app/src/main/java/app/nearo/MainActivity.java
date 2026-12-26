@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -18,6 +19,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -40,8 +42,8 @@ import java.util.List;
 
 /** Shows the Nearo site and nothing else. Every other address goes to its own app, never to a browser. */
 public class MainActivity extends Activity {
-  // The end of this room's own timer, as public/app.js keeps it (roomKey), or 0.
-  private static final String TIMER_END = "(() => { try { return JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).end || 0; } catch { return 0; } })()";
+  // The end of this room's own timer, as public/app.js keeps it (roomKey), or 0; -1 when it is not to ring.
+  private static final String TIMER_END = "(() => { try { const { end, mute } = JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)); return mute && end > Date.now() ? -1 : end || 0; } catch { return 0; } })()";
 
   private FrameLayout root;
   private WebView web;
@@ -58,6 +60,10 @@ public class MainActivity extends Activity {
   private static final int PHOTO = 1, FILES = 2, FOLDER = 3;
   /** Waits for files while the camera, the gallery or the music picker is open. */
   private ValueCallback<Uri[]> picking;
+  /** Waits for the answer to "may Nearo use the camera?": the page's live camera, or a photo (then takeNow is set). */
+  private PermissionRequest filming;
+  private Boolean takeNow;
+  private static final int CAMERA = 1; // what Android is asked for; 0 is the notifications
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
@@ -81,8 +87,8 @@ public class MainActivity extends Activity {
     // Lets the page know it runs in this app, and what the app can do: from 2 on, photos; from 3 on, music files and passkeys;
     // from 4 on, pausing other music apps; from 5 on, the room over other apps;
     // from 6 on, a scanner and Google for signing in; from 8 on, music that goes on behind other apps;
-    // from 9 on, saving a photo to the phone.
-    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/10");
+    // from 9 on, saving a photo to the phone; from 11 on, the live camera.
+    settings.setUserAgentString(settings.getUserAgentString() + " NearoApp/11");
     settings.setMediaPlaybackRequiresUserGesture(false); // the next song, and the buttons of the phone
     settings.setAllowFileAccess(false);
     settings.setAllowContentAccess(false);
@@ -93,6 +99,7 @@ public class MainActivity extends Activity {
     music = new Music(this, web, getString(R.string.site));
     new SignIn(this, web, site);
     Save.listen(this, web, getString(R.string.site));
+    Film.listen(this, web, getString(R.string.site));
     floating = new Floating(this, web, getString(R.string.site));
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());
@@ -199,23 +206,58 @@ public class MainActivity extends Activity {
         open = Songs.files().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
         request = FILES;
       } else {
-        open = photo(params.isCaptureEnabled());
-        request = PHOTO;
+        picking = callback;
+        if (mayFilm()) takePhoto(params.isCaptureEnabled());
+        else { // an app that has a camera of its own may not open the phone's camera app without this
+          takeNow = params.isCaptureEnabled();
+          requestPermissions(new String[] { Manifest.permission.CAMERA }, CAMERA);
+        }
+        return true;
       }
       picking = callback;
-      try {
-        startActivityForResult(open, request);
-      } catch (ActivityNotFoundException | SecurityException nobody) {
-        picked();
-        Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_LONG).show();
-      }
+      ask(open, request);
       return true;
+    }
+
+    /** The page's live camera, never the microphone. */
+    @Override public void onPermissionRequest(PermissionRequest request) {
+      if (!isNearo(request.getOrigin()) || !List.of(request.getResources()).equals(List.of(PermissionRequest.RESOURCE_VIDEO_CAPTURE))) { request.deny(); return; }
+      if (mayFilm()) { request.grant(request.getResources()); return; }
+      if (filming != null) filming.deny();
+      filming = request;
+      requestPermissions(new String[] { Manifest.permission.CAMERA }, CAMERA);
+    }
+
+    @Override public void onPermissionRequestCanceled(PermissionRequest request) { if (filming == request) filming = null; }
+  }
+
+  private boolean mayFilm() { return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; }
+
+  @Override public void onRequestPermissionsResult(int asked, String[] names, int[] answers) {
+    super.onRequestPermissionsResult(asked, names, answers);
+    if (asked != CAMERA) return;
+    PermissionRequest film = filming;
+    Boolean now = takeNow;
+    filming = null;
+    takeNow = null;
+    if (film != null) { if (mayFilm()) film.grant(film.getResources()); else film.deny(); }
+    if (now != null && picking != null) takePhoto(now);
+  }
+
+  private void takePhoto(boolean now) { ask(photo(now), PHOTO); }
+
+  private void ask(Intent open, int request) {
+    try {
+      startActivityForResult(open, request);
+    } catch (ActivityNotFoundException | SecurityException nobody) {
+      picked();
+      Toast.makeText(this, R.string.no_app, Toast.LENGTH_LONG).show();
     }
   }
 
-  /** The camera, or a choice between it and the gallery. The phone's own camera app takes the photo, so Nearo needs no camera permission. */
+  /** The phone's own camera app takes the photo, or there is a choice between it and the gallery. */
   private Intent photo(boolean now) {
-    Intent camera = camera();
+    Intent camera = mayFilm() ? camera() : null;
     if (now && camera != null) return camera;
     Intent gallery = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
     Intent choice = Intent.createChooser(gallery, null);
@@ -263,6 +305,8 @@ public class MainActivity extends Activity {
   }
 
   private class Client extends WebViewClient {
+    @Override public void onPageStarted(WebView view, String url, Bitmap icon) { Film.close(); } // each page starts with its camera off
+
     @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
       if (isNearo(request.getUrl())) return false;
       // Only a real tap may open another app.
@@ -307,6 +351,7 @@ public class MainActivity extends Activity {
     super.onStart();
     visible = true;
     TimerEnd.cancel(this);
+    Film.inside();
     floating.inside();
     showUpdate();
     Update.check(this, this::showUpdate);
@@ -318,6 +363,7 @@ public class MainActivity extends Activity {
     super.onStop();
     visible = false;
     Log.i("Nearo", "Off screen");
+    Film.outside(picking == null);
     if (picking == null) floating.outside(); // not over the camera or the music picker
     if (web == null || web.getUrl() == null || !isNearo(Uri.parse(web.getUrl()))) return;
     web.evaluateJavascript(TIMER_END, value -> {
@@ -325,10 +371,11 @@ public class MainActivity extends Activity {
       if (visible) return;
       try {
         long end = (long) Double.parseDouble(value);
+        if (end < 0) return;
         if (end > System.currentTimeMillis()) TimerEnd.schedule(this, end);
         else if (picking == null) {
           Shot.file(this).delete(); // the page has long read it
-          if (!Playing.isOn()) Update.installIfReady(this); // installing would stop the music
+          if (!Playing.isOn() && !Film.isOn()) Update.installIfReady(this); // installing would stop the music, or the camera
         }
       } catch (NumberFormatException unknown) { /* the page did not answer */ }
     });
@@ -341,6 +388,7 @@ public class MainActivity extends Activity {
 
   @Override protected void onDestroy() {
     music.close();
+    Film.close();
     if (web != null) web.destroy();
     super.onDestroy();
   }

@@ -245,6 +245,14 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff3dc; transition: transform .15s; }
 [aria-checked=true] .switch { background: #ebc28b; }
 [aria-checked=true] .switch::after { transform: translateX(20px); }
+/* What runs behind other apps: its icons in the menu, and the switches. */
+#running-now { display: flex; gap: 7px; color: #ebc28b; }
+#running-now .i { width: 20px; height: 20px; }
+#running-now .i[hidden] { display: none; }
+.row[role=switch] .value { margin-right: 0; }
+.sheet .row[role=switch][aria-checked=false] > .i:first-child { color: #8d7a68; }
+.sheet #running-off { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; margin-top: 14px; border-radius: 18px; }
+#running-off:disabled { opacity: .5; }
 /* The two of you, side by side on top of the menu. */
 .pair { display: flex; gap: 10px; }
 .sheet .who { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; align-content: start; gap: 4px; padding: 14px 8px; border-radius: 18px; background: #3a3027; color: inherit; text-align: center; overflow-wrap: anywhere; outline-offset: -3px; }
