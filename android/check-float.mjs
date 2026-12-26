@@ -476,10 +476,7 @@ try {
     await sleep(500);
     await page.run(`document.getElementById('cam-go').click()`);
     await until('the end', () => !service(), 10_000);
-    shell('am start -a android.intent.action.DIAL');
-    await sleep(1500);
-    if (!room()?.shown) shell('cmd statusbar click-tile app.nearo/.FloatTile');
-    await until('the room', () => room()?.shown);
+    await dialer(); // opening Nearo has brought the room back
     console.log(film());
   });
   await part('comes back after an update of the app', async () => {

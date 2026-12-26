@@ -375,6 +375,7 @@ try {
   await touch('Update');
   await until('version 12', () => appVersion() === '12', 60_000);
   say('a refused update waits behind a button, and installs with a tap');
+  await touch('Done'); // otherwise the installer's "App installed" may stand in the way of Nearo later
   adb('install', '-r', '-d', first); // back again, for the quiet way
   shell('run-as app.nearo rm -f shared_prefs/update.xml');
   // Once allowed, updates need no tap.
