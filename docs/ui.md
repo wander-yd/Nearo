@@ -68,6 +68,7 @@
 | 常用的、自己写的、开始时做什么 | 网页自己记 | 网页交给它：`handCard` | 网页交给它：`handChoices` |
 | 选状态的小图 | 小屋画的 | 网页交给它：`handTiles` | 程序里的小屋自己画：`desk.js` 的 `drawTiles` |
 | 头上的泡泡 | `public/bubbles.js` | `FloatBubbles.java` | `desktop/icons.h` |
+| 推到屏幕边收起来 | 没有 | `FloatService.java` | `desktop/tuck.h` |
 
 程序不能共用画法，所以很容易越走越远。改了一边，就把三边的截图并排看一次。
 

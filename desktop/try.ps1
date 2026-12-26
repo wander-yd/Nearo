@@ -70,7 +70,16 @@ function Esc($times = 1) { for ($i = 0; $i -lt $times; $i++) { [System.Windows.F
 function To-Do { Hover; On-Card 30 28 start; Click; Start-Sleep -Milliseconds 500; [void](Panel) }
 function On-Tile($n) { On-Panel (49 + 84 * $n) 162 }
 function Roll($steps) { [Win]::mouse_event(0x800, 0, 0, 120 * $steps, 0); Start-Sleep -Milliseconds 500 }
-function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(front|breaks|small|every|tilt|look|size|opacity|saver|locked|through|hideFull|placed)=' }) -join ' ' }
+function Settings { (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(front|breaks|small|every|tilt|look|size|opacity|saver|locked|through|hideFull|placed|tuck|tuckSide)=' }) -join ' ' }
+
+# Takes the room by its middle to the edge of the screen (1 right, -1 left), and pushes the mouse that much further.
+function Push($side, $further) {
+  Room; [void](Under $midX $low); $to = if ($side -gt 0) { [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Right - 1 } else { 0 }
+  [Win]::mouse_event(2, 0, 0, 0, 0); for ($i = 1; $i -le 10; $i++) { [void][Win]::SetCursorPos([int]($midX + ($to - $midX) * $i / 10), $low); Start-Sleep -Milliseconds 30 }
+  for ($i = 0; $i -lt $further; $i += 20) { [Win]::mouse_event(1, 20 * $side, 0, 0, 0); Start-Sleep -Milliseconds 20 }
+  [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1; Room
+}
+function Edge { $t = [Win]::FindWindow('NearoTab', 'Nearo'); $c = New-Object Win+Rect; if ($t -ne [IntPtr]::Zero) { [void][Win]::GetWindowRect($t, [ref]$c) }; $script:e = $c; "$($r.L) to $($r.R), room seen $([Win]::IsWindowVisible($h)), tab $($t -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($t)) at $($c.L),$($c.T) to $($c.R),$($c.B), icons $(Icons), $(Settings)" }
 
 # ---- signing in with the 8 digits
 Try-It 'ensignin' "language=en`r`nlook=floor" 10
@@ -232,6 +241,22 @@ Try-It 'duo' "look=duo" 14; Write-Host "RESULT icons over the two: $(Icons)"; $c
 Write-Host "RESULT the icons let the mouse through: $([Win]::WindowFromPoint((New-Object System.Drawing.Point (($c.L + $c.R) / 2), ($c.T + 8))) -ne [Win]::FindWindow('NearoNews', 'icon 1'))"
 [void](Friend 'mine?status=here'); Start-Sleep 1; Write-Host "RESULT just being here: $(Icons)"; [void](Friend 'mine?status=game')
 Room; [void](Under ($r.L + 100) ($r.T + 180)); Start-Sleep 1; Picture 'duocard'
+# ---- pushed into the edge of the screen
+[void][Win]::SetCursorPos(5, 5); Start-Sleep 1; [void](Friend 'dress'); Start-Sleep 5; Room; Write-Host "RESULT before pushing: $(Edge)"
+Push 1 0; [void][Win]::SetCursorPos(500, 300); Start-Sleep 5; Picture 'halfright'; Write-Host "RESULT half in the right edge: $(Edge)"
+[void](Friend 'say?status=bath'); Start-Sleep 5; Picture 'halfbath'; Write-Host "RESULT with the friend in the bath: $(Icons)"; [void](Friend 'say?status=laptop'); [void](Friend 'say?react=heart'); Start-Sleep 1; Picture 'halfheart'; Start-Sleep 4
+$x = [int](($r.L + 1024) / 2); [void](Under $x $low); Click; Room; Write-Host "RESULT a click brings it back: $(Edge)"
+Push -1 0; [void][Win]::SetCursorPos(500, 300); Start-Sleep 5; Picture 'halfleft'; Write-Host "RESULT half in the left edge: $(Edge)"
+Room; [void](Under 60 $low); Click; Push 1 200; [void][Win]::SetCursorPos(500, 300); Start-Sleep 1; Room; $a = Use; Start-Sleep 5; $b = Use; Picture 'tab'; Write-Host "RESULT pushed further, only the tab: $(Edge), cpu $([Math]::Round(($b.cpu - $a.cpu) / 5 * 100)) percent of one core"
+[void](Friend 'say?react=wave'); Start-Sleep 1; Picture 'tabwave'; Start-Sleep 3
+[void][Win]::SetCursorPos($e.L + 14, $e.T + 26); Start-Sleep 1; Room; Picture 'peek'; Write-Host "RESULT the mouse on the tab: $(Edge)"
+[void][Win]::SetCursorPos(500, 300); Start-Sleep 2; Room; Write-Host "RESULT and away from it: $(Edge)"
+Stop-Process $p; Start-Sleep 1; $kept = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^(tuck|placed|right|bottom)' }) -join "`r`n"
+Try-It 'tabagain' "look=duo`r`n$kept" 10; Write-Host "RESULT still there after a restart: $(Edge)"
+[void][Win]::SetCursorPos($e.L + 14, $e.T + 26); Start-Sleep -Milliseconds 60; Click; Start-Sleep 1; Room; Picture 'tabback'; Write-Host "RESULT a click on the tab: $(Edge)"
+Push -1 200; [void][Win]::SetCursorPos(500, 300); Start-Sleep 1; Picture 'tableft'; Write-Host "RESULT the tab on the left: $(Edge)"
+[void][Win]::SetCursorPos($e.L + 14, $e.T + 26); Start-Sleep -Milliseconds 60; [Win]::mouse_event(2, 0, 0, 0, 0); foreach ($x in 60, 160, 300, 420) { Start-Sleep -Milliseconds 60; [void][Win]::SetCursorPos($x, 400) }; Start-Sleep -Milliseconds 200; [Win]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1; Room; Write-Host "RESULT dragged out of the tab: $(Edge)"
+Stop-Process $p; Start-Sleep 1; Try-It 'halfsaver' "look=floor`r`nsaver=1`r`ntuck=1`r`ntuckSide=1`r`ntuckX=1014`r`ntuckY=500" 30; Write-Host "RESULT half in power saving: $(Edge)"
 Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
 Stop-Process $p; Start-Sleep 1
 
@@ -267,7 +292,7 @@ Stop-Process -Id $id; Start-Sleep 1; Start-Process $link; Start-Sleep 8; Write-H
 [System.Windows.Forms.SendKeys]::SendWait('^{ESC}'); Start-Sleep 2; [System.Windows.Forms.SendKeys]::SendWait('nearo'); Start-Sleep 6; Picture 'search'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
 
 # ---- the friend is away and the animal is a rabbit in a crown; then the site gets another room, and one that doesn't work
-[void](Friend 'leave'); [void](Friend 'pet'); Start-Sleep 4; Picture 'pet'
+[void](Friend 'leave'); [void](Friend 'pet'); Start-Sleep 4; Picture 'pet'; Push 1 0; [void][Win]::SetCursorPos(500, 300); Start-Sleep 4; Picture 'halfpet'; Write-Host "RESULT half with an animal: $(Edge)"; [void](Under ([int](($r.L + 1024) / 2)) $low); Click
 $inside = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); [void](Friend 'paint?how=blue'); Start-Sleep 25; Picture 'newroom'
 $blue = (Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }); Write-Host "RESULT another room on the site: '$inside' became '$blue', same program $((Mine).Count)"
 [void](Friend 'paint?how=broken'); Start-Sleep 90; Picture 'brokenroom'; Write-Host "RESULT a room that doesn't work: '$((Get-Content $home_\settings.ini | Where-Object { $_ -match '^room=' }))'"
