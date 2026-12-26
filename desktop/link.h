@@ -326,6 +326,7 @@ static wstring seatOf(const Person &who) {
   if (timer == FOCUSING && !who.act.empty()) text += L",\"act\":" + inQuotes(who.act) + (who.act == L"custom" && !who.own.empty() ? L",\"own\":" + who.own : L"");
   return text + L"}";
 }
+static bool seatsSwapped = false, seatsShown = false, seatsWaiting = false; // the two sit in each other's place, see chooseSeats in main.cpp; so they do in what is on the screen; not told yet
 static wstring sceneNow(const wstring &time) {
   Timer mine = timerOf(me);
   bool asleep = mine == FOCUSING;
@@ -337,7 +338,8 @@ static wstring sceneNow(const wstring &time) {
   }
   bool lamp = time != L"day" || mine == FOCUSING || (matePresent && timerOf(mate) == FOCUSING);
   wstring own = seatOf(me);
-  return L"{\"time\":\"" + time + L"\",\"lampOn\":" + (lamp ? L"true" : L"false") + L",\"decor\":" + (decor.empty() ? L"null" : decor) + L",\"seats\":[" + (seat ? other : own) + L"," + (seat ? own : other) + L"]}";
+  const bool mineFirst = (seat == 0) != seatsSwapped;
+  return L"{\"time\":\"" + time + L"\",\"lampOn\":" + (lamp ? L"true" : L"false") + L",\"decor\":" + (decor.empty() ? L"null" : decor) + L",\"seats\":[" + (mineFirst ? own : other) + L"," + (mineFirst ? other : own) + L"]}";
 }
 
 static void readPerson(const JsonObject &from, Person &who) {

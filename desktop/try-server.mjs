@@ -93,6 +93,7 @@ const does = {
     page.send(JSON.stringify({ ...turn, name: 'Andrew', status: 'here', later: true, ago: 0 }));
     setTimeout(() => page.close(), 500);
   },
+  dress: () => call('/api/me/look', { ...black, slot: 0, outfits: [black] }, mine.token, 'PUT'),
   pet: () => call('/api/me/look', { ...black, slot: 0, outfits: [black], pet: { animal: 'rabbit', styles: { rabbit: { coat: 'white', load: 'none', wear: ['crown', 'scarf'] } } } }, mine.token, 'PUT'),
   async paint(asked) { // another room on the site
     const page = new URL('./page/desk.js', import.meta.url), text = usual ??= readFileSync(page, 'utf8');

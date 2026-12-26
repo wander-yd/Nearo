@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 
 #ifndef BUILD
-#define BUILD 13 // raise it for every version that goes on the site; computers with a lower one update themselves
+#define BUILD 14 // raise it for every version that goes on the site; computers with a lower one update themselves
 #endif
 static const wstring VERSION = std::to_wstring(BUILD); // in the names of kept pictures, so a new version draws its own
 static const wchar_t *SITE = L"https://nearo.desk";
@@ -53,6 +53,11 @@ static int front = 1; // always before other windows; 0: on the desktop, behind 
 static int tilt = 35; // how high the camera looks from: 20, 35 or 50 degrees
 static double angle = 0; // which side of the room is seen, kept for each look
 static int placed = 0, right = 0, bottom = 0; // where they dragged it: its bottom right corner
+enum { FREE, HALF, TAB };
+static int tuck = FREE, tuckSide = 1, tuckX = 0, tuckY = 0; // pushed into the edge of the screen, see tuck.h: 1 is the right one, and a point just inside it at the room's middle
+static bool peeking = false; // out for a moment, from behind the tab
+static wstring tabSays; // a wave or a heart, on the tab for a moment
+static ULONGLONG saysUntil = 0;
 
 static int readNumber(const wchar_t *key, int otherwise) { return (int)GetPrivateProfileIntW(L"nearo", key, otherwise, settingsFile.c_str()); }
 static wstring readText(const wchar_t *key, const wstring &otherwise) {
@@ -85,6 +90,10 @@ static void readSettings() {
   placed = readNumber(L"placed", 0);
   right = readNumber(L"right", 0);
   bottom = readNumber(L"bottom", 0);
+  tuck = std::clamp(readNumber(L"tuck", FREE), (int)FREE, (int)TAB);
+  tuckSide = readNumber(L"tuckSide", 1) < 0 ? -1 : 1;
+  tuckX = readNumber(L"tuckX", 0);
+  tuckY = readNumber(L"tuckY", 0);
   readAngle();
 }
 
@@ -119,23 +128,81 @@ static bool desktopCalled() {
   return false;
 }
 static HWND depth() { return front || GetTickCount64() < liftedUntil || desktopCalled() ? HWND_TOPMOST : HWND_BOTTOM; }
-static void place() {
+// Is this side of the screen really the end? Next to a second screen the room would show up there.
+static bool endsHere(const MONITORINFO &info, int side, const RECT &at) {
+  const LONG x = side > 0 ? info.rcMonitor.right + 4 : info.rcMonitor.left - 4;
+  for (LONG y : { at.top, (at.top + at.bottom) / 2, at.bottom })
+    if (MonitorFromPoint({ x, std::clamp(y, info.rcMonitor.top, info.rcMonitor.bottom - 1) }, MONITOR_DEFAULTTONULL)) return false;
+  return true;
+}
+static HWND tab_;        // what stays of the room when it is pushed in all the way, see tuck.h
+static RECT tabWork;     // the part of the screen it can be on
+static bool hidden = false; // something fills the screen
+static bool away() { return tuck == TAB && !peeking; } // only the tab is there
+static bool gliding = false;
+static POINT glideFrom, glideTo;
+static ULONGLONG glidingSince = 0;
+static void showRoom() { // the web part draws nothing while it can't be seen, but it has to start first
+  const bool on = !hidden && (!away() || gliding);
+  if (bool(IsWindowVisible(window)) != on) ShowWindow(window, on ? SW_SHOWNOACTIVATE : SW_HIDE);
+  if (controller && !painter) controller->put_IsVisible(on || roomAsked);
+}
+static void place(bool slide = false);
+static void glide() {
+  const double t = std::min(1.0, (GetTickCount64() - glidingSince) / 200.0), part = 1 - (1 - t) * (1 - t);
+  SetWindowPos(window, nullptr, glideFrom.x + (int)std::lround((glideTo.x - glideFrom.x) * part), glideFrom.y + (int)std::lround((glideTo.y - glideFrom.y) * part), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  if (t < 1) return;
+  KillTimer(window, 4);
+  gliding = false;
+  showRoom();
+  place();
+}
+static void place(bool slide) {
   double k = 2.0 * size / 100 * std::max(1.0, std::round(GetDpiForWindow(window) / 96.0 - .01));
-  int w = (int)std::lround(roomWidth * k), h = (int)std::lround(roomHeight * k), x, y;
-  if (placed) {
+  int w = (int)std::lround(roomWidth * k), h = (int)std::lround(roomHeight * k), x = 0, y = 0, out = 0;
+  MONITORINFO info = { sizeof info };
+  if (tuck) {
+    HMONITOR there = MonitorFromPoint({ tuckX, tuckY }, MONITOR_DEFAULTTONULL);
+    if (there) GetMonitorInfoW(there, &info);
+    const RECT &work = tabWork = info.rcWork;
+    size_t first = mask.find(L'1');
+    const int above = rows && first != wstring::npos ? (int)(first / columns) * h / rows : 0;
+    y = std::clamp(tuckY - h / 2, (int)work.top - above, std::max((int)work.top - above, (int)work.bottom - h + emptyBelow(h)));
+    if (!there || !endsHere(info, tuckSide, { 0, y, 0, y + h })) { tuck = FREE; peeking = false; keep(L"tuck", tuck); } // that screen is gone, or another one is beside it
+    else {
+      out = tuckSide > 0 ? work.right : work.left - w; // just out of sight
+      x = tuck == HALF ? (tuckSide > 0 ? work.right - w / 2 : work.left - w + w / 2) : tuckSide > 0 ? work.right - w : work.left;
+    }
+  }
+  if (!tuck && placed) {
     x = right - w; y = bottom - h;
     RECT now = { x, y, x + w, y + h };
     if (!MonitorFromRect(&now, MONITOR_DEFAULTTONULL)) placed = 0; // that screen is gone
   }
-  if (!placed) {
-    MONITORINFO info = { sizeof info };
+  if (!tuck && !placed) {
     GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &info);
     x = info.rcWork.right - w - 12;
     y = info.rcWork.bottom - h + emptyBelow(h);
   }
-  SetWindowPos(window, depth(), x, y, w, h, SWP_NOACTIVATE);
+  RECT was;
+  GetWindowRect(window, &was);
+  BOOL moves = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &moves, 0);
+  if (slide && moves && !hidden) { // to its place, or out of sight behind the tab
+    if (!IsWindowVisible(window)) was.left = tuck ? out : tuckSide > 0 ? tabWork.right : tabWork.left - w;
+    glideFrom = { was.left, was.top }; glideTo = { away() ? out : x, y };
+    glidingSince = GetTickCount64();
+    gliding = true;
+    SetWindowPos(window, depth(), glideFrom.x, glideFrom.y, w, h, SWP_NOACTIVATE);
+    SetTimer(window, 4, 15, nullptr);
+  } else if (gliding && glideTo.x == (away() ? out : x) && glideTo.y == y && was.right - was.left == w) {} // on its way there
+  else {
+    if (gliding) { KillTimer(window, 4); gliding = false; }
+    SetWindowPos(window, depth(), x, y, w, h, SWP_NOACTIVATE);
+  }
   if (controller && !painter) controller->put_Bounds({ 0, 0, w, h });
   if (plain) paint();
+  if (slide || IsWindowVisible(window)) showRoom(); // at the start it shows itself, once there is a picture
   raiseCard();
   raisePanel();
 }
@@ -182,9 +249,11 @@ static void open() {
   wstring url = wstring(SITE) + L"/index.html?look=" + look + L"&scene=" + inUrl(sceneShown) + L"&key=" + keyOf(sceneShown) + L"&saver=" + std::to_wstring(saver)
     + L"&tilt=" + std::to_wstring(tilt) + L"&angle=" + std::to_wstring(angle) + L"&opacity=" + std::to_wstring(opacity / 100.0);
   if (!web) return;
+  if (!painter) seatsShown = seatsSwapped;
   if (roomFiles.empty()) loadRoom();
   roomAsked = GetTickCount64();
   web->Navigate(url.c_str());
+  if (away()) showRoom(); // drawn even so, until it says that it is ready
 }
 
 // ---- power saving: 40 pictures of the room on one sheet, 8 across, one for every 9 degrees
@@ -296,10 +365,11 @@ static void paint() {
   DeleteDC(memory);
   ReleaseDC(nullptr, screen);
 }
+static void chooseSeats();
 static void turn(double by) {
   angle += by;
   keep((L"angle-" + look).c_str(), std::to_wstring(angle));
-  if (plain) { if (!sheet.empty()) { findDrawn(); paint(); } } else say(L"turn " + std::to_wstring(by));
+  if (plain) { if (!sheet.empty()) { findDrawn(); paint(); chooseSeats(); } } else say(L"turn " + std::to_wstring(by));
 }
 
 static void hear(const wstring &text) {
@@ -315,13 +385,15 @@ static void hear(const wstring &text) {
     int w, h;
     size_t bits = text.rfind(L' ') + 1;
     if (swscanf_s(text.c_str(), L"mask %d %d", &w, &h) != 2 || text.size() - bits != (size_t)w * h) return;
+    const bool first = !rows;
     columns = w; rows = h; mask = text.substr(bits);
-    if (!placed && GetCapture() != window) place();
-  } else if (text.rfind(L"heads ", 0) == 0) swscanf_s(text.c_str(), L"heads %lf %lf %lf %lf", heads, heads + 1, heads + 2, heads + 3);
+    if ((tuck ? first : !placed) && GetCapture() != window) place(); // now it is known how far down its feet are
+  } else if (text.rfind(L"heads ", 0) == 0) swscanf_s(text.c_str(), L"heads %lf %lf %lf %lf", heads, heads + 1, heads + 2, heads + 3), chooseSeats();
   else if (text.rfind(L"picture ", 0) == 0) storePicture(text);
   else if (text == L"ready") {
     roomAsked = 0;
     say(L"scene " + sceneShown); // it may have changed while the page started
+    if (away()) showRoom();
   }
 }
 
@@ -447,6 +519,7 @@ static void showUse() {
 #include "sounds.h"
 static RECT roomDrawn() {
   RECT r;
+  if (away() && tab_ && IsWindowVisible(tab_)) { GetWindowRect(tab_, &r); return r; }
   GetWindowRect(window, &r);
   size_t first = mask.find(L'1');
   if (rows && first != wstring::npos) r.top += (LONG)(first / columns) * (r.bottom - r.top) / rows;
@@ -456,6 +529,7 @@ static bool headOf(int who, POINT &at) {
   RECT r;
   GetWindowRect(window, &r);
   double k = double(r.right - r.left) / roomWidth;
+  if (seatsShown) who = 1 - who;
   if (!rows || heads[who * 2] <= 0) return false; // the room isn't drawn yet
   at = { r.left + (LONG)std::lround(heads[who * 2] * k), r.top + (LONG)std::lround(heads[who * 2 + 1] * k) };
   return true;
@@ -468,7 +542,27 @@ static bool onMate(POINT at) { // is the friend, or the animal in their place, t
   return headOf(1 - seat, head) && std::abs(at.x - head.x) < 15 * k && at.y >= head.y && at.y < head.y + 46 * k;
 }
 static void refresh();
-static void play(int who, const wchar_t *kind) { if (!plain) say(L"react " + std::to_wstring(who) + L" " + kind); }
+// Half in the edge, the friend sits on the side that stays in sight: if their head is on the other one, the two change
+// places. Who is on which side depends on how far the room is turned and on what they do, so the heads decide, and only
+// once for each of those: some things are done at the same place whoever does them.
+static void chooseSeats() {
+  static wstring decidedFor;
+  static bool decided = false;
+  static ULONGLONG from = 0;
+  const bool before = seatsSwapped;
+  if (tuck != HALF || me.look.empty() || (matePresent && mate.look.empty())) { decidedFor.clear(); seatsSwapped = false; } // without a look of their own they would trade looks
+  else {
+    const wstring now = std::to_wstring(tuckSide) + look + std::to_wstring(sideNow()) + iconOf(me) + L" " + iconOf(mate) + (matePresent ? L"1" : L"0");
+    if (now != decidedFor) { from = decidedFor.empty() ? 0 : GetTickCount64() + 1500; decidedFor = now; decided = false; } // they may still be on their way
+    const double middle = roomWidth / 2.0, theirs = heads[(seatsShown ? seat : 1 - seat) * 2], own = heads[(seatsShown ? 1 - seat : seat) * 2];
+    if (!decided && rows && seatsShown == seatsSwapped && GetTickCount64() >= from && theirs > 0 && own > 0 && (theirs - middle) * tuckSide > 0 && (own - middle) * tuckSide < 0) {
+      seatsSwapped = !seatsSwapped;
+      decided = true;
+    }
+  }
+  if (before != seatsSwapped) seatsWaiting = true; // the scene follows with the next tick, not from inside a message
+}
+static void play(int who, const wchar_t *kind) { if (!plain) say(L"react " + std::to_wstring(seatsShown ? 1 - who : who) + L" " + kind); }
 static bool stopped = false; // the focus was ended by hand
 static Person before_;        // the focus that was stopped a moment ago
 static ULONGLONG undoUntil = 0;
@@ -530,7 +624,6 @@ static void press(int id) {
 // ---- the panel, on a right click or from the icon next to the clock
 static const wchar_t *looks[] = { L"floor", L"cabin", L"duo" };
 enum { LOOK = 50, SAVER = 60, LOCK, THROUGH, FRONT, HIDE_FULL, CORNER, USE, STARTUP, TILT_LOW, TILT_MIDDLE, TILT_HIGH, REST_BREAKS, REST_SMALL, SKY, OPEN_SITE, SIGN, QUIT };
-static bool hidden = false; // something fills the screen
 
 static void setSize(int value) { size = std::clamp(value, 30, 400); if (!sliding) keep(L"size", size); place(); drawPanel(); }
 static void setOpacity(int value) {
@@ -539,6 +632,7 @@ static void setOpacity(int value) {
   if (plain) paint(); else say(L"opacity " + std::to_wstring(opacity / 100.0));
   drawPanel();
 }
+static void comeBack(bool slide); // in tuck.h
 static void choose(int id) {
   if (id >= LOOK && id < LOOK + 3) { look = looks[id - LOOK]; keep(L"look", look); rows = 0; readAngle(); show(); countAgain(); }
   else switch (id) {
@@ -548,7 +642,7 @@ static void choose(int id) {
     case FRONT: front = !front; keep(L"front", front); liftedUntil = 0; place(); break;
     case SKY: sky = !sky; keep(L"sky", sky); if (look == L"cabin") show(); break;
     case HIDE_FULL: hideFull = !hideFull; keep(L"hideFull", hideFull); break;
-    case CORNER: placed = 0; keep(L"placed", 0); place(); break;
+    case CORNER: placed = 0; keep(L"placed", 0); if (tuck) comeBack(false); else place(); break;
     case USE: showUse(); break;
     case REST_BREAKS: restBreaks = !restBreaks; keep(L"breaks", restBreaks); break;
     case REST_SMALL: restSmall = !restSmall; keep(L"small", restSmall); break;
@@ -612,10 +706,14 @@ static void stayInPlace() {
     wchar_t kind[40];
     if (!GetClassNameW(other, kind, 40) || (wcscmp(kind, L"Shell_TrayWnd") && wcscmp(kind, L"Shell_SecondaryTrayWnd"))) continue;
     if (!IsWindowVisible(other) || !GetWindowRect(other, &bar) || !IntersectRect(&both, &mine, &bar)) continue;
+    if (tuck == HALF && bar.bottom - bar.top > bar.right - bar.left) return; // at the side the room is pushed in there: it covers what is not to be seen
     SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     raiseCard();
     return;
   }
+  if (tuck == HALF) for (HWND other : { FindWindowW(L"Shell_TrayWnd", nullptr), FindWindowW(L"Shell_SecondaryTrayWnd", nullptr) })
+    if (other && IsWindowVisible(other) && GetWindowRect(other, &bar) && bar.bottom - bar.top > bar.right - bar.left && IntersectRect(&both, &mine, &bar))
+      SetWindowPos(window, other, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // just behind it
 }
 static void watchMouse() { // let clicks through wherever nothing is drawn
   if (GetCapture() == window) return;
@@ -632,8 +730,7 @@ static void watchFullScreen() {
   bool full = hideFull && (now == QUNS_BUSY || now == QUNS_RUNNING_D3D_FULL_SCREEN || now == QUNS_PRESENTATION_MODE);
   if (full == hidden) return;
   hidden = full;
-  ShowWindow(window, hidden ? SW_HIDE : SW_SHOWNOACTIVATE);
-  if (controller && !painter) controller->put_IsVisible(!hidden);
+  showRoom();
 }
 
 // The new version starts when nobody is looking: no focus, no menu, and the mouse somewhere else.
@@ -687,7 +784,7 @@ static void refresh() { // shows how things are now, in the room, on the card an
   noteUsed();
   if (sceneHere() != sceneShown) {
     if (saver) show();
-    else if (web) say(L"scene " + (sceneShown = sceneHere()));
+    else if (web) { say(L"scene " + (sceneShown = sceneHere())); seatsShown = seatsSwapped; }
   }
   drawCard();
   if (menuOpen && page == DOING) drawPanel();
@@ -709,6 +806,7 @@ static void everySecond() {
     }
   }
   before = now; started = true;
+  chooseSeats();
   restMusic();
   restSounds();
   updateWhenQuiet();
@@ -730,6 +828,7 @@ static void hearNews(const wstring &text) {
     if (kind == L"drink") return play(1 - seat, L"drink");
     if (me.later && timerOf(me) == FOCUSING) { (kind == L"wave" ? heldWaves : heldHearts)++; return; }
     play(1 - seat, kind.c_str());
+    if (away()) { tabSays = kind == L"wave" ? L"👋" : L"❤️"; saysUntil = GetTickCount64() + 3000; return; } // on the tab
     announce(fill(kind == L"wave" ? T(L"{} 向你揮手 👋") : T(L"{} 送你愛心 ❤️"), mateName()));
   } else if (type == L"pairing") hangUp(); // it starts again by asking who you are paired with
   else if (type == L"presence") {
@@ -759,7 +858,7 @@ static void hearNews(const wstring &text) {
         keepMine();
       }
     }
-    if (!before && matePresent && !firstNews && timerOf(me) != FOCUSING) { announce(fill(T(L"{} 來了"), mateName())); play(seat, L"surprised"); }
+    if (!before && matePresent && !firstNews && timerOf(me) != FOCUSING && !away()) { announce(fill(T(L"{} 來了"), mateName())); play(seat, L"surprised"); }
     firstNews = false;
     refresh();
   }
@@ -815,11 +914,11 @@ static LRESULT CALLBACK handleNews(HWND hwnd, UINT message, WPARAM w, LPARAM l) 
   return 0;
 }
 
+#include "tuck.h"
+
 static bool swapping = false; // one window makes way for the other kind
 static NOTIFYICONDATAW tray = { sizeof tray };
 static UINT taskbarMade;
-static POINT pressed;
-static RECT pressedAt;
 static int turnedFrom;
 
 static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
@@ -832,23 +931,28 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       GetWindowRect(hwnd, &pressedAt);
       turnedFrom = pressed.x;
       SetCapture(hwnd);
+      if (gliding) { KillTimer(hwnd, 4); gliding = false; }
+      if (locked) beyond = 0; else hearPush(true);
       return 0;
     case WM_MOUSEMOVE:
       if (GetCapture() == hwnd) {
         POINT at;
         GetCursorPos(&at);
         if (locked) { if (at.x != turnedFrom) { turn((at.x - turnedFrom) * .0085); turnedFrom = at.x; } }
-        else SetWindowPos(hwnd, nullptr, pressedAt.left + at.x - pressed.x, pressedAt.top + at.y - pressed.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        else drag();
       }
       return 0;
+    case WM_INPUT: pushed((HRAWINPUT)l); break; // Windows wants to see it too
+    case WM_CAPTURECHANGED: hearPush(false); return 0;
     case WM_LBUTTONUP:
       if (GetCapture() == hwnd) {
         ReleaseCapture();
         POINT at;
         GetCursorPos(&at);
-        bool moved = at.x != pressed.x || at.y != pressed.y;
-        if (!locked && moved) rememberPlace();
-        if (!moved && onMate(at) && (bothHere() || !saidWhen().empty())) {
+        bool moved = std::abs(at.x - pressed.x) + std::abs(at.y - pressed.y) + std::abs(beyond) > (tuck ? 5 : 0); // a click brings it back, also an unsteady one
+        if (!locked && moved) letGo(at);
+        if (!moved && tuck) comeBack(true);
+        else if (!moved && onMate(at) && (bothHere() || !saidWhen().empty())) {
           hovering = true;
           press(TAP_MATE);
           showCard(true);
@@ -867,10 +971,11 @@ static LRESULT CALLBACK handle(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
       return 0;
     }
     case WM_RBUTTONUP: openPanel(false); return 0;
-    case WM_APP + 2: if (!hidden) { liftedUntil = GetTickCount64() + 8000; place(); announce(T(L"在這裡 👋")); play(seat, L"wave"); } return 0; // the page asked for it
+    case WM_APP + 2: if (!hidden) { liftedUntil = GetTickCount64() + 8000; if (tuck) comeBack(true); else place(); announce(T(L"在這裡 👋")); play(seat, L"wave"); } return 0; // the page asked for it
     case WM_APP: if (l == WM_RBUTTONUP || l == WM_LBUTTONUP) openPanel(true); return 0;
     case WM_TIMER:
-      if (w == 1) { static int n = 0; watchMouse(); watchCard(); showWeather(); showIcons(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInPlace(); }
+      if (w == 1) { static int n = 0; watchMouse(); watchTab(); watchCard(); showWeather(); showIcons(); showTab(); if (std::exchange(seatsWaiting, false)) refresh(); if (!hidden && !menuOpen && n++ % 3 == 0) stayInPlace(); }
+      if (w == 4) glide();
       if (w == 2) { watchFullScreen(); everySecond(); }
       if (w == 3) { KillTimer(hwnd, 3); sinceTime = usedTime(); since = GetTickCount64(); }
       return 0;
@@ -910,7 +1015,7 @@ static void makeWindow(bool forPicture) {
     if (!plain) closeWeb();
   }
   plain = forPicture;
-  hidden = false;
+  hidden = gliding = false;
   window = CreateWindowExW((front ? WS_EX_TOPMOST : 0) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT | (plain ? 0 : WS_EX_NOREDIRECTIONBITMAP),
     L"NearoDesk", L"Nearo", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
   if (old) { swapping = true; DestroyWindow(old); swapping = false; }
@@ -952,19 +1057,21 @@ static void show() {
     std::vector<BYTE>().swap(sheet);
     SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
     place();
-    ShowWindow(window, SW_SHOWNOACTIVATE);
+    showRoom();
     return startWeb(window);
   }
   if (!plain || !window) { std::vector<BYTE>().swap(sheet); rows = 0; makeWindow(true); }
   wstring scene = sceneHere(), file = pictureFile(keyOf(scene));
   if (readPicture(file)) {
     sceneShown = scene;
+    seatsShown = seatsSwapped;
     usedNow(file);
     closePainter(); // it may still be drawing what is no longer needed
     roomWidth = sheetWidth / ACROSS; roomHeight = sheetHeight / DOWN;
     findDrawn();
     place();
-    if (!hidden) ShowWindow(window, SW_SHOWNOACTIVATE);
+    showRoom();
+    chooseSeats();
   } else if (!painter) { // the old picture stays until the new one is there
     painter = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, L"NearoNews", L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     paintingSince = GetTickCount64();
@@ -1014,13 +1121,14 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR line, int) {
   kind.hCursor = LoadCursorW(nullptr, IDC_HAND);
   kind.lpszClassName = L"NearoDesk";
   RegisterClassW(&kind);
-  WNDCLASSW quiet = {}, over = {}, form = {}, sheet_ = {};
+  WNDCLASSW quiet = {}, over = {}, form = {}, sheet_ = {}, edge = {};
   quiet.lpfnWndProc = handleNews; quiet.hInstance = self; quiet.lpszClassName = L"NearoNews";
   over.lpfnWndProc = handleCard; over.hInstance = self; over.lpszClassName = L"NearoCard";
   form.lpfnWndProc = handleAsking; form.hInstance = self; form.lpszClassName = L"NearoSignIn"; form.hIcon = kind.hIcon;
   form.hCursor = LoadCursorW(nullptr, IDC_ARROW); form.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
   sheet_.lpfnWndProc = handlePanel; sheet_.hInstance = self; sheet_.lpszClassName = L"NearoPanel";
-  RegisterClassW(&quiet); RegisterClassW(&over); RegisterClassW(&form); RegisterClassW(&sheet_);
+  edge.lpfnWndProc = handleTab; edge.hInstance = self; edge.lpszClassName = L"NearoTab"; edge.hCursor = kind.hCursor;
+  RegisterClassW(&edge); RegisterClassW(&quiet); RegisterClassW(&over); RegisterClassW(&form); RegisterClassW(&sheet_);
   ears = CreateWindowExW(0, L"NearoNews", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, self, nullptr);
   deepest = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"NearoNews", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, self, nullptr);
   SetWindowPos(deepest, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

@@ -51,7 +51,7 @@ static std::vector<DWORD> drawWeather(int beat) {
   return dots;
 }
 // Just in front of the room, so that whatever covers the room covers the weather and the icons too.
-static void keepCompanyClose() {
+static void keepCompanyClose(bool anew = false) { // anew: one was added, and the icons belong before the cloud
   static int waits = 0;
   std::vector<HWND> company;
   for (HWND one : { cloud, icons[0].window, icons[1].window }) if (one && IsWindow(one)) company.push_back(one);
@@ -61,8 +61,8 @@ static void keepCompanyClose() {
   size_t close = 0;
   for (HWND next = GetWindow(window, GW_HWNDPREV); next && (ours(next) || !IsWindowVisible(next)); next = GetWindow(next, GW_HWNDPREV))
     if (ours(next) && top == bool(GetWindowLongPtrW(next, GWL_EXSTYLE) & WS_EX_TOPMOST)) close++;
-  if (close == company.size()) { waits = 0; return; }
-  if (waits++ % 8) return; // not again and again, should something always come between
+  if (close == company.size() && !anew) { waits = 0; return; }
+  if (waits++ % 8 && !anew) return; // not again and again, should something always come between
   const UINT only = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
   if (top) for (HWND one : company) {
     SetWindowPos(one, HWND_TOPMOST, 0, 0, 0, 0, only);
@@ -113,5 +113,5 @@ static void showWeather() { // every 60 ms
   }
   DeleteDC(memory);
   ReleaseDC(nullptr, screen);
-  if (!IsWindowVisible(cloud)) { keepCompanyClose(); ShowWindow(cloud, SW_SHOWNOACTIVATE); }
+  if (!IsWindowVisible(cloud)) { ShowWindow(cloud, SW_SHOWNOACTIVATE); keepCompanyClose(true); }
 }

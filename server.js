@@ -132,7 +132,7 @@ const personId = /^[a-f0-9]{32}$/;
 const turnOf = person => ({ end: person.end, up: person.up ?? 0, rest: person.rest, from: person.from ?? 0, act: person.act ?? 'write', own: person.own ?? null });
 // Live pictures go straight from one browser to the other. The server only knows whether someone's camera
 // is on and whether they watch, and hands over what the two browsers say to find each other (film.js).
-const LONGEST = 1024, LONGEST_FILM = 16_384; // bytes of a message
+const LONGEST = 1024, LONGEST_LIST = 8192, LONGEST_FILM = 16_384; // bytes of a message; a list is up to 25 statuses of their own
 const filmOf = person => ({ cam: person.cam ?? null, watch: person.watch ?? null });
 function cleanFilm(film) {
   const { n, side, sdp, ice } = film ?? {};
@@ -1071,7 +1071,7 @@ function join(ws, code, id, phone, account, closed, place, saved, decor) {
       for (const other of room.values()) if (other !== person && other.ws) send(other.ws, { type: 'film', film });
       return;
     }
-    if (bytes.length > LONGEST) return ws.close(1009);
+    if (bytes.length > ('choices' in message ? LONGEST_LIST : LONGEST)) return ws.close(1009);
     if ('cam' in message) {
       if (!closed || small) return;
       person.cam = ['on', 'away'].includes(message.cam) ? message.cam : null;
