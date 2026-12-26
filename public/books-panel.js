@@ -4,23 +4,31 @@ const covers = [['#c05548', '#e0b050'], ['#4f7f9a', '#e6cf9c'], ['#5f8f6a', '#e6
 const pale = ['#e0b050', '#e6cf9c', '#d98a9c', '#6f9f94']; // these need dark letters
 const coverOf = title => covers[[...title].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) % 9973, 7) % covers.length];
 
+const isByHand = id => Boolean(id?.startsWith('by-hand-')); // see books.js of the server
 const HEAD = 65; // pixels of a portrait that hold the head
 
 // Someone else's books come without the time they were read: those they are in the middle of first, furthest first.
 export const inOrder = books => books.toSorted((a, b) => a.finished - b.finished || b.percent - a.percent);
 
 // people: { mine, theirs }, each { name, look }; theirs is null without a partner.
-export function setupBooks({ byId, api, t, signedIn, people, portraits }) {
-  const shelves = byId('books-shelves'), status = byId('books-status');
+export function setupBooks({ byId, api, t, signedIn, ensureAccount, people, portraits }) {
+  const shelves = byId('books-shelves'), status = byId('books-status'), view = byId('books-view');
+  const form = byId('book-form'), title = byId('book-title'), far = byId('book-far'), remove = byId('book-remove'), warning = byId('book-warning');
   let known = { mine: [], theirs: [] }, loaded = false, asked = 0;
 
-  function cover({ title, percent, finished }) {
-    const item = document.createElement('li'), jacket = document.createElement('div'), name = document.createElement('b'), bar = document.createElement('div'), far = document.createElement('span');
-    const [colour, band] = coverOf(title), part = finished ? 100 : percent;
-    jacket.className = 'jacket';
+  function paint(jacket, title) {
+    const [colour, band] = coverOf(title);
     jacket.style.setProperty('--cover', colour);
     jacket.style.setProperty('--band', band);
     jacket.classList.toggle('pale', pale.includes(colour));
+  }
+  // The ones written down by hand can be tapped to change them.
+  function cover({ id, title, percent, finished }) {
+    const item = document.createElement('li'), jacket = document.createElement(isByHand(id) ? 'button' : 'div'), name = document.createElement('b'), bar = document.createElement('div'), far = document.createElement('span');
+    const part = finished ? 100 : percent;
+    jacket.className = 'jacket';
+    paint(jacket, title);
+    if (isByHand(id)) jacket.addEventListener('click', () => edit({ id, title, percent }));
     name.textContent = title;
     name.translate = false;
     jacket.title = title;
@@ -39,15 +47,17 @@ export function setupBooks({ byId, api, t, signedIn, people, portraits }) {
     list.className = 'covers';
     list.ariaLabel = person.name;
     list.tabIndex = books.length ? 0 : -1; // the arrow keys move along it
+    if (own && loaded) {
+      const item = document.createElement('li'), add = document.createElement('button');
+      add.className = 'jacket new';
+      add.ariaLabel = t('bookAdd');
+      add.textContent = '＋';
+      add.addEventListener('click', () => edit({ id: null, title: '', percent: 0 }));
+      item.append(add);
+      list.append(item);
+    }
     list.append(...books.map(cover));
     box.append(head, list);
-    if (own && loaded && !books.length) { // where to get them from
-      const connect = document.createElement('button');
-      connect.className = 'subtle wide';
-      connect.textContent = t('reading');
-      connect.addEventListener('click', () => byId('reading-row').click());
-      box.append(connect);
-    }
     return { box, who: { look: person.look }, face };
   }
   function draw() {
@@ -60,21 +70,78 @@ export function setupBooks({ byId, api, t, signedIn, people, portraits }) {
       face.getContext('2d').drawImage(picture, 42, 25, HEAD, HEAD, 0, 0, HEAD, HEAD);
     } })));
   }
+
+  // ---- Writing a book down by hand, or changing one.
+  let editing = null; // its id, or null for a new one
+  function edit(book) {
+    editing = book.id;
+    title.value = book.title;
+    far.value = book.percent;
+    remove.hidden = !book.id;
+    byId('book-heading').textContent = t(book.id ? 'books' : 'bookAdd');
+    warning.textContent = '';
+    preview();
+    view.hidden = true;
+    form.hidden = false;
+    if (book.id) form.querySelector('#book-back').focus(); else title.focus();
+  }
+  function shut() {
+    form.hidden = true;
+    view.hidden = false;
+  }
+  function preview() {
+    const name = title.value.trim(), done = far.value === '100';
+    byId('book-name').textContent = name;
+    paint(byId('book-cover'), name);
+    far.style.setProperty('--at', far.value + '%');
+    byId('book-part').textContent = done ? '✓' : far.value + '%';
+    far.ariaValueText = done ? t('booksDone') : far.value + '%';
+  }
+  // Sends one change; the shelf is read again after it.
+  async function change(path, options) {
+    for (const button of form.querySelectorAll('button')) button.disabled = true;
+    warning.textContent = '';
+    try {
+      await ensureAccount();
+      const response = await api('/api/me/books' + path, options);
+      if (!response.ok && response.status !== 404) throw new Error(response.status); // 404: removed on another device
+      shut();
+      await open();
+      shelves.querySelector('.new')?.focus({ preventScroll: true });
+    } catch { warning.textContent = t('accountError'); }
+    for (const button of form.querySelectorAll('button')) button.disabled = false;
+  }
+  form.addEventListener('input', preview);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = title.value.trim().replace(/\s+/g, ' ');
+    if (!name) return title.focus();
+    const same = text => text.normalize('NFKC').toLowerCase();
+    if (known.mine.some(book => book.id !== editing && same(book.title) === same(name))) return void (warning.textContent = t('bookTwice'));
+    change(editing ? '/' + editing : '', { method: editing ? 'PUT' : 'POST', body: { title: name, percent: Number(far.value) } });
+  });
+  remove.addEventListener('click', () => change('/' + editing, { method: 'DELETE' }));
+  byId('book-back').addEventListener('click', shut);
+
+  async function open() {
+    const turn = ++asked;
+    status.textContent = '';
+    draw();
+    try {
+      const response = signedIn() ? await api('/api/reading') : null;
+      if (response && !response.ok) throw new Error(response.status);
+      const books = response ? await response.json() : { mine: [], theirs: [] };
+      if (turn !== asked) return;
+      known = books;
+      loaded = true;
+      draw();
+    } catch { if (turn === asked) status.textContent = t('accountError'); }
+  }
   return {
     draw,
-    async open() {
-      const turn = ++asked;
-      status.textContent = '';
-      draw();
-      try {
-        const response = signedIn() ? await api('/api/reading') : null;
-        if (response && !response.ok) throw new Error(response.status);
-        const books = response ? await response.json() : { mine: [], theirs: [] };
-        if (turn !== asked) return;
-        known = books;
-        loaded = true;
-        draw();
-      } catch { if (turn === asked) status.textContent = t('accountError'); }
+    open() {
+      shut();
+      return open();
     },
   };
 }

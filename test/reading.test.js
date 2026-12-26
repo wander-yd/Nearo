@@ -199,7 +199,7 @@ test('the bookshelf shows the books of both', { skip }, async () => {
     await roomReady(page);
     await until(page, 'the shelf', () => !document.getElementById('bookshelf').hidden, undefined, 20_000);
     await page.click('#bookshelf');
-    await until(page, 'all books', () => document.querySelectorAll('#books-shelves li').length === 9);
+    await until(page, 'all books', () => document.querySelectorAll('#books-shelves b').length === 9);
     await panelStill(page);
     assert.deepEqual(await page.locator('.covers >> nth=0').locator('b').allTextContents(), titles);
     assert.deepEqual(await page.locator('.covers >> nth=0').locator('.far + span').allTextContents(), ['42%', '78%', '15%', '✓', '60%', '0%']);
@@ -215,14 +215,66 @@ test('the bookshelf shows the books of both', { skip }, async () => {
   }
 });
 
-test('without books the shelf leads to the reading app key', { skip }, async () => {
-  const page = await newUser(browser, { viewport: { width: 390, height: 844 } });
-  await page.goto(server.url + roomPath());
-  await roomReady(page);
-  await until(page, 'the shelf', () => !document.getElementById('bookshelf').hidden, undefined, 20_000);
-  await page.click('#bookshelf');
-  await page.click('#books-shelves button');
-  await page.waitForSelector('#reading-make:visible');
-  assert.equal(await page.isVisible('#books-panel'), false);
-  assert.deepEqual(page.errors, []);
+test('books are written down, changed and removed by hand, apart from the ones an app sends', { skip }, async () => {
+  ip = '10.8.0.8';
+  const a = await person('Andrew'), b = await person('Ebby'), key = await a.key(), sent = book({ title: 'Sent' });
+  await pair(a, b);
+  await send(key, sent);
+  const { status, data: { id } } = await a.ask('POST', '/api/me/books', { title: ' 小王子\n', percent: 40, author: 'x' });
+  assert.equal(status, 200);
+  assert.equal((await a.ask('PUT', '/api/me/books/' + id, { title: '小王子', percent: 100 })).status, 200);
+  const mine = (await a.books()).mine;
+  assert.deepEqual(mine.map(({ title, author, percent, finished }) => [title, author, percent, finished]), [['小王子', '', 100, true], ['Sent', '聖修伯里', 42, false]]);
+  assert.deepEqual((await b.books()).theirs.map(book => Object.keys(book)), Array(2).fill(['title', 'percent', 'finished']), 'nothing more than of the others');
+
+  for (const bad of [null, {}, { title: '', percent: 1 }, { title: 'x' }, { title: 'x', percent: 1.5 }, { title: 'x', percent: 101 }, { title: 'x', percent: -1 }, { title: 7, percent: 1 }]) assert.equal((await a.ask('POST', '/api/me/books', bad)).status, 400, JSON.stringify(bad));
+  assert.deepEqual((await send(key, book({ id }))).data, { problem: 'id', index: 0 }, 'an app cannot write over it');
+  for (const method of ['PUT', 'DELETE']) assert.equal((await a.ask(method, '/api/me/books/' + sent.id, { title: 'x', percent: 1 })).status, 404, 'what an app sent stays as it is');
+  assert.equal((await b.ask('PUT', '/api/me/books/' + id, { title: 'x', percent: 1 })).status, 404, 'nobody else can change it');
+  await b.ask('DELETE', '/api/me/books/' + id);
+  assert.equal((await call('POST', '/api/me/books', { title: 'x', percent: 1 }, key)).status, 401);
+  assert.deepEqual((await a.books()).mine, mine);
+  assert.equal((await a.ask('DELETE', '/api/me/books/' + id)).status, 204);
+  assert.deepEqual((await a.books()).mine.map(({ title }) => title), ['Sent']);
+  assert.equal((await a.ask('PUT', '/api/me/books/' + id, { title: 'x', percent: 1 })).status, 404, 'removed stays removed');
+});
+
+test('a book is written down on the shelf', { skip }, async () => {
+  for (const [size, viewport] of Object.entries({ phone: { width: 390, height: 844 }, small: { width: 320, height: 568 }, laptop: { width: 1366, height: 768 }, low: { width: 740, height: 360 } })) {
+    const page = await newUser(browser, { viewport });
+    await page.goto(server.url + roomPath()); // someone without an account yet
+    await roomReady(page);
+    await until(page, 'the shelf', () => !document.getElementById('bookshelf').hidden, undefined, 20_000);
+    await page.click('#bookshelf');
+    const shows = (label, ...books) => until(page, label, want => JSON.stringify([...document.querySelectorAll('#books-shelves li:not(:first-child)')].map(li => [li.querySelector('b').textContent, li.lastChild.textContent])) === want, JSON.stringify(books));
+    await page.click('.covers .new');
+    await panelStill(page);
+    await page.click('#book-form .primary');
+    assert.equal(await page.isVisible('#book-form'), true, 'it needs a title');
+    assert.equal(await page.isVisible('#book-remove'), false);
+    await page.fill('#book-title', "Howl's Moving Castle");
+    await page.fill('#book-far', '35');
+    assert.equal(await page.textContent('#book-part'), '35%');
+    assert.equal(await page.evaluate(() => { const panel = document.getElementById('books-panel'); return panel.scrollWidth - panel.clientWidth; }), 0);
+    await page.screenshot({ path: join(output, `book-form-${size}.png`) });
+    await page.click('#book-form .primary');
+    await shows('the new book', ["Howl's Moving Castle", '35%']);
+
+    await page.click('.covers .new');
+    await page.fill('#book-title', "HOWL'S  moving castle");
+    await page.press('#book-title', 'Enter');
+    assert.notEqual(await page.textContent('#book-warning'), '', 'twice the same');
+    await page.click('#book-back');
+
+    await page.click('button.jacket:not(.new)');
+    assert.equal(await page.inputValue('#book-far'), '35');
+    await page.fill('#book-far', '100');
+    await page.click('#book-form .primary');
+    await shows('finished', ["Howl's Moving Castle", '✓']);
+    await page.click('button.jacket:not(.new)');
+    await page.click('#book-remove');
+    await shows('removed');
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  }
 });

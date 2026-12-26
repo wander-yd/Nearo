@@ -9,6 +9,7 @@ const BEAT = 125; // how often people are looked at: pictures follow this only w
 const CALM = 375; // between pictures while only the fire burns and people breathe
 const FEELING = 3000; // how long a wave, a heart or a surprised face lasts
 const TOO_SLOW = { standard: 80, fine: 250 }; // milliseconds for one picture
+const STILL = 1000; // the same on a device where nobody moves, see start3d.js
 const QUARTER = TAU / 4;
 const DARK = 380; // milliseconds until the picture is gone, as in style.css
 // The stored pictures have only these hairstyles; the others borrow the closest one.
@@ -37,7 +38,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const tops = [0, 1].map(i => wrap.querySelector('#seat' + i + '-scene'));
   const things = [...wrap.querySelectorAll('[data-object]')]; // what can be tapped in the room, see objects in places.js
   const still = matchMedia('(prefers-reduced-motion: reduce)');
-  let live = null, pictures = false, coarse = false; // neither: still loading
+  let live = null, pictures = false, coarse = false, calm = false; // neither live nor pictures: still loading; calm: too slow for anyone to move
   let now = null; // what app.js last told us: { time, lampOn, seats }
   let lift = settings.lift, shownLift; // lift follows the finger, settings.lift is where it rests
   let angle = DIAGONAL, spin = 0, ease = null, drag = null, dragged = false;
@@ -57,8 +58,8 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   const lifts = () => settings.lift !== undefined && !pictures && !around(); // stored pictures have one height, and clothes are seen from the usual one
   const height = () => (!lifts() ? undefined : settings.mode === 'step' && !ease ? Math.round(lift / 5) * 5 : lift);
   const moving = () => Boolean(drag || ease) || Math.abs(spin) > .0004;
-  const idles = () => live && !pictures && settings.motion !== 'off' && !still.matches; // people move
-  const burns = () => live && !pictures && settings.fire === 'on' && !still.matches;
+  const idles = () => live && !pictures && !calm && settings.motion !== 'off' && !still.matches; // people move
+  const burns = () => live && !pictures && !calm && settings.fire === 'on' && !still.matches;
   const plain = () => coarse || settings.detail === 'standard'; // coarse: this device is too slow for the fine one
 
   // ---- where everyone is at this moment
@@ -349,7 +350,8 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
 
   // ---- starting
   function usePictures() {
-    pictures = true; live = null; slow = rough = false;
+    pictures = true; live = null; slow = rough = calm = false;
+    delete wrap.dataset.calm;
     wrap.dataset.kind = 'pictures';
     refresh();
     paint();
@@ -367,10 +369,11 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
     });
     act();
   }
-  function useLive(next, slower) {
-    coarse = slower;
+  function useLive(next, slower, slowest) {
+    coarse = slower; calm = slowest;
     live = next; pictures = false;
     wrap.dataset.kind = 'live';
+    if (calm) wrap.dataset.calm = '1'; else delete wrap.dataset.calm;
     apply();
     refresh();
     wanted = [...asked]; // pictures asked for while there was no 3D room
@@ -381,10 +384,11 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
   function begin() {
     starter = start3d({
       load: again => (again ? import(`./view.js${again}`) : import('./view.js')),
-      prepare(next) { live = next; try { apply(); } finally { live = null; } },
+      prepare(next) { const before = live; live = next; try { apply(); } finally { live = before; } },
       rough: () => settings.detail === 'standard',
       limit: rough => TOO_SLOW[rough ? 'standard' : 'fine'],
-      use: (next, slower) => (next ? useLive(next, slower) : usePictures()),
+      calm: STILL,
+      use: (next, slower, slowest) => (next ? useLive(next, slower, slowest) : usePictures()),
       why: reason => { wrap.dataset.why = reason; },
     });
   }
@@ -486,7 +490,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       if (live && next.detail && next.detail !== settings.detail) live.forget();
       if (next.detail) coarse = false;
       Object.assign(settings, next);
-      if (next.detail && !live) starter?.again();
+      if (next.detail && (!live || calm)) starter?.again();
       if ('dressing' in next) { // turn to see their face, and back afterwards
         const spot = around();
         const to = spot ? facing(spot) : DIAGONAL;
@@ -499,7 +503,7 @@ export function createRoom(wrap, settings, { name = '', clock = Date.now, doing 
       nextBeat = 0;
       refresh();
     },
-    again() { if (!live) starter?.again(); }, // someone asks for 3D instead of the stored pictures
+    again() { if (!live || calm) starter?.again(); }, // someone asks for 3D instead of the stored pictures, or for movement
     // After the room has moved to another window or back.
     moved() {
       wake.cancel?.();

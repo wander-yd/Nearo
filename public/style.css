@@ -294,8 +294,17 @@ button[aria-pressed=true] { outline: 2px solid #ebc28b; outline-offset: -2px; }
 .covers { list-style: none; display: flex; gap: 12px; margin: 0 -16px; padding: 4px 16px 6px; min-height: 194px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #6d5544 transparent; background: linear-gradient(#8a5540 3px, #6e4130 3px 12px, #1d1512 12px) 0 142px / 100% 15px no-repeat local; }
 .covers:focus-visible { outline: 2px solid #ffda99; outline-offset: -2px; }
 .covers li { flex: none; width: 98px; text-align: center; }
-.jacket { display: flex; height: 136px; margin: 0 2px 24px; padding: 11px 7px 26px 15px; overflow: hidden; text-align: start; color: #fff6e2; background: linear-gradient(var(--band), var(--band)) 7px calc(100% - 14px) / 100% 6px no-repeat, var(--cover); box-shadow: inset 7px 0 #0003, inset 0 -4px #0002, 0 0 0 2px #1d1512; }
-.jacket.pale { color: #3a2730; }
+.sheet .jacket { width: 94px; border-radius: 0; font-size: 1rem; display: flex; height: 136px; margin: 0 2px 24px; padding: 11px 7px 26px 15px; overflow: hidden; text-align: start; color: #fff6e2; background: linear-gradient(var(--band), var(--band)) 7px calc(100% - 14px) / 100% 6px no-repeat, var(--cover); box-shadow: inset 7px 0 #0003, inset 0 -4px #0002, 0 0 0 2px #1d1512; }
+.sheet .jacket.pale { color: #3a2730; }
+.sheet .jacket.new { display: grid; place-items: center; padding: 0 0 6px; background: none; box-shadow: none; border: 2px dashed #ebc28b; color: #ebc28b; font-size: 1.9rem; }
+.book-line { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 16px; }
+.book-line .jacket { margin: 2px 2px 8px; }
+#book-form .slide { grid-template-columns: 1fr 3.2em; margin-top: 6px; }
+#book-form .slide output { grid-column: 2; grid-row: 1; text-align: end; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#book-form .slide input { grid-column: 1; grid-row: 1; }
+#book-form #book-back { grid-column: 1; grid-row: 1; }
+#book-form #book-remove { grid-column: 3; }
+#book-warning { color: #ffb59e; }
 .jacket b { align-self: start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; font-size: .84rem; line-height: 1.22; overflow-wrap: anywhere; }
 .far { height: 6px; margin: 0 3px 4px; background: linear-gradient(#ebc28b, #ebc28b) 0 / var(--part) 100% no-repeat #57483a; }
 .far.done { background: #8fb06a; }

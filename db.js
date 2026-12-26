@@ -652,6 +652,9 @@ export async function saveBooks(accountId, books) {
   return rows[0].enough ? rows[0].saved : null;
 }
 
+export const hasBook = async (accountId, id) => (await query('SELECT 1 FROM books WHERE account_id = $1 AND id = $2', [accountId, id])).rows.length > 0;
+export const removeBook = (accountId, id) => query('DELETE FROM books WHERE account_id = $1 AND id = $2', [accountId, id]);
+
 // Your own books, and of the paired one's only the title and how far they are.
 export async function books(accountId) {
   const [mine, theirs] = await Promise.all([

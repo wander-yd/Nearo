@@ -40,7 +40,7 @@ const sitting = seats.map((seat, i) => ({ spot: Object.assign(group(scene), { us
 // where: { at, turn, phase, rise } while they are on their way, else their usual spot for that pose.
 // blend: true to move over from the pose they are in now.
 export function seat(index, who, where, blend = false) {
-  const place = sitting[index], key = JSON.stringify(who), name = spotFor(index, who), { at, turn } = where ?? spots[name];
+  const place = sitting[index], name = spotFor(index, who), key = name + JSON.stringify(who), { at, turn } = where ?? spots[name];
   place.at = at;
   place.turn = turn;
   place.phase = where?.phase;
