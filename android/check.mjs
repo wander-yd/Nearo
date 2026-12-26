@@ -411,7 +411,8 @@ try {
   shell('input keyevent 3');
   await until('the new version', () => appVersion() === newer, 40_000);
   say('after that, the app updates itself without a tap');
-  shell('am start -W -n app.nearo/.MainActivity');
+  await sleep(1500); // Android may still be closing the old one, and would take the new one with it
+  for (let once = 0; once < 3 && !onTop(); once++) { shell('am start -W -n app.nearo/.MainActivity'); await sleep(1500); }
   page = await connect();
   await until('the page after the update', () => page.run(`document.readyState === 'complete' && location.pathname !== '/pair'`));
   assert.equal(await page.run(`localStorage.getItem('nearo:album')`), 'kept');

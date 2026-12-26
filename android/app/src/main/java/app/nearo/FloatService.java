@@ -53,7 +53,8 @@ import java.util.Map;
 
 /**
  * The two of them over other apps. Drag them anywhere: near the bottom of the screen they sit down on its edge.
- * Pinch to size, tap for the card, drop them on the ✕ at the top to put them away.
+ * Pinch to size, tap for the card, drop them on the ✕ at the top to put them away. Pushed into the left or right
+ * edge, half of them stays in sight, or only a tab (FloatTab.java); a tap brings them back to where they were.
  * It shows what Nearo says both people do (FloatLink.java). Everything stops, the connection too, while the
  * phone is locked, Nearo itself is open or it is put away; then the notification and the switch in the phone's
  * quick settings (FloatTile.java) bring it back. Switched on and off by Floating.java.
@@ -64,6 +65,7 @@ public class FloatService extends Service {
   private static final double STEP = Math.PI / 20;
   static final String SHOW = "show", HIDE = "hide", OFF = "off", AWAY = "away", BACK = "back", WORDS = "words"; // WORDS: in another language now
   private static final String TOUCH_AGAIN = "touch", WAVE = "wave";
+  private static final int HALF = 1, TAB = 2;
   private static final int NOTICE = 7; // TimerEnd has 1
   private static final long ROOM_AGE = 6 * 3600_000; // how often to ask for a newer room
   private static final Map<String, String> REACTIONS = Map.of("wave", "👋", "heart", "❤️", "drink", "☕", "surprised", "❗");
@@ -97,7 +99,10 @@ public class FloatService extends Service {
   private FloatBubbles bubbles; // what the two do
   private String overHeads = "";
   private String bubble; // a wave or a heart, for a moment, in the place of the other one
-  private int bubbleSeat = -1;
+  private boolean bubbleMine;
+  private int tuck, side = 1; // tuck: 0 free, HALF or TAB; side: -1 at the left edge, 1 at the right
+  private int mateAt = -1, mateShown = -1; // where the other one sits to stay in sight, and in what is on the screen now; see FloatLink.matePlace
+  private FloatTab tab;
   private FloatCard card;
   private long cardClosed;
   private View bin;
@@ -173,6 +178,7 @@ public class FloatService extends Service {
     windows = createDisplayContext(getSystemService(android.hardware.display.DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY))
       .createWindowContext(LayoutParams.TYPE_APPLICATION_OVERLAY, null);
     manager = windows.getSystemService(WindowManager.class);
+    windows.registerComponentCallbacks(turns);
     room = new Room(windows);
     room.setContentDescription("Nearo");
     sheet = new FloatPicture(windows);
@@ -194,6 +200,8 @@ public class FloatService extends Service {
       if (now != buttonsShown) { buttonsShown = now; clock.post(() -> { if (room != null) apply(); }); }
       return insets;
     });
+    tuck = prefs.getInt("tuck", 0);
+    if (tuck != 0) { side = prefs.getInt("side", 1); mateAt = prefs.getInt("mateAt", -1); y = prefs.getInt("tuckY", y); sits = prefs.getBoolean("tuckSits", sits); }
     keepOnScreen();
     manager.addView(room, place);
     sheet.turnTo(angle);
@@ -217,6 +225,7 @@ public class FloatService extends Service {
     clock.removeCallbacksAndMessages(null);
     if (room != null) {
       unregisterReceiver(screen);
+      windows.unregisterComponentCallbacks(turns);
       audio.unregisterAudioPlaybackCallback(sounds);
       clearUndo.run();
       closeCard();
@@ -225,6 +234,8 @@ public class FloatService extends Service {
       closeLive();
       closePainter();
       link.close(1000);
+      if (tab != null) manager.removeView(tab);
+      tab = null;
       manager.removeView(room);
       room = null;
     }
@@ -304,10 +315,19 @@ public class FloatService extends Service {
   }
 
   private void show(boolean on) {
-    room.setVisibility(on ? View.VISIBLE : View.GONE);
+    boolean small = tuck == TAB && !held;
+    if (on && small && tab == null) {
+      tab = new FloatTab(windows, room);
+      tab.setContentDescription("Nearo");
+      manager.addView(tab, tabPlace());
+    }
+    if (tab != null && !held && !(on && small)) { manager.removeView(tab); tab = null; }
+    if (tab != null) tab.setAlpha(held ? 0 : 1); // it stays under the finger that pulls them out
+    room.setVisibility(on && !small ? View.VISIBLE : View.GONE);
     weather();
+    bubbles();
     if (live == null) return;
-    if (on) { live.resumeTimers(); live.onResume(); } else { live.onPause(); live.pauseTimers(); }
+    if (on && !small) { live.resumeTimers(); live.onResume(); } else { live.onPause(); live.pauseTimers(); }
   }
 
   /** The cabin has a window for it. */
@@ -436,10 +456,11 @@ public class FloatService extends Service {
     @Override public void changed() { if (!asleep) { minute.run(); notice(false); } }
     @Override public void signedOut() { end(); }
 
-    @Override public void reacted(int seat, String kind) {
+    @Override public void reacted(boolean mine, String kind) {
       if (asleep || covered || !REACTIONS.containsKey(kind)) return;
-      if (live != null) live.say("react " + seat + " " + kind);
-      showBubble(seat, REACTIONS.get(kind));
+      int seat = seatOf(mine);
+      if (live != null && !tabbed()) live.say("react " + seat + " " + kind);
+      showBubble(mine, REACTIONS.get(kind));
     }
   }
 
@@ -453,12 +474,14 @@ public class FloatService extends Service {
     if (asleep || covered) return;
     weather();
     renew();
+    if (tabbed()) { bubbles(); return; } // nobody sees the room
     if (files.hash() == null) return; // the icon stays until the site has answered
-    String scene = link.scene(time(), look.equals("cabin") && sky);
+    String scene = link.scene(time(), look.equals("cabin") && sky, mateAt);
     if (saver) { bubbles(); showPicture(scene); return; }
     if (live == null) openLive(scene);
     else if (!scene.equals(shown)) live.say("scene " + scene);
     shown = scene;
+    mateShown = mateAt;
     bubbles();
   }
 
@@ -473,6 +496,7 @@ public class FloatService extends Service {
         roomHeight = sheet.roomHeight();
         apply();
         standsOn(sheet.foot());
+        mateShown = mateAt;
         bubbles();
         return;
       }
@@ -581,19 +605,25 @@ public class FloatService extends Service {
 
   private int[] head(int seat) { return live != null && heads != null ? new int[] { heads[seat * 2], heads[seat * 2 + 1] } : sheet.head(seat); }
 
+  private int seatOf(boolean mine) { int mate = link.matePlace(mateShown); return mine ? 1 - mate : mate; }
+
   /** What the two do, over their heads; nothing for someone who is just here, as on the page. */
   private void bubbles() {
     String[] icons = new String[2];
     int[][] at = new int[2][];
     for (int seat = 0; seat < 2; seat++) {
-      FloatLink.Person who = link.in(seat);
+      FloatLink.Person who = link.in(seat, mateShown);
       boolean said = who == null && link.mateSaid();
       if (said) who = link.mate;
-      if (seat == bubbleSeat) icons[seat] = bubble;
+      if (bubble != null && seat == seatOf(bubbleMine)) icons[seat] = bubble;
       else if (who != null && !FloatCard.justHere(who)) icons[seat] = (said ? FloatBubbles.THOUGHT : "") + FloatCard.emoji(who);
       at[seat] = head(seat);
     }
     bubbles.show(icons, at, roomWidth);
+    if (tab != null) {
+      String does = link.mateHere || link.mateSaid() ? FloatCard.emoji(link.mate) : "🐾"; // the animal keeps the place
+      tab.show(bubble != null && !bubbleMine ? bubble : does, side > 0, !link.mateHere);
+    }
     String now = icons[0] + " " + icons[1];
     if (now.equals(overHeads)) return;
     overHeads = now;
@@ -601,13 +631,13 @@ public class FloatService extends Service {
   }
 
   /** A wave or a heart over someone's head, for a moment, in place of what they do. */
-  private void showBubble(int seat, String emoji) {
+  private void showBubble(boolean mine, String emoji) {
     clock.removeCallbacks(hideBubble);
     bubble = emoji;
-    bubbleSeat = seat;
+    bubbleMine = mine;
     bubbles();
     clock.postDelayed(hideBubble, 5000);
-    Log.i("NearoFloat", "bubble " + seat + " " + emoji);
+    Log.i("NearoFloat", "bubble " + seatOf(mine) + " " + emoji);
   }
 
   private final Runnable hideBubble = new Runnable() {
@@ -615,7 +645,6 @@ public class FloatService extends Service {
       clock.removeCallbacks(this);
       if (bubble == null) return;
       bubble = null;
-      bubbleSeat = -1;
       bubbles();
     }
   };
@@ -651,10 +680,41 @@ public class FloatService extends Service {
   private Rect bounds() { return manager.getMaximumWindowMetrics().getBounds(); }
   private int px(float dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
 
+  private boolean tabbed() { return tuck == TAB && !held; }
+
+  /** Between the phone's own buttons, which may be at a side of a turned phone. */
+  private int edge(int side) {
+    android.graphics.Insets bar = buttonsShown ? manager.getMaximumWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()) : android.graphics.Insets.NONE;
+    return side > 0 ? bounds().width() - bar.right : bar.left;
+  }
+
+  /** Where they stand when they are pushed in: half in sight, or just out of it. */
+  private int tucked() {
+    int part = tuck == HALF ? place.width / 2 : 0;
+    return side > 0 ? edge(1) - part : edge(-1) + part - place.width;
+  }
+
+  private LayoutParams tabPlace() {
+    LayoutParams spot = window(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL);
+    spot.width = px(FloatTab.WIDTH);
+    spot.height = px(FloatTab.HEIGHT);
+    spot.x = side > 0 ? edge(1) - spot.width : edge(-1);
+    spot.y = Math.max(0, Math.min(bounds().height() - barBelow() - spot.height, y + (place.height - spot.height) / 2));
+    return spot;
+  }
+
+  /** The place nearest to the middle of the screen: there the other one stays in sight. */
+  private int inSight() {
+    int[] first = head(0), second = head(1);
+    int left = first != null && second != null && first[0] > second[0] ? 1 : 0;
+    return side > 0 ? left : 1 - left;
+  }
+
   private void fit() {
     place.width = px(size) * roomWidth / NORMAL;
     place.height = place.width * roomHeight / roomWidth;
     if (!held && sits) y = ground();
+    if (!held && tuck != 0) x = tucked();
     place.x = x;
     place.y = lift < 0 ? y : lift;
     float most = getSystemService(InputManager.class).getMaximumObscuringOpacityForTouch();
@@ -665,6 +725,7 @@ public class FloatService extends Service {
   private void apply() {
     fit();
     manager.updateViewLayout(room, place);
+    if (tab != null && !held) manager.updateViewLayout(tab, tabPlace());
   }
 
   /** How far down they are when they sit: on the bottom edge, or on the phone's own buttons. */
@@ -680,35 +741,93 @@ public class FloatService extends Service {
 
   private void keepOnScreen() {
     fit();
-    x = Math.max(-place.width / 8, Math.min(bounds().width() - place.width * 7 / 8, x));
+    if (tuck == 0) x = Math.max(-place.width / 8, Math.min(bounds().width() - place.width * 7 / 8, x));
     y = Math.max(0, Math.min(ground(), y));
     fit();
   }
 
-  /** Let go: they stay there, or sit down when the edge is near. */
-  private void letDrop() {
+  /**
+   * Let go: they stay there, sit down when the bottom is near, or go into the edge they were pushed over.
+   * allIn: the finger went as far as the screen does.
+   */
+  private void letDrop(boolean allIn) {
+    side = x + place.width / 2 > (edge(-1) + edge(1)) / 2 ? 1 : -1;
+    float seen = (side > 0 ? edge(1) - x : x + place.width - edge(-1)) / (float) place.width;
+    tuck = allIn || seen < .35f ? TAB : seen < .8f ? HALF : 0;
+    mateAt = tuck == HALF && link.canSwap() ? inSight() : -1;
     sits = y > ground() - px(56);
+    int fromX = x, fromY = y;
+    held = false;
     keepOnScreen();
-    if (!sits) { held = false; apply(); return; }
-    drop = ValueAnimator.ofInt(y, ground());
-    drop.setDuration(260);
+    SharedPreferences.Editor kept = prefs.edit().putInt("tuck", tuck).putInt("side", side).putInt("mateAt", mateAt);
+    if (tuck == 0) kept.putInt("x", x).putInt("y", y).putBoolean("sits", sits);
+    else kept.putInt("tuckY", y).putBoolean("tuckSits", sits); // the other one stays, to come back to
+    kept.apply();
+    slideFrom(fromX, fromY);
+  }
+
+  /** Out of the edge, to where they were before. */
+  private void comeOut() {
+    int fromX = x, fromY = y;
+    tuck = 0;
+    mateAt = -1;
+    x = prefs.getInt("x", x);
+    y = prefs.getInt("y", y);
+    sits = prefs.getBoolean("sits", true);
+    prefs.edit().putInt("tuck", 0).apply();
+    keepOnScreen();
+    slideFrom(fromX, fromY);
+  }
+
+  /** To where x and y are now. */
+  private void slideFrom(int fromX, int fromY) {
+    int toX = x, toY = y;
+    held = true;
+    show(!asleep && !covered);
+    showScene();
+    if (Math.abs(fromX - toX) + Math.abs(fromY - toY) < px(2)) { landed(); return; }
+    x = fromX;
+    y = fromY;
+    apply();
+    drop = ValueAnimator.ofFloat(0, 1);
+    drop.setDuration(240);
     drop.setInterpolator(new AccelerateInterpolator());
-    drop.addUpdateListener(now -> { if (held && room != null) { y = (int) now.getAnimatedValue(); apply(); } });
+    drop.addUpdateListener(now -> {
+      if (!held || room == null) return;
+      float part = (float) now.getAnimatedValue();
+      x = Math.round(fromX + (toX - fromX) * part);
+      y = Math.round(fromY + (toY - fromY) * part);
+      apply();
+    });
     drop.addListener(new AnimatorListenerAdapter() {
-      @Override public void onAnimationEnd(Animator all) { held = false; if (room != null) apply(); }
+      @Override public void onAnimationEnd(Animator all) { if (room != null) { x = toX; y = toY; landed(); } }
     });
     drop.start();
   }
 
+  private void landed() {
+    held = false;
+    apply();
+    show(!asleep && !covered);
+    Log.i("NearoFloat", "stands " + (tuck == TAB ? "behind a tab" : tuck == HALF ? "half in the edge" : "free"));
+  }
+
   private void stopDrop() { if (drop != null) drop.cancel(); drop = null; }
 
-  @Override public void onConfigurationChanged(Configuration next) {
-    super.onConfigurationChanged(next);
-    if (room == null) return;
-    closeCard();
-    keepOnScreen();
-    apply();
-  }
+  /** The windows hear of a turned screen themselves: the service is told while they still have the old measures. */
+  private final android.content.ComponentCallbacks turns = new android.content.ComponentCallbacks() {
+    @Override public void onConfigurationChanged(Configuration next) {
+      if (room == null) return;
+      closeCard();
+      if (!held) { // turned back, they stand where they were left
+        y = prefs.getInt(tuck == 0 ? "y" : "tuckY", y);
+        if (tuck == 0) x = prefs.getInt("x", x);
+      }
+      keepOnScreen();
+      apply();
+    }
+    @Override public void onLowMemory() {}
+  };
 
   // ---- fingers
   @SuppressLint("ViewConstructor")
@@ -722,6 +841,12 @@ public class FloatService extends Service {
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) { return true; }
 
+    /** Pulled out of an edge, or it would be Android's Back. */
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+      super.onLayout(changed, left, top, right, bottom);
+      setSystemGestureExclusionRects(List.of(new Rect(0, 0, getWidth(), getHeight())));
+    }
+
     private float span(MotionEvent event) {
       return (float) Math.hypot(event.getRawX(0) - event.getRawX(1), event.getRawY(0) - event.getRawY(1));
     }
@@ -733,6 +858,7 @@ public class FloatService extends Service {
           stopDrop();
           downX = event.getRawX(); downY = event.getRawY();
           startX = x; startY = y;
+          if (tab != null) startX = side > 0 ? edge(1) - px(24) : edge(-1) + px(24) - place.width; // under the finger
           moved = pinching = false;
         }
         case MotionEvent.ACTION_POINTER_DOWN -> {
@@ -755,7 +881,12 @@ public class FloatService extends Service {
           }
           float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
           if (!moved && Math.hypot(dx, dy) < slop) return true;
-          if (!moved) { moved = held = true; closeCard(); showBin(true); }
+          if (!moved) {
+            moved = held = true;
+            closeCard();
+            showBin(true);
+            if (tab != null) show(!asleep && !covered);
+          }
           follow(event);
           bin.setScaleX(overBin(event) ? 1.25f : 1);
           bin.setScaleY(overBin(event) ? 1.25f : 1);
@@ -763,11 +894,14 @@ public class FloatService extends Service {
         case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
           boolean drop = moved && !pinching && event.getActionMasked() == MotionEvent.ACTION_UP && overBin(event);
           showBin(false);
-          if (drop) { x = startX; y = startY; held = false; putAway(); return true; }
+          if (drop) { x = startX; y = startY; held = false; keepOnScreen(); putAway(); return true; }
           if (moved || pinching) {
             if (!pinching && event.getActionMasked() == MotionEvent.ACTION_UP) follow(event); // a quick flick ends past its last move
-            if (pinching) { keepOnScreen(); apply(); } else letDrop();
-            prefs.edit().putInt("x", x).putInt("y", y).putBoolean("sits", sits).putInt("size", size).apply();
+            if (!pinching) { letDrop(atEdge(event)); return true; }
+            keepOnScreen();
+            apply();
+            prefs.edit().putInt("size", size).apply();
+            if (tuck == 0) prefs.edit().putInt("x", x).putInt("y", y).putBoolean("sits", sits).apply();
           } else if (event.getActionMasked() == MotionEvent.ACTION_UP && (card != null || cardClosed < event.getDownTime())) {
             performClick(); // unless this same tap, outside the card, has just closed it
           }
@@ -775,6 +909,12 @@ public class FloatService extends Service {
         default -> { }
       }
       return true;
+    }
+
+    /** Someone who holds them by the inner side runs out of screen before they are out of sight. */
+    private boolean atEdge(MotionEvent event) {
+      float at = event.getRawX(), way = at - downX;
+      return way > slop && at > edge(1) - px(12) || way < -slop && at < edge(-1) + px(12);
     }
 
     private void follow(MotionEvent event) {
@@ -785,7 +925,8 @@ public class FloatService extends Service {
 
     @Override public boolean performClick() {
       super.performClick();
-      if (card == null) openCard(); else closeCard();
+      if (tuck != 0) comeOut();
+      else if (card == null) openCard(); else closeCard();
       return true;
     }
   }

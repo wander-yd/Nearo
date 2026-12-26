@@ -26,8 +26,8 @@ import org.json.JSONObject;
 class FloatLink {
   interface Owner {
     void changed();
-    /** Someone in the seat did this: wave, heart, drink or surprised. */
-    void reacted(int seat, String kind);
+    /** This person, or the other one, did this: wave, heart, drink or surprised. */
+    void reacted(boolean mine, String kind);
     /** The account no longer knows this phone. */
     void signedOut();
   }
@@ -208,9 +208,9 @@ class FloatLink {
     switch (news.optString("type")) {
       case "react" -> {
         String kind = news.optString("kind");
-        if (news.optBoolean("mine")) owner.reacted(seat, kind);
+        if (news.optBoolean("mine")) owner.reacted(true, kind);
         else if (me.state(System.currentTimeMillis()).equals("focus") && !kind.equals("drink")) held = kind;
-        else owner.reacted(1 - seat, kind);
+        else owner.reacted(false, kind);
       }
       case "pairing" -> { close(1000); wanted = true; connect(); }
       case "presence" -> {
@@ -231,7 +231,7 @@ class FloatLink {
         }
         prefs.edit().putString("people", new JSONObject().put("me", write(me)).put("mate", write(mate)).put("decor", decor).put("seat", seat).put("here", mateHere ? now : 0).put("air", new JSONObject().put("weather", weather).put("time", time)).toString()).apply();
         owner.changed();
-        if (mateHere && !before && !first && !me.state(now).equals("focus")) owner.reacted(seat, "surprised");
+        if (mateHere && !before && !first && !me.state(now).equals("focus")) owner.reacted(true, "surprised");
         first = false;
       }
       default -> { }
@@ -330,7 +330,7 @@ class FloatLink {
       if (!send(new JSONObject().put("react", kind))) return false;
     } catch (JSONException never) { return false; }
     heldAt = now;
-    owner.reacted(seat, kind);
+    owner.reacted(true, kind);
     return true;
   }
 
@@ -342,7 +342,7 @@ class FloatLink {
     if (held == null || me.state(System.currentTimeMillis()).equals("focus")) return;
     String kind = held;
     held = null;
-    owner.reacted(1 - seat, kind);
+    owner.reacted(false, kind);
   }
 
   /** When someone's focus or break ends next, or 0. */
@@ -354,14 +354,20 @@ class FloatLink {
     return next;
   }
 
+  /** Where the other one sits. mateAt: the place asked for, at an edge of the screen, or -1 for the usual one. */
+  int matePlace(int mateAt) { return mateAt < 0 ? 1 - seat : mateAt; }
+
+  /** Whoever picked no look yet gets that of their seat, so without one they keep it. */
+  boolean canSwap() { return me.look != null && (!mateHere || mate.look != null); }
+
   /** Who sits there, or null for an animal. */
-  Person in(int place) { return place == seat ? me : mateHere ? mate : null; }
+  Person in(int place, int mateAt) { return place != matePlace(mateAt) ? me : mateHere ? mate : null; }
 
   /** The friend is away and said what for: then the animal in their place thinks of it. */
   boolean mateSaid() { return !mateHere && mateLeft; }
 
-  /** The scene as desktop/page/desk.js wants it. hours: the time of day by the clock. window: whether it has one, to see the weather in. */
-  String scene(String hours, boolean window) {
+  /** The scene as desktop/page/desk.js wants it. hours: the time of day by the clock. window: whether it has one, to see the weather in. mateAt: see matePlace. */
+  String scene(String hours, boolean window, int mateAt) {
     String time = this.time.equals("auto") ? hours : this.time;
     try {
       long now = System.currentTimeMillis();
@@ -374,7 +380,7 @@ class FloatLink {
       }
       return new JSONObject().put("time", time).put("weather", window ? weather : "clear").put("lampOn", !time.equals("day") || focus || (mateHere && mate.state(now).equals("focus")))
         .put("decor", decor == null ? JSONObject.NULL : decor)
-        .put("seats", new org.json.JSONArray().put(seat == 1 ? other : own).put(seat == 1 ? own : other)).toString();
+        .put("seats", new org.json.JSONArray().put(matePlace(mateAt) == 0 ? other : own).put(matePlace(mateAt) == 0 ? own : other)).toString();
     } catch (JSONException never) {
       throw new IllegalStateException(never);
     }
