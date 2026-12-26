@@ -318,8 +318,22 @@ try {
   await until('focus', focusing, 10_000);
   await sleep(1500);
   console.log('screen kept on while focusing:', /KEEP_SCREEN_ON/.test(shell('dumpsys window windows')));
+  // With the bell switched off nothing is set, and with it on again there is.
+  const alarm = () => /Alarm\{[^}]* app\.nearo\}/.test(shell('dumpsys alarm'));
+  const bell = () => page.run(`document.querySelector('[data-running=ring]').click(); JSON.parse(localStorage.getItem('body-doubling:' + location.pathname)).mute`);
+  assert.equal(await bell(), true);
+  shell('logcat -c');
   shell('input keyevent 223'); // screen off
-  await until('the alarm to be set', () => /app\.nearo/.test(shell('dumpsys alarm')), 10_000);
+  await until('the app to know', () => /Timer ends at -1/.test(shell('logcat -d -s Nearo')), 10_000);
+  await sleep(2000);
+  assert.equal(alarm(), false, 'a focus without a bell');
+  shell('input keyevent 224');
+  shell('wm dismiss-keyguard');
+  await until('Nearo again', onTop, 10_000);
+  await sleep(1000);
+  assert.equal(await bell(), false);
+  shell('input keyevent 223');
+  await until('the alarm to be set', alarm, 10_000);
   console.log('next alarm:', shell('dumpsys alarm | grep -A4 "Next alarm clock"').trim());
   shell('dumpsys deviceidle force-idle');
   shell('cmd alarm set-time ' + (Date.now() + 24.9 * 60_000)); // almost the end of the 25 minutes
