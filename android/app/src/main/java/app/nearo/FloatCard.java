@@ -38,6 +38,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntConsumer;
 
 /** The panel that a tap on the room opens at the bottom of the screen. A tap anywhere else closes it. */
@@ -130,7 +131,7 @@ class FloatCard extends ScrollView {
   private EditText words;
   private Tile face;
   private String emoji = FloatActs.WORDS_ONLY;
-  private boolean byHand; // the emoji was tapped, so the words no longer choose it
+  private boolean byHand; // a motion was tapped, so the words no longer choose it
   private int keyboard; // how much of the screen it takes
 
   private void writing() {
@@ -165,27 +166,43 @@ class FloatCard extends ScrollView {
     beside.setMargins(dp(3), 0, dp(8), 0);
     line.addView(words, beside);
     round(line, R.drawable.float_use, R.string.float_use, CHOSEN, this::wrote);
+    motions = page(context);
+    choices = new Shelf(context);
+    choices.addView(motions);
+    LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(TILE + 34 + 56)); // one row, and half of the next
+    below.topMargin = dp(8);
+    form.addView(choices, below);
+  }
+
+  private LinearLayout motions;
+  private Shelf choices;
+  private final List<Runnable> marks = new ArrayList<>(); // of the motions that are there now
+
+  /** What they can be seen doing while they do it: the picture is them. */
+  private void offer() {
+    motions.removeAllViews();
+    marks.clear();
     LinearLayout row = null;
-    for (int i = 0; i < acts.emojis.size(); i++) {
-      if (i % 6 == 0) { row = row(); ((LinearLayout.LayoutParams) row.getLayoutParams()).topMargin = dp(8); }
-      String one = acts.emojis.get(i);
-      TextView button = text(20, TEXT);
-      button.setText(one);
-      button.setGravity(Gravity.CENTER);
-      button.setContentDescription(one);
-      GradientDrawable box = shape(BUTTON, dp(12));
-      button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40f5e8d5), box, null));
-      button.setOnClickListener(view -> { byHand = true; pick(one); });
-      LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(0, dp(46), 1);
-      place.setMargins(dp(4), 0, dp(4), 0);
-      row.addView(button, place);
-      refreshers.add(() -> { boolean on = one.equals(emoji); box.setStroke(dp(3), on ? CHOSEN : BUTTON); button.setSelected(on); });
+    int at = 0;
+    for (Map.Entry<String, String> motion : FloatActs.MOTIONS.entrySet()) {
+      String does = motion.getKey(), one = motion.getValue();
+      if (busy() && FloatActs.STOPS.contains(does)) continue;
+      if (at++ % ACROSS == 0) { row = new LinearLayout(getContext()); row.setWeightSum(ACROSS); motions.addView(row); }
+      LinearLayout line = row;
+      Tile picture = new Tile(getContext(), acts.pictureOf(does), one);
+      TextView name = cell(row, picture, TILE, FloatActs.name(getContext(), does), () -> { byHand = true; pick(one); });
+      marks.add(() -> {
+        boolean on = does.equals(acts.does(emoji));
+        choose(picture, name, on);
+        if (on && !byHand) choices.scrollTo(0, line.getTop());
+      });
     }
   }
 
   private void pick(String next) {
     emoji = next;
     face.show(acts.pictureFor(next), next);
+    marks.forEach(Runnable::run);
     redraw();
   }
 
@@ -290,21 +307,22 @@ class FloatCard extends ScrollView {
     rings.clear();
     LinearLayout row = null;
     int at = 0;
+    if (tab == FloatActs.OWN) {
+      at++;
+      row = shelfRow();
+      cell(row, new Tile(getContext(), null, null), TILE, getContext().getString(R.string.float_new), () -> {
+        words.setText("");
+        byHand = false;
+        offer();
+        pick(FloatActs.WORDS_ONLY);
+        turnTo(form);
+      });
+    }
     for (FloatActs.One one : acts.under(tab, busy)) {
       if (at++ % ACROSS == 0) row = shelfRow();
       Tile picture = new Tile(getContext(), acts.picture(one), one.icon());
       TextView name = cell(row, picture, TILE, one.name(getContext()), () -> { acts.used(one, busy()); room.link.choose(one); });
       rings.add(() -> choose(picture, name, doing(one)));
-    }
-    if (tab == FloatActs.OWN) {
-      if (at % ACROSS == 0) row = shelfRow();
-      cell(row, new Tile(getContext(), null, null), TILE, getContext().getString(R.string.float_new), () -> {
-        if (acts.emojis.isEmpty()) { room.openNearo(true); return; } // Nearo has not told yet how to write one
-        words.setText("");
-        byHand = false;
-        pick(FloatActs.WORDS_ONLY);
-        turnTo(form);
-      });
     }
   }
 

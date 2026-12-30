@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanCustom, cleanStatus, emojiFor, fitsFocus, fromWords, groups, ownDoes, statuses } from '../public/status.js';
+import { cleanCustom, cleanStatus, emojiFor, fitsFocus, fromWords, groups, motions, ownDoes, poseOf, statuses } from '../public/status.js';
 import { closePanel, launch, mySeat, newUser, openPanel, output, pickLook, pickStatus as pick, roomPath, roomReady, setMyName, startFocus, startServer, toBreak, until } from './helpers.js';
 
 let server, browser;
@@ -152,16 +152,40 @@ test('an emoji alone is a status, picked or typed', async () => {
   const seat = await mySeat(a);
   const use = async act => { await openPanel(a, 'status'); await a.click('#status-tab-own'); await a.click('#own-new'); await act(); await a.click('#own-form .primary'); };
   const shows = emoji => until(b, emoji + ' and nothing else', ([i, emoji]) => ['emoji', 'words', 'label'].map(part => document.querySelector(`#seat${i}-scene .bubble-${part}`).textContent).join('|') === emoji + '||', [seat, emoji]);
-  await use(() => a.click('.emojis [data-emoji="🥰"]'));
-  await shows('🥰');
+  await use(() => a.click('#own-motions [data-motion=guitar]'));
+  await shows('🎸');
   await use(() => a.fill('#own-words', '🐸'));
   await shows('🐸');
   assert.equal(await a.locator('#own-row [data-own]').count(), 2);
 });
 
 test('your own words find their emoji and what you are seen doing', () => {
-  for (const [words, emoji] of [['shower', '🛁'], ['洗澡', '🛁'], ['reading a book', '📚'], ['看書', '📚'], ['Coffee', '☕'], ['喝茶', '☕'], ['健身', '💪'], ['yoga', '🧘'], ['跑步', '🏃'], ['散步', '🚶'], ['🔥', '🔥'], ['party', '💬'], ['', '💬']]) assert.equal(emojiFor(words), emoji, words);
+  for (const [words, emoji] of [['shower', '🛁'], ['洗澡', '🛁'], ['reading a book', '📚'], ['看書', '📚'], ['Coffee', '☕'], ['喝茶', '☕'], ['健身', '💪'], ['yoga', '🧘'], ['跑步', '🏃'], ['calling mum', '📱'], ['視訊', '📱'], ['散步', '🚶'], ['🔥', '🔥'], ['party', '💬'], ['', '💬']]) assert.equal(emojiFor(words), emoji, words);
   assert.deepEqual(['📚', '☕', '🧘', '🛁', '🔥'].map(ownDoes), ['read', 'drink', 'yoga', 'bath', 'here']);
+  // Any words can go with any motion.
+  assert.equal(motions.length, Object.keys(statuses).length - 2, 'all but sleeping and going out');
+  for (const [kind, emoji] of motions) assert.equal(ownDoes(emoji), kind);
+});
+
+test('words of your own go with the motion you choose, whatever they say', async () => {
+  const path = roomPath(), a = await user(), b = await user();
+  await a.goto(server.url + path);
+  await b.goto(server.url + path);
+  await friendHere(a);
+  const seat = await mySeat(a), pressed = () => a.evaluate(() => [...document.querySelectorAll('#own-motions [aria-pressed=true]')].map(one => one.dataset.motion).join());
+  await openPanel(a, 'status');
+  await a.click('#status-tab-own');
+  await a.click('#own-new');
+  assert.equal(await pressed(), 'here');
+  await a.fill('#own-words', 'coffee');
+  assert.equal(await pressed(), 'drink', 'the words choose one');
+  await a.click('#own-motions [data-motion=phone]');
+  await a.fill('#own-words', 'coffee with mum');
+  assert.equal(await pressed(), 'phone', 'until you do');
+  await a.locator('#stage').screenshot({ path: join(output, 'status-own-motion.png') });
+  await a.click('#own-form .primary');
+  await statusIs(b, seat, 'coffee with mum');
+  assert.equal(poseOf('idle', await a.evaluate(() => { const { kind, custom } = JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.endsWith(':status')))); return { kind, ...custom }; })).pose, 'phone');
 });
 
 test('statuses you wrote are all kept, and can be changed and removed', async () => {
@@ -185,7 +209,7 @@ test('statuses you wrote are all kept, and can be changed and removed', async ()
   assert.equal(await page.textContent('#now-label'), '看书');
   await page.click('#own-row [aria-pressed=true]');
   await page.fill('#own-words', '看小说');
-  await page.click('#own-form [data-emoji="📚"]');
+  await page.click('#own-motions [data-motion=read]');
   await page.press('#own-words', 'Enter');
   assert.deepEqual(await names(), ['洗澡', '看小说']);
   await page.click('#own-row [aria-pressed=true]');

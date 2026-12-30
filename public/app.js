@@ -21,7 +21,7 @@ import { cleanShare, musicApps } from '/share.js';
 import { createTunes } from '/tunes.js';
 import { applyChange, changeOf, cleanTaste } from '/taste.js';
 import { createPhoneMusic } from '/phone-music.js';
-import { cleanAct, cleanCustom, cleanStatus, emojiFor, fromWords, fitsFocus, fitting, groups, ownDoes, poseOf, statuses } from '/status.js';
+import { cleanAct, cleanCustom, cleanStatus, emojiFor, fromWords, fitsFocus, fitting, groups, motions, ownDoes, poseOf, statuses } from '/status.js';
 import { setupReadingKey } from '/reading-key.js';
 import { setupBooks } from '/books-panel.js';
 import { setupFriends } from '/friends.js';
@@ -1439,7 +1439,7 @@ if (window.nearoFloat) {
       addOwn(JSON.parse(event.data.slice(4)));
       return floatingNow();
     }
-    if (event.data === 'write') { // from its card, before version 17
+    if (event.data === 'write') { // from the card of versions 13 to 16
       showSheet('status', start);
       openStatus();
       showGroup('own');
@@ -2072,7 +2072,7 @@ function publish() {
 // ---- Your own status. It stays until you change it, also after a reload.
 // custom: the last of your own words and emoji.
 const statusKey = 'body-doubling:status', ownKey = 'body-doubling:own-statuses';
-const statusRow = byId('status-row'), ownRow = byId('own-row'), ownForm = byId('own-form'), ownWords = byId('own-words'), ownFace = byId('own-face');
+const statusRow = byId('status-row'), ownRow = byId('own-row'), ownForm = byId('own-form'), ownMotions = byId('own-motions'), ownWords = byId('own-words'), ownFace = byId('own-face');
 let myStatus = { kind: 'here', since: Date.now(), custom: null };
 try {
   const kept = JSON.parse(localStorage.getItem(statusKey));
@@ -2132,8 +2132,8 @@ let chosenEmoji = '', emojiByHand = false;
 function drawOwn() {
   ownRow.replaceChildren(...own.map(one => tileOf('custom', one)));
   if (own.length < OWN) {
-    ownRow.insertAdjacentHTML('beforeend', '<button id="own-new" class="tile-new"><span class="tile-picture" aria-hidden="true">+</span><span class="label"></span></button>');
-    ownRow.lastChild.lastChild.textContent = t('statusNew');
+    ownRow.insertAdjacentHTML('afterbegin', '<button id="own-new" class="tile-new"><span class="tile-picture" aria-hidden="true">+</span><span class="label"></span></button>');
+    ownRow.firstChild.lastChild.textContent = t('statusNew');
   }
   pressStatus(stateOf(turn, Date.now()) === 'idle');
 }
@@ -2249,16 +2249,26 @@ function showGroup(name) {
 function chooseEmoji(emoji) {
   chosenEmoji = emoji;
   faceFor(ownFace, emoji);
-  for (const button of ownForm.querySelectorAll('[data-emoji]')) if (button !== ownFace) button.setAttribute('aria-pressed', String(button.dataset.emoji === emoji));
+  for (const button of ownMotions.children) button.setAttribute('aria-pressed', String(button.dataset.motion === ownDoes(emoji)));
+  const chosen = ownMotions.querySelector('[aria-pressed=true]');
+  if (chosen && !emojiByHand) ownMotions.scrollTop = chosen.offsetTop - ownMotions.offsetTop - 10;
 }
 function writeOwn(one) {
   editing = one;
   emojiByHand = Boolean(one);
   ownWords.value = one?.words ?? '';
+  ownMotions.replaceChildren(...motions.filter(([kind]) => !forFocus() || fitsFocus(kind)).map(([kind, emoji]) => {
+    const button = tileOf(kind);
+    delete button.dataset.status;
+    Object.assign(button, { type: 'button' });
+    Object.assign(button.dataset, { motion: kind, emoji });
+    return button;
+  }));
   chooseEmoji(one?.emoji ?? '💬');
   byId('own-remove').hidden = !one;
   byId('status-pick').hidden = true;
   ownForm.hidden = false;
+  chooseEmoji(chosenEmoji); // now that it can scroll
   ownWords.focus({ preventScroll: true });
 }
 function openStatus() {
@@ -2306,7 +2316,7 @@ byId('status-tabs').addEventListener('click', event => {
 });
 byId('own-back').addEventListener('click', () => { showGroup('own'); byId('status-tab-own').focus({ preventScroll: true }); });
 ownForm.addEventListener('click', event => {
-  const emoji = event.target.closest('button[data-emoji]')?.dataset.emoji;
+  const emoji = event.target.closest('button[data-motion]')?.dataset.emoji;
   if (!emoji) return;
   emojiByHand = true;
   chooseEmoji(emoji);
@@ -3022,7 +3032,7 @@ function handCard() {
   const [rhythm, onHour] = focusPanel.chosen();
   const seen = ({ act, own }) => (own ? { act, own: { ...own, does: ownDoes(own.emoji) } } : { act });
   const next = JSON.stringify({ rhythm, onHour, act: seen(myAct), now: recent.now.map(act => ({ act })), focus: recent.focus.map(seen), own: own.map(custom => seen({ act: 'custom', own: custom })),
-    writing: { ...fitting, emojis: [...ownForm.querySelectorAll('button[data-emoji]')].map(button => button.dataset.emoji) } });
+    writing: fitting });
   if (next !== cardIs) nearoFloat.postMessage('card ' + (cardIs = next));
 }
 // Its pictures, as one strip. Drawn again on another day, because the room may have changed.

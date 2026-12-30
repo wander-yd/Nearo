@@ -423,13 +423,10 @@ public class FloatService extends Service {
   /** A second tap within a few seconds does nothing, as on the site. */
   void react(String kind) { link.react(kind); }
 
-  void openNearo() { openNearo(false); }
-
-  /** write: where they can write a status of their own. */
-  void openNearo(boolean write) {
+  void openNearo() {
     closeCard();
     opened = SystemClock.elapsedRealtime();
-    startActivity(nearo().putExtra(Floating.WRITE, write));
+    startActivity(nearo());
   }
 
   private void comeForward() { startActivity(nearo()); }

@@ -414,8 +414,10 @@ try {
     await sleep(1000);
     shot('4-written');
     find('Tea with Bea');
+    await press('Cook'); // the words chose another one, in the same row
+    shot('4-motion');
     await press('Use'); // it only takes the tap when the keyboard does not cover it
-    await until('it for the other one', () => { const { status, custom } = presence().friend ?? {}; return status === 'custom' && custom.emoji + custom.words === '☕Tea with Bea'; }, 10_000);
+    await until('it for the other one', () => { const { status, custom } = presence().friend ?? {}; return status === 'custom' && custom.emoji + custom.words === '🍲Tea with Bea'; }, 10_000);
     await until('no keyboard', () => !typing(), 10_000);
     await sleep(700);
     shot('4-own');

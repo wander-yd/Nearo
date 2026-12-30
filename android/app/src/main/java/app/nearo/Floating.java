@@ -37,8 +37,6 @@ import java.util.Set;
 public class Floating extends BroadcastReceiver {
   private final Activity activity;
   private JavaScriptReplyProxy page;
-  static final String WRITE = "write"; // on the way to MainActivity
-  private boolean writes;
   private String wanted; // the token, while Android asks whether Nearo may show over other apps
 
   public Floating() { activity = null; } // for Android, which calls onReceive after an update
@@ -106,14 +104,6 @@ public class Floating extends BroadcastReceiver {
     page.postMessage(isOn(activity) ? "on" : "off");
     String written = FloatActs.written(activity);
     if (written != null) page.postMessage("own " + written);
-    if (writes) page.postMessage("write");
-    writes = false;
-  }
-
-  /** From the card, by way of MainActivity; at once, or as soon as the page is there. */
-  void write() {
-    writes = true;
-    tell();
   }
 
   // The file is there while it is switched on, and holds the account's token. Both processes see it.
