@@ -259,8 +259,8 @@ Push -1 200; [void][Win]::SetCursorPos(500, 300); Start-Sleep 1; Picture 'tablef
 # ---- a status of your own, written in the panel
 To-Do; On-Panel 308 84; Click; On-Tile 0; Click; Picture 'writeempty'; [System.Windows.Forms.SendKeys]::SendWait('guitar practice'); Start-Sleep 1; $open = Panel; Picture 'writing'
 [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1; Write-Host "RESULT written: panel open $open, then $(Panel), $((Friend 'seen').custom | ConvertTo-Json -Compress)"; Picture 'written'
-On-Tile 1; Click; [System.Windows.Forms.SendKeys]::SendWait('在寫程式'); Start-Sleep 1; Picture 'writinghant'; On-Panel 319 206; Click; On-Panel 316 88; Click; Write-Host "RESULT with another emoji: $((Friend 'seen').custom | ConvertTo-Json -Compress)"; Picture 'writtentwo'
-On-Tile 2; Click; [System.Windows.Forms.SendKeys]::SendWait('nothing{ESC}'); Start-Sleep 1; $back = Panel; Esc; Write-Host "RESULT Esc goes back to the tiles: $back, then closes: $(Panel)"; Write-Host "RESULT Nearo hears of both when it opens: $(Friend 'written' | ConvertTo-Json -Compress)"
+On-Tile 0; Click; [System.Windows.Forms.SendKeys]::SendWait('在寫程式'); Start-Sleep 1; Picture 'writinghant'; On-Panel 176 200; Roll -5; On-Panel 133 232; Click; Picture 'writingphone'; On-Panel 316 88; Click; Write-Host "RESULT on the phone, whatever the words say: $((Friend 'seen').custom | ConvertTo-Json -Compress)"; Picture 'writtentwo'
+On-Tile 0; Click; [System.Windows.Forms.SendKeys]::SendWait('nothing{ESC}'); Start-Sleep 1; $back = Panel; Esc; Write-Host "RESULT Esc goes back to the tiles: $back, then closes: $(Panel)"; Write-Host "RESULT Nearo hears of both when it opens: $(Friend 'written' | ConvertTo-Json -Compress)"
 Stop-Process $p; Start-Sleep 1; Try-It 'halfsaver' "look=floor`r`nsaver=1`r`ntuck=1`r`ntuckSide=1`r`ntuckX=1014`r`ntuckY=500" 30; Write-Host "RESULT half in power saving: $(Edge)"
 Write-Host "RESULT a version signed by someone else was not kept: $(-not (Test-Path $home_\update.exe))"
 Stop-Process $p; Start-Sleep 1

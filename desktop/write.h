@@ -3,13 +3,13 @@
 #pragma once
 #include <regex>
 
-static bool writing = false, byHand = false; // the form is open; its emoji was picked and no longer follows the words
+static bool writing = false, byHand = false; // the form is open; what you are seen doing was picked and no longer follows the words
 static wstring typed, chosenEmoji;
 static HWND writer, field;
 static HFONT fieldFont;
 static WNDPROC usualField;
 static const float FIELD_L = 72, FIELD_T = 64, FIELD_R = 288, FIELD_B = 112; // on the panel
-static const wchar_t *ownEmojis[] = { L"☕", L"🎨", L"🎮", L"🎸", L"⌨️", L"🛁", L"🧹", L"📚", L"💤", L"🪴", L"🥰", L"🔥" }; // as on the page
+static int motionRow = 0; // the row of motions at the top
 
 static std::map<wstring, wstring> fits; // emoji -> what you are seen doing. Both come from Nearo when it connects, see `fitting` in public/status.js
 static std::vector<std::pair<wstring, std::wregex>> meanings;
@@ -26,6 +26,22 @@ static void useFitting(const JsonObject &from) {
   if (!all.empty()) meanings.swap(all);
 }
 static wstring doesFor(const wstring &emoji) { auto found = fits.find(emoji); return found == fits.end() ? L"here" : found->second; }
+
+// What can go with your words: something to be seen doing, and the emoji that stands for it. As `motions` in public/status.js.
+struct Motion { wstring kind, emoji; const wchar_t *name; };
+static std::vector<Motion> motions() {
+  std::vector<Motion> all;
+  for (auto &one : statuses) {
+    const wstring kind = one.kind;
+    if (kind == L"sleep" || kind == L"out" || (timerOf(me) == FOCUSING && !fitsFocus(kind))) continue;
+    all.push_back({ kind, kind == L"here" ? L"💬" : kind == L"write" ? L"✏️" : one.emoji, one.name });
+  }
+  return all;
+}
+static void showMotion() { // the one that the words chose comes into sight
+  const auto all = motions();
+  for (int i = 0; i < (int)all.size(); i++) if (all[i].kind == doesFor(chosenEmoji)) motionRow = i / 4;
+}
 
 static wstring trimmed(const wstring &text) {
   const size_t from = text.find_first_not_of(L" \t\u3000"), to = text.find_last_not_of(L" \t\u3000");
@@ -76,6 +92,7 @@ static void leftWriter(HWND to); // in panel.h
 static LRESULT CALLBACK handleField(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
   if (message == WM_KEYDOWN && w == VK_RETURN) { pressPanel(USE_OWN); return 0; }
   if (message == WM_KEYDOWN && w == VK_ESCAPE) { pressPanel(BACK); return 0; }
+  if (message == WM_MOUSEWHEEL) return SendMessageW(panel, message, w, l);
   if (message == WM_CHAR && (w == L'\r' || w == L'\t' || w == 27)) return 0; // no beep
   LRESULT done = CallWindowProcW(usualField, hwnd, message, w, l);
   if (message == WM_PAINT && !GetWindowTextLengthW(hwnd)) { // what to write here
@@ -107,7 +124,7 @@ static LRESULT CALLBACK handleWriter(HWND hwnd, UINT message, WPARAM w, LPARAM l
         const bool wasEmpty = typed.empty();
         typed = text;
         if (wasEmpty != typed.empty()) InvalidateRect(field, nullptr, TRUE);
-        if (!byHand) chosenEmoji = emojiFor(trimmed(typed));
+        if (!byHand) { chosenEmoji = emojiFor(trimmed(typed)); showMotion(); }
         drawPanel();
       }
       return 0;
@@ -129,7 +146,7 @@ static void startWriting() {
     SendMessageW(field, EM_SETLIMITTEXT, 20, 0);
     usualField = (WNDPROC)SetWindowLongPtrW(field, GWLP_WNDPROC, (LONG_PTR)handleField);
   }
-  writing = true; byHand = false;
+  writing = true; byHand = false; motionRow = 0;
   typed.clear();
   chosenEmoji = L"💬";
   SetWindowTextW(field, L"");
