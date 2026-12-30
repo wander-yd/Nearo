@@ -21,10 +21,10 @@ static float panelHeight() {
 }
 
 enum { SIZE_BAR = 90, OPACITY_BAR, MORE, BACK, SONG_BACK, SONG_PLAY, SONG_NEXT, LESS_MUSIC, MORE_MUSIC, MUSIC_BAR, AROUND_BAR, MUSIC_ON, AROUND_ON,
-  TO_SETTINGS, PICK_LENGTH, NEW_OWN, USE_OWN, TAB_1 = 150, TILE_1 = 200, EMOJI_1 = 300 }; // TAB_1 + n: a tab; TILE_1 + n: the nth tile of the shelf; EMOJI_1 + n: the nth to go with your own words
+  TO_SETTINGS, PICK_LENGTH, NEW_OWN, USE_OWN, TAB_1 = 150, TILE_1 = 200, MOTION_1 = 300 }; // TAB_1 + n: a tab; TILE_1 + n: the nth tile of the shelf; MOTION_1 + n: the nth to go with your own words
 #include "write.h"
 static bool isBar(int id) { return id == SIZE_BAR || id == OPACITY_BAR || id == MUSIC_BAR || id == AROUND_BAR; }
-static const float PANEL_W = 352, EDGE_ = 12, BAR_FROM = 64, BAR_TO = 270, SHELF_TOP = 117, SHELF_HIGH = 128, SHELF_STEP = 110;
+static const float PANEL_W = 352, EDGE_ = 12, BAR_FROM = 64, BAR_TO = 270, SHELF_TOP = 117, SHELF_HIGH = 128, SHELF_STEP = 110, MOTIONS_END = 306;
 static const UINT32 PANEL_ = 0x302821, LINE_ = 0x6d5544, BUTTON_ = 0x40352b, TRACK_ = 0x57483a, GOLD = 0xebc28b, TEXT_ = 0xf5e8d5, QUIET_ = 0xc9b8a7, DARK = 0x251b15, FOCUS_ = 0xffda99, KNOB = 0xfff3dc; // as in public/style.css
 
 static void icon(const Pen &pen, const char *lines, D2D1_RECT_F in, UINT32 rgb) { icon(pen, lines, (in.left + in.right) / 2 - 11, (in.top + in.bottom) / 2 - 11, rgb); } // in the middle
@@ -83,6 +83,8 @@ static void skipMark(const Pen &pen, D2D1_RECT_F in, bool next, UINT32 rgb) {
 static D2D1_RECT_F square(float x, float y, float side = 44) { return D2D1::RectF(x, y, x + side, y + side); }
 // The music that the buttons on the first page are for: the app in use, or Nearo's own.
 static bool appMusic() { return playing == PLAYING || (playing == PAUSED && !soundOn[MUSIC]); }
+
+static float motionsHidden() { return std::max(0.f, (((int)motions().size() + 3) / 4) * SHELF_STEP + 6 - (MOTIONS_END - SHELF_TOP)); } // how much of them doesn't fit
 
 static void layOutPanel(ID2D1RenderTarget *ink) {
   Pen pen = { ink };
@@ -243,7 +245,7 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     pen.text(what[i], at, 19, TEXT_, true, false, greets ? 1 : .4f);
   }
 
-  if (writing) { // your own words, and an emoji that says what you are seen doing
+  if (writing) { // your own words, and what you are seen doing with them
     D2D1_RECT_F face = square(P, FIELD_T, FIELD_B - FIELD_T), box_ = D2D1::RectF(FIELD_L, FIELD_T, FIELD_R, FIELD_B), use = square(W - P - 48, FIELD_T, 48);
     if (!tilePicture(pen, doesFor(chosenEmoji), true, face)) { pen.box(face, 14, 0x8d7a68); pen.emoji(chosenEmoji, P + 24, FIELD_T + 24, 28); }
     pen.box(box_, 14, BUTTON_);
@@ -252,15 +254,22 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     pen.box(use, 14, GOLD);
     if (under == USE_OWN) pen.box(use, 14, 0xffffff, .25f);
     icon(pen, ICON_USE_OWN, use, DARK);
-    for (int i = 0; i < (int)std::size(ownEmojis); i++) {
-      const float sixth = (W - 2 * P - 40) / 6, x = P + i % 6 * (sixth + 8), y = 124 + i / 6 * 58.f;
-      D2D1_RECT_F at = D2D1::RectF(x, y, x + sixth, y + 50);
-      place_(EMOJI_1 + i, at);
-      pen.box(at, 12, BUTTON_);
-      if (under == EMOJI_1 + i) pen.box(at, 12, TEXT_, .14f);
-      if (chosenEmoji == ownEmojis[i]) ring(pen, at, 12, GOLD, 2, -1);
-      pen.text(ownEmojis[i], at, 22, TEXT_, true);
+    if (ink) ink->PushAxisAlignedClip(D2D1::RectF(4, SHELF_TOP, W - 4, MOTIONS_END), D2D1_ANTIALIAS_MODE_ALIASED);
+    const auto all = motions();
+    const float from = std::min(motionRow * SHELF_STEP, motionsHidden());
+    for (int i = 0; i < (int)all.size(); i++) {
+      const float wide_ = (W - 2 * P - 30) / 4, x = P + i % 4 * (wide_ + 10), y = SHELF_TOP + 6 + i / 4 * SHELF_STEP - from;
+      if (y + 102 <= SHELF_TOP || y >= MOTIONS_END) continue;
+      const int id = MOTION_1 + i;
+      const bool on = all[i].kind == doesFor(chosenEmoji);
+      D2D1_RECT_F at = D2D1::RectF(x, y, x + wide_, y + 78);
+      place_(id, D2D1::RectF(x, std::max(y, SHELF_TOP), x + wide_, std::min(y + 102, MOTIONS_END)));
+      if (!tilePicture(pen, all[i].kind, false, at)) { pen.box(at, 16, 0x8d7a68); pen.emoji(all[i].emoji, x + wide_ / 2, y + 39, 42); }
+      if (on) ring(pen, at, 16, GOLD, 3, 3.5f); else if (under == id) ring(pen, at, 16, TEXT_, 2, 2, .6f);
+      pen.text(T(all[i].name), D2D1::RectF(x - 3, y + 83, x + wide_ + 3, y + 102), 13, on ? 0xffffff : 0xe4d6c5, true, on);
     }
+    if (ink) ink->PopAxisAlignedClip();
+    return end();
   } else if (lengths && !focus) {
     const wchar_t *big[] = { L"25", L"50", L"∞" }, *small_[] = { L"5", L"10", T(L"往上數") };
     const int minutes[] = { 25, 50, 0 };
@@ -291,11 +300,12 @@ static void layOutPanel(ID2D1RenderTarget *ink) {
     }
     if (ink) ink->PushAxisAlignedClip(D2D1::RectF(4, SHELF_TOP, W - 4, SHELF_TOP + SHELF_HIGH), D2D1_ANTIALIAS_MODE_ALIASED);
     const Act now = actNow();
-    const int count = (int)shelf.size() + (tab == TAB_OWN ? 1 : 0); // the last one there is for a new one
-    for (int i = shelfRow * 4; i < count; i++) {
-      const float wide_ = (W - 2 * P - 30) / 4, x = P + i % 4 * (wide_ + 10), y = SHELF_TOP + 6 + (i / 4 - shelfRow) * SHELF_STEP;
+    const int first = tab == TAB_OWN ? 1 : 0; // the first one there is for a new one
+    for (int n = shelfRow * 4; n < (int)shelf.size() + first; n++) {
+      const float wide_ = (W - 2 * P - 30) / 4, x = P + n % 4 * (wide_ + 10), y = SHELF_TOP + 6 + (n / 4 - shelfRow) * SHELF_STEP;
       if (y >= SHELF_TOP + SHELF_HIGH) break;
-      const bool fresh = i == (int)shelf.size(), on = !fresh && sameAct(shelf[i], now);
+      const int i = n - first;
+      const bool fresh = i < 0, on = !fresh && sameAct(shelf[i], now);
       const int id = fresh ? NEW_OWN : TILE_1 + i;
       D2D1_RECT_F at = D2D1::RectF(x, y, x + wide_, y + 78);
       place_(id, D2D1::RectF(x, y, x + wide_, std::min(y + 102, SHELF_TOP + SHELF_HIGH)));
@@ -345,7 +355,7 @@ static void fillShelf() {
   shelfFocus = timerOf(me) == FOCUSING;
   shelf = actsUnder(tab, shelfFocus);
   shelfRow = 0; // or where the chosen one is
-  for (int i = 0; i < (int)shelf.size(); i++) if (sameAct(shelf[i], actNow())) shelfRow = i / 4;
+  for (int i = 0; i < (int)shelf.size(); i++) if (sameAct(shelf[i], actNow())) shelfRow = (i + (tab == TAB_OWN ? 1 : 0)) / 4;
 }
 static void turnPage(int to) {
   stopWriting(true);
@@ -425,11 +435,11 @@ static void pressPanel(int id) {
   if (id == BACK) { const bool only = writing; turnPage(writing || page != RARE ? DOING : SETTINGS); if (only) tab = TAB_OWN, fillShelf(); }
   else if (id == NEW_OWN) { lengths = false; startWriting(); }
   else if (id == USE_OWN) { if (useWritten()) { stopWriting(true); tab = TAB_OWN; fillShelf(); } }
-  else if (id >= EMOJI_1 && id < EMOJI_1 + (int)std::size(ownEmojis)) { byHand = true; chosenEmoji = ownEmojis[id - EMOJI_1]; }
+  else if (id >= MOTION_1) { if (const auto all = motions(); id - MOTION_1 < (int)all.size()) { byHand = true; chosenEmoji = all[id - MOTION_1].emoji; } }
   else if (id == MORE || id == TO_SETTINGS) turnPage(id == MORE ? RARE : SETTINGS);
   else if (id >= TAB_1 && id < TAB_1 + TABS) { tab = id - TAB_1; fillShelf(); }
   else if (id >= TILE_1 && id < TILE_1 + (int)shelf.size()) doAct(shelf[id - TILE_1]);
-  else if (id == PICK_LENGTH) { stopWriting(true); lengths = !lengths; }
+  else if (id == PICK_LENGTH) lengths = !lengths;
   else if (id == TIMER) { lengths = false; press(id); }
   else if (id == WAVE || id == HEART || (id >= SHORT_FOCUS && id <= MORE_TIME)) press(id);
   else if (id == MUSIC_ON || id == AROUND_ON) pressSound(id - MUSIC_ON);
@@ -468,7 +478,10 @@ static LRESULT CALLBACK handlePanel(HWND hwnd, UINT message, WPARAM w, LPARAM l)
       rolled += GET_WHEEL_DELTA_WPARAM(w);
       const int steps = rolled / WHEEL_DELTA;
       rolled %= WHEEL_DELTA;
-      if (steps && page == DOING && !lengths && !writing) { shelfRow = std::clamp(shelfRow - steps, 0, lastRow()); under = marked = 0; drawPanel(); }
+      if (steps && page == DOING && !lengths) {
+        if (writing) motionRow = std::clamp(motionRow - steps, 0, (int)std::ceil(motionsHidden() / SHELF_STEP)); else shelfRow = std::clamp(shelfRow - steps, 0, lastRow());
+        under = marked = 0; drawPanel();
+      }
       return 0;
     }
     case WM_CAPTURECHANGED: if (sliding) { sliding = 0; keep(L"size", size); keep(L"opacity", opacity); keep(L"music", soundVolume[MUSIC]); keep(L"around", soundVolume[AROUND]); drawPanel(); } return 0;
