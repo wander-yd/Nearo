@@ -44,7 +44,7 @@ class FloatActs {
       new Kind("gym", "💪", R.string.status_gym), new Kind("yoga", "🧘", R.string.status_yoga), new Kind("bath", "🛁", R.string.status_bath),
       new Kind("phone", "📱", R.string.status_phone) },
   };
-  private static final Set<String> STOPS = Set.of("here", "rest", "phone", "sleep", "out"); // not during a focus: they mean it stopped
+  static final Set<String> STOPS = Set.of("here", "rest", "phone", "sleep", "out"); // not during a focus: they mean it stopped
   private static final int SEEN = 8; // how many the first tab has
 
   /** One thing to do. own: their own words for it, { emoji, words, does }, where does names the picture that fits. */
@@ -68,8 +68,7 @@ class FloatActs {
   One meanwhile = new One("write", null); // what they do during a focus
   int minutes = 25, rest = 5; // the rhythm chosen last; no minutes means counting up
   boolean onHour;
-  // How to write one: which emoji to offer, what each looks like in the room, and which one fits the words. From the page.
-  final List<String> emojis = new ArrayList<>();
+  // How to write one: what each emoji looks like in the room, and which one fits the words. From the page.
   private final Map<Pattern, String> meanings = new LinkedHashMap<>();
   private JSONObject does = new JSONObject();
 
@@ -116,8 +115,7 @@ class FloatActs {
     JSONObject writing = all.optJSONObject("writing");
     if (writing == null) return;
     does = writing.getJSONObject("does");
-    JSONArray emojis = writing.getJSONArray("emojis"), meanings = writing.getJSONArray("meanings");
-    for (int i = 0; i < emojis.length(); i++) this.emojis.add(emojis.getString(i));
+    JSONArray meanings = writing.getJSONArray("meanings");
     for (int i = 0; i < meanings.length(); i++) {
       // In JavaScript only plain letters make a word: Chinese may stand right beside them.
       String meaning = meanings.getJSONArray(i).getString(1).replace("\\b", "(?:(?<!" + LETTER + ")(?=" + LETTER + ")|(?<=" + LETTER + ")(?!" + LETTER + "))").replace("\\w", LETTER);
@@ -127,6 +125,20 @@ class FloatActs {
   private static final String LETTER = "[A-Za-z0-9_]";
 
   // ---- writing one
+  /** What they can be seen doing while they do something of their own, and the emoji that stands for it: `motions` in public/status.js. */
+  static final Map<String, String> MOTIONS = new LinkedHashMap<>();
+  static {
+    MOTIONS.put("here", "💬");
+    for (Kind[] group : KINDS) for (Kind kind : group) if (!Set.of("here", "sleep", "out").contains(kind.name)) MOTIONS.put(kind.name, kind.name.equals("write") ? "✏️" : kind.icon);
+  }
+
+  /** What an emoji looks like in the room. */
+  String does(String emoji) {
+    if (does.has(emoji)) return does.optString(emoji);
+    for (Map.Entry<String, String> one : MOTIONS.entrySet()) if (one.getValue().equals(emoji)) return one.getKey();
+    return "here";
+  }
+
   static final String WORDS_ONLY = "💬"; // the emoji of words that nothing fits
   private static final int MOST = 15; // as the page keeps
 
@@ -153,7 +165,8 @@ class FloatActs {
   }
 
   /** The picture that goes with an emoji, or null. */
-  Bitmap pictureFor(String emoji) { return pictures.get(does.optString(emoji)); }
+  Bitmap pictureFor(String emoji) { String does = does(emoji); return does.equals("here") ? null : pictures.get(does); }
+  Bitmap pictureOf(String kind) { return pictures.get(kind); }
 
   /** Theirs from now on, first in its tab. The page takes it over as soon as it is open. Null when it says nothing. */
   One write(Context context, String words, String emoji) {
@@ -162,7 +175,7 @@ class FloatActs {
     if (alone != null) { emoji = alone; words = words.substring(alone.length()).trim(); }
     if (words.isEmpty() && emoji.equals(WORDS_ONLY)) return null;
     try {
-      One one = new One("custom", new JSONObject().put("emoji", emoji).put("words", words).put("does", does.optString(emoji, "here")));
+      One one = new One("custom", new JSONObject().put("emoji", emoji).put("words", words).put("does", does(emoji)));
       own.remove(one);
       own.add(0, one);
       while (own.size() > MOST) own.remove(MOST);

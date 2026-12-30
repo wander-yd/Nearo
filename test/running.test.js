@@ -112,7 +112,7 @@ test('the floating card gets what only this page knows, and can ask for a place 
   await writeFile(join(output, 'float-tiles.png'), strip);
   // What the card needs to write one by itself, and what was written there.
   const { writing: { emojis, does, meanings } } = JSON.parse(card);
-  assert.deepEqual([emojis.length, does['📚'], meanings.find(([, words]) => new RegExp(words, 'i').test('Coffee'))[0]], [12, 'read', '☕']);
+  assert.deepEqual([emojis.length, does['📚'], meanings.find(([, words]) => new RegExp(words, 'i').test('Coffee'))[0]], [22, 'read', '☕']);
   await page.evaluate(() => { told.length = 0; nearoFloat.onmessage({ data: 'own ' + JSON.stringify([{ emoji: '☕', words: 'Tea' }, { emoji: '🦆', words: '' }]) }); });
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('body-doubling:own-statuses')).map(one => one.emoji)), ['☕', '🎸', '🦆']);
   await until(page, 'the card to have it too', () => told.some(text => text.startsWith('card ') && text.includes('"Tea"')));
